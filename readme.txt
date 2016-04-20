@@ -4,8 +4,8 @@ Donate link: http://mapsvg.com/
 Tags: map, vector, svg, interactive, floorplan
 Requires at least: 4.0.0
 Tested up to: 4.5
-Stable tag: 2.3.9
-Version: 2.3.9
+Stable tag: 2.3.10
+Version: 2.3.10
 License: GPLv2 or later
 License URI: http://www.gnu.org/licenses/gpl-2.0.html
 
@@ -14,6 +14,7 @@ Turn any SVG file into interactive map or floorplan. Use built-in maps or draw y
 == Description ==
 
 * [MapSVG Homepage](http://mapsvg.com/)
+* [Demo](http://mapsvg.com/mapsvg/)
 * [Documentation](http://mapsvg.com/documentation/)
 
 MapSVG Lite is a basic version of popular MapSVG WordPress mapping plugin.
