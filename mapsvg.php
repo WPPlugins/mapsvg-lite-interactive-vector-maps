@@ -5,7 +5,7 @@ Plugin URI: http://mapsvg.com
 Description: Add interactive vector map to your WordPress site.
 Author: Roman S. Stepanov
 Author URI: http://codecanyon.net/user/RomanCode
-Version: 2.3.9
+Version: 2.3.11
 */
 
 if ( ! defined( 'ABSPATH' ) ) exit; // Exit if accessed directly
@@ -21,7 +21,7 @@ define('MAPSVG_MAPS_UPLOADS_URL', wp_upload_dir()['baseurl'] . '/mapsvg/');
 define('MAPSVG_MAPS_URL', MAPSVG_PLUGIN_URL . 'maps/');
 define('MAPSVG_PINS_DIR', realpath(MAPSVG_PLUGIN_DIR . '/markers'));
 define('MAPSVG_PINS_URL', MAPSVG_PLUGIN_URL . 'markers/');
-define('MAPSVG_VERSION', '2.3.9');
+define('MAPSVG_VERSION', '2.3.11');
 define('MAPSVG_JQUERY_VERSION', '6.2.7');
 
 $mapsvg_inline_script = '';
