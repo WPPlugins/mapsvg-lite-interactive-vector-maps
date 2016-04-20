@@ -3,28 +3,28 @@ Contributors: oyatek
 Donate link: http://mapsvg.com/
 Tags: map, vector, svg, interactive, floorplan
 Requires at least: 4.0.0
-Tested up to: 4.4.2
-Stable tag: 2.2.1
-Version: 2.2.1
+Tested up to: 4.5
+Stable tag: 2.3.9
+Version: 2.3.9
 License: GPLv2 or later
 License URI: http://www.gnu.org/licenses/gpl-2.0.html
 
-Create awesome vector maps in a few clicks with MapSVG Builder. Use built-in maps or draw your own.
+Turn any SVG file into interactive map or floorplan. Use built-in maps or draw your own.
 
 == Description ==
 
-See the [demo](http://mapsvg.com/)
-Read [online documentation](http://mapsvg.com/documentation/)
+* [MapSVG Homepage](http://mapsvg.com/)
+* [Documentation](http://mapsvg.com/documentation/)
 
 MapSVG Lite is a basic version of popular MapSVG WordPress mapping plugin.
 
 MapSVG Lite turns any SVG file into interactive map or floorplan.
 
-* Running a map from SVG file means that you have no limitations and you can always edit SVG file in Adobe Illustrator or InkScape. Remove regions or add new, change everything as you need;
-* MapSVG includes buil-in geo-calibrated maps. Geo-calibrate means that you can add markers with latitude/longitude coordinates or just enter an address and MapSVG will get coordinates for you;
-* You can use MapSVG to create floor plans;
-* You can use MapSVG to create any make any vector image interactive;
-* MapSVG has awesome Map Builder with Live Preview: see instant changes as you type or move the mouse;
+* Turn any SVG image into interactive map.
+* Many built-in maps
+* Geo-calibrated map of the World, you can add markers with lat/lon coordinates to it
+* Need a custom fancy map? Draw it in any vector editor and use with MapSVG
+* Map Builder with Live Preview
 
 Please note that Lite version has some limitations:
 
@@ -49,12 +49,3 @@ own maps
 2. Activate the plugin through the 'Plugins' screen in WordPress
 3. Go to Menu->MapSVG screen to create new map
 4. Read online documentation at [mapsvg.com](http://mapsvg.com/documentation/) for more information
-
-
-== Frequently Asked Questions ==
-
-= My custom SVG file isn't working =
-
-Files created in Adobe Illustrator don't have width/height parameters which are required by the plugin. Open your SVG
-file and add those parameters manually to <svg> tag (you can get width/height from viewBox parameter - [0,0,200,300]
-- 200 is width and 300 is height.

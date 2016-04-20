@@ -1,7 +1,8 @@
 /**
- MapSVG Lite 6.2.0 - Interactive Map Plugin
- Author: Roman S. Stepanov
- http://codecanyon.net/user/Yatek/portfolio?ref=Yatek
+ * MapSVG 6.2.8 - Interactive Map Plugin
+ *
+ * Author: Roman S. Stepanov
+ * http://codecanyon.net/user/RomanCode/portfolio?ref=RomanCode
 
  This program is free software: you can redistribute it and/or modify
  it under the terms of the GNU General Public License as published by
@@ -191,12 +192,13 @@
     };
 
 
-    function Region(jQueryObject, globalOptions, regionID){
+    function Region(jQueryObject, globalOptions, regionID, mapsvg){
         MapObject.call(this);
 
         this.node = jQueryObject;
         this.nodeType = jQueryObject[0].tagName;
         this.globalOptions = globalOptions;
+        this.mapsvg = mapsvg;
 
 
         this.id = this.node.attr('id');
@@ -216,7 +218,8 @@
         if(!_browser.ie)// && !_browser.firefox)
             this.node.css({'vector-effect' : 'non-scaling-stroke'});
         else{
-            var w = this.getComputedStyle('stroke-width').replace('px','');
+            var w = this.getComputedStyle('stroke-width');
+            w = w ? w.replace('px','') : '1';
             w = w == "1" ? 1.2 : parseFloat(w);
             this.svg_style['stroke-width'] = w;
         }
@@ -230,9 +233,15 @@
         this.selected_attr = {};
         this.hover_attr    = {};
         this.mapsvg_type   = 'region';
-
+        var selected = false;
+        if(regionOptions && regionOptions.selected){
+            selected = true;
+            delete regionOptions.selected;
+        }
         regionOptions &&  this.update(regionOptions);
         this.setFill();
+        if(selected)
+            this.setSelected(true);
         this.saveState();
     }
     extend(Region, MapObject);
@@ -298,6 +307,9 @@
         else
             this.node.css('stroke',this.svg_style.stroke);
 
+        if(this.selected)
+            this.select();
+
     };
     Region.prototype.setDisabled = function(on){
         on = on !== undefined ? parseBoolean(on) : this.getDisabledState(); // get default disabled state if undefined
@@ -308,7 +320,7 @@
     };
     Region.prototype.setSelected = function(on){
         //this.selected = parseBoolean(on);
-        //_this.selectRegion(id);
+        this.mapsvg.selectRegion(this);
     };
     Region.prototype.getDisabledState = function(asDefault){
         var opts = this.globalOptions.regions[this.id];
@@ -542,7 +554,8 @@
     // Create function for retrieving mouse coordinates
     if (touchDevice){
         var mouseCoords = function(e){
-            return e.touches[0] ?
+            e = e.originalEvent;
+            return e.touches && e.touches[0] ?
             {'x':e.touches[0].pageX, 'y':e.touches[0].pageY} :
             {'x':e.changedTouches[0].pageX, 'y':e.changedTouches[0].pageY};
         };
@@ -787,7 +800,8 @@
                 }
 
                 $('body').off('.popover.mapsvg', _this.popoverOffHandler);
-                $('body').on('mousedown.popover.mapsvg touchstart.popover.mapsvg', _this.popoverOffHandler);
+                if(!touchDevice)
+                    $('body').on('mousedown.popover.mapsvg', _this.popoverOffHandler);
 
 
             },
@@ -893,12 +907,12 @@
                         });
                     }
 
-                    if(_browser.ie){
-                            _data.$map.height(_data.$map.width()  / _data.whRatio);
-                            $(window).on('resize.mapsvg', function(){
-                                _data.$map.height(_data.$map.width() / _data.whRatio);
-                            });
-                    }
+                    _data.$map.height(_data.$map.width()  / _data.whRatio);
+                    $(window).on('resize.mapsvg', function(){
+                        _data.$map.height(_data.$map.width() / _data.whRatio);
+                        _this.updateSize();
+                    });
+
                 }else{
                     _data.$map.removeClass('mapsvg-responsive');
                     _data.$map.css({
@@ -907,6 +921,7 @@
                     });
                 }
                 $.extend(true, _data.options, {responsive: on});
+                _this.updateSize();
             },
             setScroll : function(options){
                 options.on != null && (options.on = parseBoolean(options.on));
@@ -943,13 +958,14 @@
                     var buttons = $('<div />').addClass('mapsvg-buttons');
 
                     buttons.zoomIn = $('<div />').addClass('mapsvg-btn-zoom in');
-                    buttons.zoomIn.on('click',function(e){
+                    var event = touchDevice? 'touchstart' : 'click';
+                    buttons.zoomIn.on(event,function(e){
                         e.stopPropagation();
                         _this.zoomIn();
                     });
 
                     buttons.zoomOut = $('<div />').addClass('mapsvg-btn-zoom out');
-                    buttons.zoomOut.on('click',function(e){
+                    buttons.zoomOut.on(event,function(e){
                         e.stopPropagation();
                         _this.zoomOut();
                     });
@@ -1314,7 +1330,11 @@
 
 
                 e.preventDefault();
-                var ce = e.touches && e.touches[0] ? e.touches[0] : e;
+                if(touchDevice){
+                    var ce = e.originalEvent && e.originalEvent.touches && e.originalEvent.touches[0] ? e.originalEvent.touches[0] : e;
+                }else{
+                    var ce = e;
+                }
 
                 _data.scroll = {};
 
@@ -1331,8 +1351,10 @@
                 _data.scroll.vx = 0;
                 _data.scroll.vy = 0;
 
-
-                $('body').on('mousemove.scroll.mapsvg', _this.scrollMove).on('mouseup.scroll.mapsvg', function(e){_this.scrollEnd(e,mapsvg);});
+                if(!touchDevice)
+                    $('body').on('mousemove.scroll.mapsvg', _this.scrollMove).on('mouseup.scroll.mapsvg', function(e){_this.scrollEnd(e,mapsvg);});
+                //else
+                //    $('body').on('touchmove.scroll.mapsvg', _this.scrollMove).on('touchmove.scroll.mapsvg', function(e){_this.scrollEnd(e,mapsvg);});
             },
             scrollMove :  function (e){
 
@@ -1342,7 +1364,7 @@
 
                 $('body').css({'cursor': 'move'});
 
-                var ce = e.touches && e.touches[0] ? e.touches[0] : e;
+                var ce = e.originalEvent && e.originalEvent.touches && e.originalEvent.touches[0] ? e.originalEvent.touches[0] : e;
 
                 // delta x/y
                 _data.scroll.dx = (_data.scroll.x - ce.clientX);
@@ -1354,15 +1376,17 @@
 
                 // Limit scroll to map's boundaries
                 if(_data.options.scroll.limit){
+
                     if(vx < _data.svgDefault.viewBox[0])
                         vx = _data.svgDefault.viewBox[0];
-                    else if(_data.viewBox[2] + vx > _data.svgDefault.viewBox[2])
-                        vx = _data.svgDefault.viewBox[2]-_data.viewBox[2];
+                    else if(_data.viewBox[2] + vx > _data.svgDefault.viewBox[0] + _data.svgDefault.viewBox[2])
+                        vx = (_data.svgDefault.viewBox[0]+_data.svgDefault.viewBox[2]-_data.viewBox[2]);
 
                     if(vy < _data.svgDefault.viewBox[1])
                         vy = _data.svgDefault.viewBox[1];
-                    else if(_data.viewBox[3] + vy > _data.svgDefault.viewBox[3])
-                        vy = _data.svgDefault.viewBox[3]-_data.viewBox[3];
+                    else if(_data.viewBox[3] + vy > _data.svgDefault.viewBox[1] + _data.svgDefault.viewBox[3])
+                        vy = (_data.svgDefault.viewBox[1]+_data.svgDefault.viewBox[3]-_data.viewBox[3]);
+
                 }
 
                 _data.scroll.vx = vx;
@@ -1391,7 +1415,7 @@
                 _data.viewBox[0] = _data.scroll.vx || _data.viewBox[0];
                 _data.viewBox[1] = _data.scroll.vy || _data.viewBox[1] ;
 
-                mapsvg.getData().$map.css('pointer-events','auto');
+                //_data.$map.css('pointer-events','auto');
 
                 $('body').off('.scroll.mapsvg');
             },
@@ -1399,33 +1423,36 @@
             scrollRegionClickHandler : function (e, region) {
                 _data.region_clicked = region;
             },
-            touchStart : function (e,mapsvg){
-                e.preventDefault();
+            touchStart : function (_e,mapsvg){
+                _e.preventDefault();
+                var e = _e.originalEvent;
                 if(_data.options.zoom && e.touches && e.touches.length == 2){
                     _data.touchZoomStartViewBox = _data.viewBox;
                     _data.touchZoomStart =  _data.scale;
                     _data.touchZoomEnd   =  1;
                 }else{
-                    _this.scrollStart(e,mapsvg);
+                    _this.scrollStart(_e,mapsvg);
                     _data.isScrolling = true;
                 }
             },
-            touchMove : function (e){
-                e.preventDefault();
+            touchMove : function (_e){
+                _e.preventDefault();
+                var e = _e.originalEvent;
                 if(_data.options.zoom && e.touches && e.touches.length >= 2){
                     _this.zoom(null, e.scale);
                     _data.isScrolling = false;
                 }else if(_data.isScrolling){
-                    _this.scrollMove(e);
+                    _this.scrollMove(_e);
                 }
             },
-            touchEnd : function (e){
-                e.preventDefault();
+            touchEnd : function (_e){
+                _e.preventDefault();
+                var e = _e.originalEvent;
                 if(_data.touchZoomStart){
                     _data.touchZoomStart  = false;
                     _data.touchZoomEnd    = false;
                 }else if(_data.isScrolling){
-                    _this.scrollEnd(e);
+                    _this.scrollEnd(_e);
                 }
             },
             markersGroupHide : function(group){
@@ -1458,7 +1485,11 @@
             },
             // SELECT REGION
             selectRegion :    function(id){
-                var region = _this.getRegion(id);
+                if(typeof id == "string"){
+                    var region = _this.getRegion(id);
+                }else{
+                    var region = id;
+                }
                 if(!region || region.disabled) return false;
                 if(_data.options.multiSelect && !_data.editRegions.on){
                     if(region.selected){
@@ -1468,7 +1499,7 @@
                 }else if(_data.selected_id.length>0){
                     _this.deselectRegion();
                 }
-                _data.selected_id.push(id);
+                _data.selected_id.push(region.id);
                 region.select();
             },
             deselectAllRegions : function(){
@@ -1870,28 +1901,16 @@
             init: function(opts, elem) {
 
                 if(!opts.source) {
-                    alert('mapSVG Error: Please provide a map URL');
+                    throw new Error('MapSVG: please provide SVG file source.');
                     return false;
                 }
 
 
-                // Cut protocol (http: || https:) - to avoid "cross-domain" error
-                if(opts.source.indexOf('http://') == 0 || opts.source.indexOf('https://') == 0)
-                    opts.source = "//"+opts.source.split("://").pop();
-
-                ////// TODO и это работает? а если значения в опциях не установлены?
-                ////opts.scroll  = parseBoolean(opts.scroll);
-                ////opts.zoom = parseBoolean(opts.zoom);
-                //opts.responsive  = opts.responsive!=null ?parseBoolean(opts.responsive);
-                //opts.disableAll  = parseBoolean(opts.disableAll);
-                //opts.multiSelect = parseBoolean(opts.multiSelect);
-
-                // If veiwBox is set as string region's name (or country name)
-                // then we'll calculate veiwBox parameters later
-                //if(opts.viewBox && typeof opts.viewBox == 'string'){
-                //    opts.viewBoxFind = opts.viewBox;
-                //    delete opts.viewBox;
-                //}
+                // cut domain to avoid cross-domain errors
+                if(opts.source.indexOf('//')===0)
+                    opts.source = opts.source.replace(/^\/\/[^\/]+/, '').replace('//','/');
+                else
+                    opts.source = opts.source.replace(/^.*:\/\/[^\/]+/, '').replace('//','/');
 
                 /** Setting _data **/
                 _data  = {};
@@ -1999,8 +2018,6 @@
                             _data._viewBox[i] = parseFloat(v);
                         });
 
-
-
                         svgTag.attr('preserveAspectRatio','xMidYMid meet');
                         svgTag.attr('width','100%');
                         svgTag.attr('height','100%');
@@ -2010,7 +2027,7 @@
                         //    _data.background = _data.R.rect(_data.svgDefault.viewBox[0],_data.svgDefault.viewBox[1],_data.svgDefault.viewBox[2],_data.svgDefault.viewBox[3]).attr({fill: _data.options.colors.background});
 
                         _data.$svg.find('path, polygon, circle, ellipse, rect').each(function(index){
-                            var region = new Region($(this), _data.options, _data.regionID);
+                            var region = new Region($(this), _data.options, _data.regionID, _this);
                             _data.regions.push(region);
                             _data.regionsDict[region.id] = index;
                             if (region.autoID){

@@ -16,7 +16,7 @@
 
             <div class="pull-right">
                 <div style="position: absolute; right: 85px;">
-                    <a href="http://mapsvg.com" target="_blank">Get Premium version</a>
+                    <a href="http://mapsvg.com/?utm_source=mapsvg_lite" target="_blank">Get Premium version</a>
                  </div>
                 <button id="mapsvg-save" class="btn btn-sm btn-primary" data-loading-text="Saving..." >Save</button>
             </div>

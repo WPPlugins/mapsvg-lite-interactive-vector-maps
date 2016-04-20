@@ -3,7 +3,7 @@ var mapsvg_import_markers = [];
 /*
  * jQuery plugin - convert <form></form> data to JS object
  * Author - Roman S. Stepanov
- * http://codecanyon.net/user/Yatek/portfolio?ref=Yatek
+ * http://codecanyon.net/user/RomanCode/portfolio?ref=RomanCode
  */
 (function( $ ) {
 
@@ -285,7 +285,7 @@ var mapsvg_import_markers = [];
         markerEditHandler : function(updateGeoCoords){
             editingMark = this.getOptions();
             var markerForm = $('#table-markers').find('#mapsvg-marker-'+editingMark.id);
-            $('#myTab a[href=#tab_markers]').tab('show');
+            $('#myTab a[href="#tab_markers"]').tab('show');
             if(hbData.isGeo && updateGeoCoords){
                 markerForm.find('input.mapsvg-marker-geocoords').val(this.geoCoords.join(','));
                 $('.nano').nanoScroller({scrollTo: markerForm});
@@ -308,7 +308,7 @@ var mapsvg_import_markers = [];
         regionEditHandler : function(){
             var region = this;
             var regionForm = $('#table-regions').find('#mapsvg-region-'+region.id);
-            $('#myTab a[href=#tab_regions]').tab('show');
+            $('#myTab a[href="#tab_regions"]').tab('show');
             $('.nano').nanoScroller({scrollTo: regionForm});
             regionForm.trigger('click');
             //regionForm.find('.mapsvg-region-tooltip').focus();
@@ -635,8 +635,9 @@ var mapsvg_import_markers = [];
                                 _data.tableRegionsActiveRow.find('td').append(_data.regionTemplate(region));
                                 _data.tableRegionsActiveRow.find('.cpicker').colorpicker().on('changeColor.colorpicker', function(event){
                                     var rid = $(event.target).closest('.mapsvg-region-row').data('region-id');
-                                    var color = event.color.toHex();
-                                    if(color=="#000000" && $(this).closest('.form-group').find('input').val() == "")
+                                    var c = event.color.toRGB();
+                                    var color = 'rgba('+ c.r+','+ c.g+','+ c.b+','+ c.a+')';
+                                    if($(this).closest('.form-group').find('input').val() == "")
                                         color = null;
                                     msvg.getRegion(rid).setFill(color);
                                 });
@@ -747,8 +748,8 @@ var mapsvg_import_markers = [];
 
                         $('#table-regions .cpicker').colorpicker().on('changeColor.colorpicker', function(event){
                             var rid = $(event.target).closest('.mapsvg-region-row').data('region-id');
-                            var color = event.color.toHex();
-                            if(color="#000000" && $(this).closest('.form-group').find('input').val() == "")
+                            var color = event.color.toRGB();
+                            if($(this).closest('.form-group').find('input').val() == "")
                                 color = null;
                             msvg.getRegion(rid).setFill(color);
                         });
