@@ -5,7 +5,7 @@ Plugin URI: http://mapsvg.com
 Description: Add interactive vector map to your WordPress site.
 Author: Roman S. Stepanov
 Author URI: http://codecanyon.net/user/RomanCode
-Version: 2.3.11
+Version: 2.3.12
 */
 
 if ( ! defined( 'ABSPATH' ) ) exit; // Exit if accessed directly
@@ -13,15 +13,17 @@ if ( ! defined( 'ABSPATH' ) ) exit; // Exit if accessed directly
 //error_reporting(E_ALL);
 define('MAPSVG_DEBUG', false);
 
+$upload_dir = wp_upload_dir();
+
 define('MAPSVG_PLUGIN_URL', plugin_dir_url( __FILE__ ));
 define('MAPSVG_PLUGIN_DIR', realpath(plugin_dir_path( __FILE__ )));
 define('MAPSVG_MAPS_DIR', realpath(MAPSVG_PLUGIN_DIR . '/maps'));
-define('MAPSVG_MAPS_UPLOADS_DIR', realpath(wp_upload_dir()['basedir'] . '/mapsvg'));
-define('MAPSVG_MAPS_UPLOADS_URL', wp_upload_dir()['baseurl'] . '/mapsvg/');
+define('MAPSVG_MAPS_UPLOADS_DIR', realpath($upload_dir['basedir'] . '/mapsvg'));
+define('MAPSVG_MAPS_UPLOADS_URL', $upload_dir['baseurl'] . '/mapsvg/');
 define('MAPSVG_MAPS_URL', MAPSVG_PLUGIN_URL . 'maps/');
 define('MAPSVG_PINS_DIR', realpath(MAPSVG_PLUGIN_DIR . '/markers'));
 define('MAPSVG_PINS_URL', MAPSVG_PLUGIN_URL . 'markers/');
-define('MAPSVG_VERSION', '2.3.11');
+define('MAPSVG_VERSION', '2.3.12');
 define('MAPSVG_JQUERY_VERSION', '6.2.7');
 
 $mapsvg_inline_script = '';
