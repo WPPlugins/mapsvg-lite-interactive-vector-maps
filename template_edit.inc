@@ -1,7 +1,12 @@
 <!-- FORM -->
+
+<table id="mapsvg-table-maps" class="table table-striped" style="height: 325px;" width="824">
+
+<table id="mapsvg-table-maps" class="table table-striped" width="100%">
+
 <div id="mapsvg-panels" class="stretch">
 
-        <div class="mapsvg-panel-left stretch" id="mapsvg-container">
+        <div class="mapsvg-panel mapsvg-panel-left stretch" id="mapsvg-container">
 
             <div class="alert alert-warning alert-dismissible" id="mapsvg-auto-id-warning" role="alert">
                 <button type="button" class="close" data-dismiss="alert" aria-label="Close"><span aria-hidden="true">&times;</span></button>
@@ -11,184 +16,62 @@
             </div>
 
             <div class="btn-group" data-toggle="buttons" id="mapsvg-map-mode">
-                <label class="btn btn-default btn-xs active">
+                <label class="btn btn-default btn-xs active" data-mode="preview">
                     <input type="radio" name="mapsvg_map_mode" value="preview" autocomplete="off" checked> Preview
                 </label>
-                <label class="btn btn-default btn-xs">
+                <label class="btn btn-default btn-xs" data-mode="editRegions">
                     <input type="radio" name="mapsvg_map_mode" value="editRegions" autocomplete="off"> Edit regions
                 </label>
-                <label class="btn btn-default btn-xs">
+                <label class="btn btn-default btn-xs" data-mode="editData">
+                    <input type="radio" name="mapsvg_map_mode" value="editData" autocomplete="off"> Edit data
+                </label>
+                <label class="btn btn-default btn-xs disabled" data-mode="editMarkers">
                     <input type="radio" name="mapsvg_map_mode" value="editMarkers" autocomplete="off"> Edit markers
                 </label>
             </div>
             <div id="mapsvg" class="stretch"></div>
         </div>
 
-        <div class="stretch mapsvg-panel-right">
+        <div class="stretch mapsvg-panel mapsvg-panel-right">
 
             <ul class="nav nav-tabs" id="myTab">
-                <li class="active"><a href="#tab_settings">Settings</a></li>
-                <li><a href="#tab_colors">Colors</a></li>
-                <li><a href="#tab_regions">Regions</a></li>
-                <li><a href="#tab_markers">Markers</a></li>
-                <li><a href="#tab_events">JavaScript</a></li>
+                <li role="presentation" class="dropdown active">
+                    <a class="dropdown-toggle active" data-toggle="dropdown" href="#" role="button" aria-haspopup="true" aria-expanded="false">
+                        <i class="fa fa-bars"></i> <span class="menu-name">Menu</span> <span class="caret"></span>
+                    </a>
+                    <ul class="dropdown-menu">
+                        <li class="active"><a href="#tab_settings">Settings</a></li>
+                        <li><a href="#tab_colors">Colors</a></li>
+                        <li><a href="#tab_regions">Regions</a></li>
+<!--                        <li><a href="#tab_markers">Markers</a></li>-->
+                        <li><a href="#tab_database">Database</a></li>
+                        <li><a href="#tab_directory">Directory</a></li>
+                        <li><a href="#tab_details">Details view</a></li>
+                        <li><a href="#tab_filters">Filters</a></li>
+                        <li><a href="#tab_actions">Actions</a></li>
+                        <li><a href="#tab_templates">Templates</a></li>
+                        <li><a href="#tab_events">JavaScript</a></li>
+                        <li><a href="#tab_css">CSS</a></li>
+                    </ul>
+                </li>
             </ul>
 
-            <div id="mapsvg-mapform-container" class="stretch mapsvg-scrollable-content nano">
-                <div id="mapsvg-search-placeholder">
-
-                    <div id="mapsvg-regions-search">
-                        <div class="input-group">
-                            <span class="input-group-addon" id="basic-addon1"><i class="fa fa-search"></i></span>
-                            <input  onClick="this.select();" type="text" class="form-control" placeholder="Search regions by ID/Title" aria-describedby="basic-addon1" autocomplete="off"/>
-                        </div>
-                    </div>
-
-                    <div id="mapsvg-markers-search">
-                        <div class="input-group" style="margin-bottom: 10px;">
-                            <span class="input-group-addon" id="basic-addon2"><i class="fa fa-search"></i></span>
-                            <input id="mapsvg-markers-search-1" onClick="this.select();" type="text" class="form-control" placeholder="Search markers by ID" aria-describedby="basic-addon2" autocomplete="off"/>
-                        </div>
-                        <div id="mapsvg-geocode">
-                            <input type="text" class="form-control typeahead" placeholder="New marker: enter address or coordinates"/>
-                        </div>
-                    </div>
-
-
-
-                </div>
-                <div class="nano-content">
-
+            <div id="mapsvg-mapform-container" class="stretch mapsvg-scrollable-content">
+                <div class="tab-content" id="mapsvg-tabs">
+                    <div class="tab-pane active" id="tab_settings" data-controller="settings"></div>
+                    <div class="tab-pane" id="tab_colors" data-controller="colors"></div>
+                    <div class="tab-pane" id="tab_regions" data-controller="regions"></div>
+                    <div class="tab-pane tab-markers" id="tab_markers" data-controller="markers"></div>
+                    <div class="tab-pane" id="tab_database" data-controller="database"></div>
+                    <div class="tab-pane" id="tab_directory" data-controller="directory"></div>
+                    <div class="tab-pane" id="tab_details" data-controller="details"></div>
+                    <div class="tab-pane" id="tab_filters" data-controller="filters"></div>
+                    <div class="tab-pane" id="tab_actions" data-controller="actions"></div>
+                    <div class="tab-pane" id="tab_templates" data-controller="templates"></div>
+                    <div class="tab-pane" id="tab_events" data-controller="javascript"></div>
+                    <div class="tab-pane" id="tab_css" data-controller="css"></div>
                 </div>
             </div>
+
         </div>
 </div>
-
-<form id="form-import" method="post" enctype="multipart/form-data" style="position:  absolute; top: -9999px; left: -9999px;">
-    <input type="hidden" name="import_objects" value=""/>
-    <input type="hidden" name="import" value="1"/>
-    <input type="file" id="mapsvg-choose-import-file" name="csv"/>
-</form>
-
-<div class="modal fade" id="mapsvg-modal-marker" style="display: none">
-    <div class="modal-dialog">
-        <div class="modal-content">
-            <div class="modal-header">
-                <button type="button" class="close" data-dismiss="modal" aria-label="Close"><span aria-hidden="true">&times;</span></button>
-                <h4 class="modal-title">Edit marker</h4>
-            </div>
-
-            <div class="modal-body">
-            <form class="form-horizontal" id="markerForm" action="" method="post">
-                <div class="form-group">
-                    <label class="col-sm-3 control-label">
-                        Image
-                    </label>
-                    <div class="col-sm-9">
-                        <select name="marker[src]" id="marker-attrs-src">
-                            <?php foreach($pin_files as $p){?>
-                                <option value="<?php echo MAPSVG_PINS_URL.$p?>"><?php echo esc_html($p)?></option>
-                            <?php }?>
-                        </select>
-                    </div>
-                </div>
-                <div class="form-group">
-                    <label class="col-sm-3 control-label">
-                        Tooltip
-                    </label>
-                    <div class="col-sm-9">
-                        <textarea id="marker-tooltip" name="marker[tooltip]" placeholder="Any HTML content"></textarea>
-                    </div>
-                </div>
-                <div class="form-group">
-                    <label class="col-sm-3 control-label">
-                        Popover
-                    </label>
-                    <div class="col-sm-9">
-                        <textarea id="marker-popover" name="marker[popover]" placeholder="Any HTML content"></textarea>
-                    </div>
-                </div>
-                <div class="form-group">
-                    <label class="col-sm-3 control-label">
-                        URL
-                    </label>
-                    <div class="col-sm-9">
-                        <input type="text" id="marker-attrs-href" name="marker[href]"   placeholder="http://"/>
-                    </div>
-                </div>
-                <div class="form-group">
-                    <label class="col-sm-3 control-label">
-                        URL Target
-                    </label>
-                    <div class="col-sm-9">
-                        <input type="text" id="marker-attrs-target" name="marker[target]"   placeholder="blank"/>
-                    </div>
-                </div>
-                <input type="hidden" id="markerModalState" value="1"/>
-            </form>
-        </div>
-            <div class="modal-footer">
-                <a href="#" id="markerCancel" class="btn" data-dismiss="modal">Close</a>
-                <a href="#" id="markerDelete" class="btn btn-danger" data-dismiss="modal">Remove marker</a>
-                <a href="#" id="markerSave" class="btn btn-primary" data-dismiss="modal">Save changes</a>
-            </div>
-         </div>
-    </div>
-</div>
-
-<div class="modal" id="mapsvg-modal-region" style="display: none;">
-        <div class="modal-header">
-            <h3>Edit region</h3>
-        </div>
-        <div class="modal-body">
-            <form class="form-horizontal" id="regionForm" action="" method="post">
-                <div class="form-group">
-                    <label class="col-sm-3 control-label">
-                        Color
-                    </label>
-                    <div class="col-sm-9">
-                        <input type=""/>
-                    </div>
-                </div>
-
-                <div class="form-group">
-                    <label class="col-sm-3 control-label">
-                        Tooltip
-                    </label>
-                    <div class="col-sm-9">
-                        <textarea id="region-tooltip" name="region[tooltip]" placeholder="Any HTML content"></textarea>
-                    </div>
-                </div>
-                <div class="form-group">
-                    <label class="col-sm-3 control-label">
-                        Popover
-                    </label>
-                    <div class="col-sm-9">
-                        <textarea id="region-popover" name="region[popover]" placeholder="Any HTML content"></textarea>
-                    </div>
-                </div>
-                <div class="form-group">
-                    <label class="col-sm-3 control-label">
-                        URL
-                    </label>
-                    <div class="col-sm-9">
-                        <input type="text" id="region-attrs-href" name="region[attrs][href]"   placeholder="http://"/>
-                    </div>
-                </div>
-                <div class="form-group">
-                    <label class="col-sm-3 control-label">
-                        URL Target
-                    </label>
-                    <div class="col-sm-9">
-                        <input type="text" id="region-attrs-target" name="region[attrs][target]"   placeholder="blank"/>
-                    </div>
-                </div>
-                <input type="hidden" id="markerModalState" value="1"/>
-            </form>
-        </div>
-        <div class="modal-footer">
-            <a href="#" id="markerCancel" class="btn" data-dismiss="modal">Close</a>
-            <a href="#" id="markerDelete" class="btn btn-danger" data-dismiss="modal">Remove marker</a>
-            <a href="#" id="markerSave" class="btn btn-primary" data-dismiss="modal">Save changes</a>
-        </div>
-    </div>
