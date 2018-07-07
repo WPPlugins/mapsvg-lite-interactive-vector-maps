@@ -18,11 +18,11 @@
         this.controllers.list.toolbarView = this.toolbarView;
         this.controllers.structure.toolbarView = this.toolbarView;
         this.controllers.settings.toolbarView = this.toolbarView;
-
+        _this.activeController = this.controllers.list;
+        MapSVGAdminController.prototype.viewLoaded.call(this);
     };
 
     MapSVGAdminDatabaseController.prototype.viewDidAppear = function() {
-        // this.admin.restorePanelsState();
         MapSVGAdminController.prototype.viewDidAppear.call(this);
         var _this = this;
         if(_this.activeController && _this.activeController instanceof  MapSVGAdminDatabaseStructureController){

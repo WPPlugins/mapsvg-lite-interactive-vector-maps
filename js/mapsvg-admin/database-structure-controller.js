@@ -12,7 +12,6 @@
     MapSVGAdminDatabaseStructureController.prototype.viewDidAppear = function(){
         var _this = this;
         MapSVGAdminController.prototype.viewDidAppear.call(this);
-
         _this.formBuilder = new MapSVG.FormBuilder({
                 schema: _this.database.getSchema(),
                 editMode: true,
@@ -28,7 +27,7 @@
 
                         if(_this.mapsvg.id){
                             _this.database.saveSchema(options).done(function(){
-                                $.growl.notice({title: "OK", message: 'Settings saved'});
+                                $.growl.notice({title: "", message: 'Settings saved'});
                                 _this.admin.save();
                             }).fail(function(){
                                 $.growl.error({title: "Server error", message: 'Can\'t save settings'});

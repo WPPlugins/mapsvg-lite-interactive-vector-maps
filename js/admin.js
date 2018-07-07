@@ -6,6 +6,9 @@
  */
 (function( $ ) {
 
+    if(!$._button)
+        $._button = $.button;
+
     $.fn.inputToObject = function(formattedValue) {
 
         var obj = {};
@@ -29,33 +32,12 @@
         return obj;
     };
 
-    function parseBoolean (string) {
-        switch (String(string).toLowerCase()) {
-            case "on":
-            case "true":
-            case "1":
-            case "yes":
-            case "y":
-                return true;
-            case "off":
-            case "false":
-            case "0":
-            case "no":
-            case "n":
-                return false;
-            default:
-                return undefined;
-        }
-    }
-    window.parseBoolean = parseBoolean;
     MapSVG.isMac = function(){
         return navigator.platform.toUpperCase().indexOf('MAC')>=0;
     };
-
-
-    function isValidURL(url) {
+    MapSVG.isValidURL = function(url) {
         return /^(https?|s?ftp):\/\/(((([a-z]|\d|-|\.|_|~|[\u00A0-\uD7FF\uF900-\uFDCF\uFDF0-\uFFEF])|(%[\da-f]{2})|[!\$&'\(\)\*\+,;=]|:)*@)?(((\d|[1-9]\d|1\d\d|2[0-4]\d|25[0-5])\.(\d|[1-9]\d|1\d\d|2[0-4]\d|25[0-5])\.(\d|[1-9]\d|1\d\d|2[0-4]\d|25[0-5])\.(\d|[1-9]\d|1\d\d|2[0-4]\d|25[0-5]))|((([a-z]|\d|[\u00A0-\uD7FF\uF900-\uFDCF\uFDF0-\uFFEF])|(([a-z]|\d|[\u00A0-\uD7FF\uF900-\uFDCF\uFDF0-\uFFEF])([a-z]|\d|-|\.|_|~|[\u00A0-\uD7FF\uF900-\uFDCF\uFDF0-\uFFEF])*([a-z]|\d|[\u00A0-\uD7FF\uF900-\uFDCF\uFDF0-\uFFEF])))\.)+(([a-z]|[\u00A0-\uD7FF\uF900-\uFDCF\uFDF0-\uFFEF])|(([a-z]|[\u00A0-\uD7FF\uF900-\uFDCF\uFDF0-\uFFEF])([a-z]|\d|-|\.|_|~|[\u00A0-\uD7FF\uF900-\uFDCF\uFDF0-\uFFEF])*([a-z]|[\u00A0-\uD7FF\uF900-\uFDCF\uFDF0-\uFFEF])))\.?)(:\d*)?)(\/((([a-z]|\d|-|\.|_|~|[\u00A0-\uD7FF\uF900-\uFDCF\uFDF0-\uFFEF])|(%[\da-f]{2})|[!\$&'\(\)\*\+,;=]|:|@)+(\/(([a-z]|\d|-|\.|_|~|[\u00A0-\uD7FF\uF900-\uFDCF\uFDF0-\uFFEF])|(%[\da-f]{2})|[!\$&'\(\)\*\+,;=]|:|@)*)*)?)?(\?((([a-z]|\d|-|\.|_|~|[\u00A0-\uD7FF\uF900-\uFDCF\uFDF0-\uFFEF])|(%[\da-f]{2})|[!\$&'\(\)\*\+,;=]|:|@)|[\uE000-\uF8FF]|\/|\?)*)?(#((([a-z]|\d|-|\.|_|~|[\u00A0-\uD7FF\uF900-\uFDCF\uFDF0-\uFFEF])|(%[\da-f]{2})|[!\$&'\(\)\*\+,;=]|:|@)|\/|\?)*)?$/i.test(url);
-    }
+    };
 
 
     var WP = true; // required for proper positioning of control panel in WordPress
@@ -104,6 +86,45 @@
                 }
             }
         },
+        draw : {
+            responsive: true,
+            disableLinks: true,
+            zoom: {on: true, limit:[-10,10]},
+            scroll: {on: true, spacebar: true},
+            mouseOver: null,
+            mouseOut: null,
+            colorsIgnore: true,
+            // colors: {
+            //     base: ''
+            // },
+            tooltips: {
+                on: false
+            },
+            popovers: {
+                on : false
+            },
+            actions: {
+                region: {
+                    click: {
+                        showDetails: false,
+                        filterDirectory: false,
+                        loadObjects: false,
+                        showPopover: false,
+                        goToLink: false
+                    }
+                },
+                marker: {
+                    click: {
+                        showDetails: false,
+                        showPopover: false,
+                        goToLink: false
+                    }
+                }
+            },
+            onClick: function(){
+
+            }
+        },
         editData : {
             responsive: true,
             disableLinks: true,
@@ -129,7 +150,7 @@
             },
             onClick: function(){
                 var region = this;
-                $('#myTab a[href="#tab_database"]').tab('show');
+                $('#mapsvg-tabs-menu a[href="#tab_database"]').tab('show');
                 var filter = {};
                 if(region.mapsvg_type == 'region'){
                     filter.region_id = region.id;
@@ -236,7 +257,7 @@
                 }else{
                     msg = "Error!"
                 }
-                !skipMessage && $.growl.notice({title: "OK", message: msg});
+                !skipMessage && $.growl.notice({title: "", message: msg});
             }).always(function(){
                 $('#mapsvg-save')._button('reset');
             }).fail(function(){
@@ -311,7 +332,7 @@
         markerEditHandler : function(updateGeoCoords){
             editingMark = this.getOptions();
             // var markerForm = $('#table-markers').find('#mapsvg-marker-'+editingMark.id);
-            // $('#myTab a[href="#tab_markers"]').tab('show');
+            // $('#mapsvg-tabs-menu a[href="#tab_markers"]').tab('show');
             if(hbData.isGeo && updateGeoCoords){
                 // if(markerForm.length)
                 //     markerForm.find('.mapsvg-marker-geocoords a').html(this.geoCoords.join(','));
@@ -334,14 +355,12 @@
         regionEditHandler : function(){
             var region = this;
             var row = $('#mapsvg-region-'+region.id_no_spaces);
-            $('#myTab a[href="#tab_regions"]').tab('show');
+            $('#mapsvg-tabs-menu a[href="#tab_regions"]').tab('show');
             _data.controllers.regions.controllers.list.editRegion(region, true);
-            // $('.nano').nanoScroller({scrollTo: regionForm});
-            // regionForm.trigger('click');
         },
         dataEditHandler : function(){
             var region = this;
-            $('#myTab a[href="#tab_database"]').tab('show');
+            $('#mapsvg-tabs-menu a[href="#tab_database"]').tab('show');
             var filter = {};
             if(region instanceof Region){
                 filter.region_id = region.id;
@@ -351,124 +370,36 @@
             _data.controllers.database.controllers.list.setFilters(filter);
         },
         resizeDashboard : function(){
-           var w = _data.iframeWindow.width();
+           // var w = _data.iframeWindow.width();
+           var w = $('#wpbody-content').width();
            var top = $('#wpadminbar').height();
-           var left = $(window).width() - _data.iframeWindow.width();
+           var left = $(window).width() - w;
            var h = $(window).height()-top;
             $('#mapsvg-admin').css({width: w, height: h, left: left, top : top});
             _this.resizeSVGCanvas();
            // _this.updateScroll();
         },
         resizeSVGCanvas : function(){
+
+            if(!msvg){
+                return;
+            }
+
             var l = $('#mapsvg-container');
             var v = msvg && msvg.getData().viewBox;
-            if(msvg && v[3]>v[2]){
-                var ratio = v[2]/v[3];
-                var newWidth = ratio * l.height();
-                var per = (newWidth*100)/l.width();
-                $('#mapsvg').css({'width': per+'%'});
+
+
+            var mapRatio = v[2]/v[3];
+            var containerRatio = l.width() / l.height();
+
+            // if(Math.round(v[3]*msvg.getScale()) >= l.height()){
+            if(mapRatio < containerRatio){
+                var newWidth = mapRatio * l.height();
+                var per = Math.round((newWidth*100)/l.width())-1;
+                msvg.getData().$wrap.css({width: per+'%'});
             }else{
-                $('#mapsvg').css({width: 'auto'});
+                msvg.getData().$wrap.css({width: 'auto'});
             }
-        },
-        updateScroll : function(){
-        },
-        getCoordsFromAdress : function(address, callback){
-            $.get('//maps.googleapis.com/maps/api/geocode/json?address='+address+'&sensor=false',function(data){
-                callback(data);
-            });
-        },
-        // Returns formatted options or MapSVGError object
-        mapSvgUpdate : function(e) {
-            var jQueryElem = $(this);
-            if (jQueryElem.is(':radio')){
-                jQueryElem = jQueryElem.closest('.form-group').find(':radio:checked');
-            }
-            var delay = parseInt($(this).data('delay'));
-            jQueryElem.closest('.form-group').removeClass('has-error');
-            if (delay){
-                var t = $(this).data('timer');
-                t && clearTimeout(t);
-                $(this).data('timer',setTimeout(function() {
-                    _this.mapSvgUpdateFinal(jQueryElem);
-                }, delay));
-            }else{
-                _this.mapSvgUpdateFinal(jQueryElem);
-            }
-        },
-        mapSvgUpdateFinal : function(jQueryElem){
-
-
-            // Validate input field and format if necessary
-            var data = _this.validateInput(jQueryElem);
-
-            if (data instanceof TypeError){
-            // If error, highlight input field
-                jQueryElem.closest('.form-group').addClass('has-error');
-                // TODO highlight line number in CodeMirror
-            }else{
-            // If no errors, check if attribute is read-only in current map mode
-                for(var _key in data) {
-                    var key = _key;
-                }
-                if (_data.optionsMode[_data.mode].hasOwnProperty(key)){
-                // Attribute is read-only, save to dirty
-                    $.extend(true, _data.optionsDelta, data);
-
-                }else{
-                // Attribute can be written into MapSVG instance
-                    msvg.update(data);
-                    if (data.disableAll !== undefined){
-                        $('#table-regions .mapsvg-region-row').each(function(i,region){
-                           var id = $(region).attr('data-region-id');
-                            var disabled = msvg.getRegion(id).disabled;
-                            var checkbox = $(this).find('.mapsvg-region-disabled').prop('checked',disabled);
-                            var label = checkbox.closest('label');
-                            disabled && label.addClass('active') || label.removeClass('active');
-                        });
-                    }
-
-                }
-            }
-        },
-        validateInput : function(jQueryElem){
-            var val;
-            if(jQueryElem.is(':checkbox')){
-                if(jQueryElem.is(':checked'))
-                    val = jQueryElem.attr('value') && jQueryElem.attr('value')!='on' ? jQueryElem.attr('value') : true;
-                else
-                    val = false;
-            }else{
-                val = jQueryElem.val();
-            }
-            var validate = jQueryElem.data('validate');
-            if(validate && val!=""){
-                if(validate == 'function'){
-                    val = val!="" ? msvg.functionFromString(val) : null;
-                    if(val instanceof TypeError || val instanceof SyntaxError)
-                        return val;
-                    // if(val && val.error){
-                    //     return new TypeError("MapSVG error: error in function", "", val.error.line);
-                    // }
-                }else if(validate == 'link'){
-                    if (!isValidURL(val))
-                        return new TypeError('MapSVG error: wrong URL format. URL must start with "http://"');
-                }else if(validate == 'number'){
-                    if (!$.isNumeric(val))
-                        return new TypeError('MapSVG error: value must be a number');
-                }else if(validate == 'object') {
-                    if(data.substr(0,1)=='[' || data.substr(0,1)=='{'){
-                        try{
-                            var tmp;
-                            eval('tmp = '+val);
-                            var val = tmp;
-                        }catch(err){
-                            return new TypeError("MapSVG error: wrong object format for "+jQueryElem.attr('name'));
-                        }
-                    }
-                }
-            }
-            return jQueryElem.inputToObject(val);
         },
         setPreviousMode : function(){
             if(_data.previousMode)
@@ -477,6 +408,19 @@
         setMode : function(mode, dontSwitchTab){
             if(_data.mode == mode)
                 return;
+
+            if(_data.mode == 'draw'){
+                if(_data.controllers.draw.changed && !confirm('Changes in SVG file will be lost. Continue?')){
+                    jQuery('#mapsvg-map-mode-2 label').toggleClass('active',false);
+                    jQuery('#mapsvg-map-mode-2 input').prop('checked',false);
+                    jQuery('#mapsvg-map-mode-2 [data-mode="draw"]').toggleClass('active',true);
+                    jQuery('#mapsvg-map-mode-2 [data-mode="draw"] input').prop('checked',true);
+                    return;
+                }else{
+                    _data.controllers.draw.revert();
+                }
+                _this.unloadController(_data.controllers.draw);
+            }
 
             _data.previousMode = _data.mode;
             _data.mode = mode;
@@ -499,51 +443,83 @@
 
             $('body').off('click.switchTab');
 
+            msvg.off('zoom');
+
+
             if (mode=="editRegions") {
                 msvg.setMarkersEditMode(false);
                 msvg.setRegionsEditMode(true);
                 msvg.setDataEditMode(false);
+                _this.setDrawMode(false);
                 msvg.getData().$map.addClass('mapsvg-edit-regions');
-                // !dontSwitchTab && $('#myTab a[href="#tab_regions"]').tab('show');
+                // !dontSwitchTab && $('#mapsvg-tabs-menu a[href="#tab_regions"]').tab('show');
                 $('body').on('click.switchTab','.mapsvg-region', function(){
-                    $('#myTab a[href="#tab_regions"]').tab('show');
+                    $('#mapsvg-tabs-menu a[href="#tab_regions"]').tab('show');
                 });
+            } else if(mode=="draw") {
+                msvg.setMarkersEditMode(false);
+                msvg.setRegionsEditMode(false);
+                msvg.setDataEditMode(false);
+                msvg.getData().$map.removeClass('mapsvg-edit-regions');
+                _this.setDrawMode(true);
             } else if(mode=="editMarkers") {
                 msvg.setMarkersEditMode(true);
                 msvg.setRegionsEditMode(false);
                 msvg.setDataEditMode(false);
+                _this.setDrawMode(false);
                 msvg.getData().$map.removeClass('mapsvg-edit-regions');
-                // !dontSwitchTab && $('#myTab a[href="#tab_markers"]').tab('show');
+                // !dontSwitchTab && $('#mapsvg-tabs-menu a[href="#tab_markers"]').tab('show');
             } else if(mode=="editData") {
                 msvg.setMarkersEditMode(false);
                 msvg.setRegionsEditMode(false);
                 msvg.setDataEditMode(true);
+                _this.setDrawMode(false);
                 msvg.getData().$map.removeClass('mapsvg-edit-regions');
                 $('body').on('click.switchTab','.mapsvg-region',function(){
-                    $('#myTab a[href="#tab_database"]').tab('show');
+                    $('#mapsvg-tabs-menu a[href="#tab_database"]').tab('show');
                 });
                 $('body').on('click.switchTab','.mapsvg-marker',function(){
-                    $('#myTab a[href="#tab_database"]').tab('show');
+                    $('#mapsvg-tabs-menu a[href="#tab_database"]').tab('show');
                     var marker = msvg.getMarker($(this).prop('id'));
-                    _data.controllers.database.controllers.list.editDataRow( $('#mapsvg-data-'+marker.object.id), true );
+                    _data.controllers.database.controllers.list.editDataObject(marker.object.id, true);
                 });
             } else {
                 msvg.setMarkersEditMode(false);
                 msvg.setRegionsEditMode(false);
                 msvg.setDataEditMode(false);
-                msvg.viewBoxReset(true);
+                // msvg.viewBoxReset(true);
+                _this.setDrawMode(false);
                 _this.resizeSVGCanvas();
                 msvg.getData().$map.removeClass('mapsvg-edit-regions');
             }
             $('#mapsvg-admin').attr('data-mode', mode);
+            if(_data.previousMode=='draw'){
+                _this.loadController('tab_settings','settings');
+            }
+        },
+        setDrawMode : function(on){
+          var _this = this;
+          if(on){
+              if(!_data.controllers.draw){
+                  _data.controllers.draw = new MapSVGAdminDrawController('mapsvg-container', _this, msvg);
+                  _data.controllers.draw.viewDidAppear();
+              }else{
+                  _data.controllers.draw.show();
+                  _data.controllers.draw.viewDidAppear();
+              }
+          }else{
+              _data.controllers.draw && _data.controllers.draw.close();
+          }
         },
         enableMarkersMode : function(on) {
             var mode = $('#mapsvg-map-mode').find('[data-mode="editMarkers"]');
             if(on){
+                $('#mapsvg-map-mode').find('label').addClass('disabled');
                 mode.removeClass('disabled').find('input');
             }else{
                 // if(_data.mode == 'editMarkers')
                 //     _this.setMode('preview');
+                $('#mapsvg-map-mode').find('label').removeClass('disabled');
                 mode.addClass('disabled').find('input');
             }
         },
@@ -568,10 +544,6 @@
                 btn.prop('checked',visibility);
             }
 
-                setTimeout(function(){
-                    _this.resizeDashboard();
-                }, 700);
-
         },
         rememberPanelsState : function(){
             _data.panelsState = {};
@@ -587,8 +559,7 @@
         setEventHandlers : function(){
 
             $('body').on('mousewheel','.jspContainer',
-                    function(e)
-                    {
+                    function(e) {
                         e.preventDefault();
                     }
                 );
@@ -596,136 +567,83 @@
             $(window).on('keydown.save.mapsvg', function(e) {
                 if((e.metaKey||e.ctrlKey) && e.keyCode == 83){
                     e.preventDefault();
-                    _this.save();
+                    _data.mode != 'draw' ? _this.save() : _data.controllers.draw.saveSvg();
                 }
             });
 
-            $(window).on('keydown.form.mapsvg', function(e) {
-                if(MapSVG.formBuilder){
-                    if((e.metaKey||e.ctrlKey) && e.keyCode == 13)
-                        MapSVG.formBuilder.save();
-                    else if(e.keyCode == 27)
-                        MapSVG.formBuilder.close();
-                }
+            _data.view.on('click', '#mapsvg-save', function(){_this.save()})
+                      .on('change', '#mapsvg-map-mode :radio',function(){
+                        var mode = $('#mapsvg-map-mode :radio:checked').val();
+                        _this.setMode(mode);
+                      }).on('click','button',function(e) {
+                        e.preventDefault();
+                      });
+            _data.view.on('change', '#mapsvg-map-mode-2 :radio',function() {
+                var mode = $('#mapsvg-map-mode-2 :radio:checked').val();
+                _this.setMode(mode);
             });
-
             $('#mapsvg-view-buttons').on('change','[type="checkbox"]',function(){
                 var visible = $(this).prop('checked');
                 var name = $(this).attr('name');
                 _this.togglePanel(name, visible);
             });
 
-            $('body').on('click','.mapsvg-template-link',function(){
-                var template = $(this).data('template');
-
-                if(!_data.controllers['templates']){
-                    $('#myTab a[href="#tab_templates"]').tab('show');
-                    setTimeout(function(){
-                        $('#tab_templates').find('select').val(template).trigger('change');
-                    },500);
-                }else{
-                    $('#myTab a[href="#tab_templates"]').tab('show');
-                    $('#tab_templates').find('select').val(template).trigger('change');
-                }
-            });
-
-            $('body').on('click','a.mapsvg-toggle-visibility',function(){
-                var selector = $(this).data('toggle-visibility');
-                $(selector).toggle();
-                if($(selector).is(':visible'))
-                    $(this).text('Hide');
-                else
-                    $(this).text('Read more');
-            });
-
-            _data.view
-                .on('change paste','[data-live="change"]', _this.mapSvgUpdate)
-                .on('keyup paste','[data-live="keyup"]', _this.mapSvgUpdate)
-                .on('select','[data-live="select"]', _this.mapSvgUpdate)
-                .on('click','[data-live="click"]', _this.mapSvgUpdate)
-                .on('keypress','form.safarifix input',function(e){
-                    if (e.which == 13 || event.keyCode == 13)
-                        e.preventDefault();
-                })
-                .on('click', 'input.input-switch', function(){
-                    if($(this).is(':checked')){
-                        $(this).closest('.controls').find('.radio').next().attr('disabled','disabled');
-                        $(this).parent().next().removeAttr('disabled');
-                    }
-                }).on('change', '#mapsvg-map-mode :radio',function(){
-                    var mode = $('#mapsvg-map-mode :radio:checked').val();
-                    _this.setMode(mode);
-                }).on('click','button',function(e){
-                    e.preventDefault();
-                }).on('change','.mapsvg-toggle-visibility',function(){
-                    var parent = $(this).closest('.btn-group');
-                    var on = $(this).is(':checkbox') ? parseBoolean($(this).prop('checked')) : true;
-                    var selector = $(this).data('toggle-visibility');
-                    var selectorReverse = $(this).data('toggle-visibility-reverse');
-                    if(selector)
-                        on ? $(selector).show() : $(selector).hide();
-                    if(selectorReverse)
-                        on ? $(selectorReverse).hide() : $(selectorReverse).show();
-                }).on('click','button.mapsvg-toggle-visibility',function(e){
-                    e.preventDefault();
-                    var selector = $(this).data('toggle-visibility');
-                    $(selector).toggle();
-                })
-            //     .on('click','#myTab a', function (e) {
-            //     e.preventDefault();
-            //     $(this).tab('show');
-            //     $('#mapsvg-tabs').removeClass('no-padding');
-            //     $('.mapsvg-panel-left').removeClass('closed');
-            //     $('.mapsvg-panel-right').removeClass('fullscreen');
-            // })
-                .on('click', '#mapsvg-save', function(){_this.save()})
-                .on('click','.disabled', function(e){
-                    e.preventDefault();
-                    return false;
-                }).on('click','.btn-group-checkbox a',function(){
-                var btn = $(this);
-                var type = btn.attr('data-toggle');
-                setTimeout(function(){
-                    var on = btn.hasClass('active');
-                    if(on)
-                        btn.closest('.btn-group-checkbox').find('input.input-toggle-'+type).val('true');
-                    else
-                        btn.closest('.btn-group-checkbox').find('input.input-toggle-'+type).val('');
-                },200);
-            });
-
-            $('#myTab a').on('click',function(e){
+            $('#mapsvg-tabs-menu').on('click', 'a', function(e){
                 e.preventDefault();
                 $(this).tab('show');
             });
 
-            $('#myTab a').on('shown.bs.tab', function (e){
-                $('#myTab .menu-name').html( $(this).text() );
+            $('#mapsvg-tabs-menu').on('shown.bs.tab', 'a', function (e){
+                $('#mapsvg-tabs-menu .menu-name').html( $(this).text() );
                 var h = $(this).attr('href');
                 _this.resizeDashboard();
                 var controllerContainer = $(h);
-                var id = h.replace('#','');
+                var containerId = h.replace('#','');
                 var controller = controllerContainer.attr('data-controller');
-
-                if(!_data.controllers[controller]){
-                    var capitalized = controller.charAt(0).toUpperCase() + controller.slice(1);
-                    _data.controllers[controller] =  new window['MapSVGAdmin'+capitalized+'Controller'](id, _this, msvg);
-                }
-                _data.controllers[controller].viewDidAppear();
-                var previousTabId = $(e.relatedTarget).attr('href');
-                if(previousTabId){
-                    var prevControllerName = $(previousTabId).attr('data-controller');
-                    _data.controllers[prevControllerName].viewDidDisappear();
-                }
-
+                _this.loadController(containerId, controller);
             });
-
-
         },
-        codeMirrorToTextareaValue : function(codemirror){
-            var handler =  codemirror.getValue();
-            var textarea = $(codemirror.getTextArea());
-            textarea.val(handler).trigger('change');
+        addController: function(menuTitle, controllerName, menuPositionAfter){
+            if(!$('#'+controllerName).length){
+                var menu = $('#mapsvg-tabs-menu .dropdown-menu');
+                var after = menu.find('a[href="#'+menuPositionAfter+'"]').parent();
+                $('<li><a href="#'+controllerName+'">'+menuTitle+'</a></li>').insertAfter(after);
+                $('#mapsvg-tabs').append('<div class="tab-pane" id="'+controllerName+'" data-controller="'+controllerName+'"></div>');
+            }
+        },
+        loadController: function(containerId, controllerName){
+
+            if(_data.currentController && _data.currentController == _data.controllers[controllerName])
+                return;
+
+            if(!_data.controllers[controllerName]){
+                var capitalized = controllerName.charAt(0).toUpperCase() + controllerName.slice(1);
+                _data.controllers[controllerName] =  new window['MapSVGAdmin'+capitalized+'Controller'](containerId, _this, msvg);
+            }
+
+            _data.currentController && _data.currentController.viewDidDisappear();
+            _data.currentController = _data.controllers[controllerName];
+            _data.currentController.viewDidAppear();
+
+            if(!$('#'+containerId).attr('data-controller')){
+                $('#'+containerId).attr('data-controller', controllerName);
+            }
+            if(!$('#'+containerId).hasClass('active')){
+                $('#mapsvg-tabs-menu a[href="#'+containerId+'"]').tab('show');
+            }
+
+            return _data.currentController;
+        },
+        unloadController: function(controllerObjectOrName){
+            if (typeof controllerObjectOrName != 'string')
+                controllerObjectOrName = controllerObjectOrName.nameCamel();
+            _data.controllers[controllerObjectOrName].destroy();
+            _data.controllers[controllerObjectOrName] = null;
+            _data.currentController = null;
+
+            if(controllerObjectOrName == 'draw'){
+                _data.controllers['drawRegion'] = null;
+            }
         },
         init : function(options){
 
@@ -746,20 +664,35 @@
                 // Position control panel in WordPress
                 if(WP && onEditMapScreen){
                     // Append an iFrame to the page.
-                    _data.iframe = $('#stretchIframe');
+                    // _data.iframe = $('#stretchIframe');
 
                     // Called once the Iframe's content is loaded.
                     // The Iframe's child page BODY element.
                     // Bind the resize event. When the iframe's size changes, update its height as
                     // well as the corresponding info div.
-                    _data.iframeWindow = $(_data.iframe[0].contentWindow);//iframe.contents().find('body');
-                    _data.iframeWindow.on('resize',function(){
-                        var elem = $(this);
-                        _this.resizeDashboard();
+                    new MapSVG.ResizeSensor($('#adminmenuwrap')[0], function(){
+                        setTimeout(function(){
+                            _this.resizeDashboard();
+                        },200);
                     });
-                    $(window).on('resize',function(){
-                        _this.resizeDashboard();
+                    new MapSVG.ResizeSensor($('#wpwrap')[0], function(){
+                        setTimeout(function(){
+                            _this.resizeDashboard();
+                        },200);
                     });
+                    new MapSVG.ResizeSensor($('#mapsvg')[0], function(){
+                        setTimeout(function(){
+                            _this.resizeDashboard();
+                        },200);
+                    });
+                    // _data.iframeWindow = $(_data.iframe[0].contentWindow);//iframe.contents().find('body');
+                    // _data.iframeWindow.on('resize',function(){
+                    //     var elem = $(this);
+                    //     _this.resizeDashboard();
+                    // });
+                    // $(window).on('resize',function(){
+                    //     _this.resizeDashboard();
+                    // });
                     _this.resizeDashboard();
                 }
 
@@ -873,15 +806,270 @@
                             window.location = link+'&noheader=true';
                     });
 
-                    $('#svg_file_uploader').on('change',function(){
-                        $(this).closest('form').submit();
+                    var files = [];
+                    $('#svg_file_uploader').on('change',function(event){
+                         $.each(event.target.files, function(index, file) {
+                                if(file.type.indexOf('svg')==-1){
+                                    alert('You can upload only SVG files');
+                                    return false;
+                                }
+                                var reader = new FileReader();
+                                reader.onload = function(event) {
+                                    object = {};
+                                    object.filename = file.name;
+                                    object.data = event.target.result;
+                                    var data = $('<div>' + object.data + '</div>');
+                                    var gm = data.find('#mapsvg-google-map-background');
+                                    if(gm.length){
+                                        var remove = confirm('Remove Google Maps background image from SVG file?');
+                                        if(remove)
+                                            data.find('#mapsvg-google-map-background').remove();
+                                    }
+                                    object.data = data.html();
+                                    object.data.replace('<!--?xml', '<?xml');
+                                    object.data.replace('"no"?-->', '"no"?>');
+                                    object.data.replace('mapsvg:geoviewbox', 'mapsvg:geoViewBox');
+
+                                    files.push(object);
+                                    $("#svg_file_uploader_form").submit();
+                                };
+                                reader.readAsText(file);
+                         });
                     });
+                    $("#svg_file_uploader_form").on('submit', function(form) {
+                        $.each(files, function(index, file) {
+                            $.ajax({
+                                url: ajaxurl,
+                                type: 'POST',
+                                data: {action: 'mapsvg_upload', filename: file.filename, data: file.data}
+                            }).done(function(filename, status, xhr) {
+                                    $.growl.notice({title: "", message: 'File uploaded'});
+                                    var o = $('#mapsvg-svg-file-select').find('[data-link="?page=mapsvg-config&map_id=new&package=uploads&path='+filename+'"]');
+                                    if(!o.length)
+                                        $('#mapsvg-svg-file-select').append('<option data-link="?page=mapsvg-config&map_id=new&package=uploads&path='+filename+'">user-uploads/'+filename+'</option>');
+                                });
+                        });
+                        files = [];
+                        form.preventDefault();
+                    });
+
+                    var imgfiles = [];
+
+                    $('#image_file_uploader').on('change',function(event){
+                         $.each(event.target.files, function(index, file) {
+                                 if(['image/png','image/jpeg'].indexOf(file.type)==-1){
+                                     alert('Supported file types: png / jpeg');
+                                     return false;
+                                 }
+
+                                var reader = new FileReader();
+                                reader.onload = function(event) {
+
+                                    var pngBase64 = event.target.result;
+                                    var image = new Image();
+
+                                    image.onload = function() {
+                                        object = {};
+                                        var timestamp = new Date().valueOf();
+                                        object.filename = file.name+'_'+timestamp+'.svg';
+                                        object.data = '<?xml version="1.0" encoding="UTF-8" standalone="no"?>'+"\n"+
+                                            '<svg ' +
+                                            'xmlns:mapsvg="http://mapsvg.com" ' +
+                                            'xmlns:xlink="http://www.w3.org/1999/xlink" ' +
+                                            'xmlns:dc="http://purl.org/dc/elements/1.1/" ' +
+                                            'xmlns:cc="http://creativecommons.org/ns#" ' +
+                                            'xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" ' +
+                                            'xmlns:svg="http://www.w3.org/2000/svg" ' +
+                                            'xmlns="http://www.w3.org/2000/svg" ' +
+                                            'version="1.1" ' +
+                                            'width="' + this.width + '" ' +
+                                            'height="' + this.height + '"> ' +
+                                            '<image id="mapsvg-image-background" class="mapsvg-image-background" xlink:href="' + pngBase64 + '"  x="0" y="0" height="' + this.height + '" width="' + this.width + '"></image>' +
+                                            '</svg>';
+                                        imgfiles.push(object);
+                                        $("#image_file_uploader_form").submit();
+                                    };
+                                    image.src = pngBase64;
+                                };
+                                reader.readAsDataURL(file);
+                         });
+                    });
+                    $("#image_file_uploader_form").on('submit', function(form) {
+                        $.each(imgfiles, function(index, file) {
+                            $.ajax({
+                                url: ajaxurl,
+                                type: 'POST',
+                                data: {action: 'mapsvg_upload', filename: file.filename, data: file.data}
+                            }).done(function(data, status, xhr) {
+                                window.location.href = '?page=mapsvg-config&map_id=new&package=uploads&path='+file.filename+'&noheader=true';
+                            });
+                        });
+                        imgfiles = [];
+                        form.preventDefault();
+                    });
+
+                    $("#new-google-map").on('click', function(e) {
+                        // e.preventDefault();
+                        if(!_data.options.mapsvg_google_api_key){
+                            $('#myModal').modal().show();
+                            return false;
+                        }
+                    });
+                    $("#download_gmap").on('click', function() {
+                        if(!_data.options.mapsvg_google_api_key){
+                            $('#myModal').modal().show();
+                        }else{
+                            _this.showGoogleMapDownloader();
+                        }
+                    });
+
+                    $("#save-api-key").on('click', function() {
+                        var key = $('#mapsvg-google-api-key').val();
+                        if(key && key.length){
+                            $.post(ajaxurl, {action: 'mapsvg_save_google_api_key',key: key}).done(function(data){
+                                data = JSON.parse(data);
+                                if(data.ok){
+                                    $('#myModal').modal('hide');
+                                    _data.options.mapsvg_google_api_key = key;
+                                }else{
+                                    alert("Error");
+                                }
+                            });
+                        }
+                    });
+
 
                     $('#mapsvg-table-maps')
                         .on('click', 'a.mapsvg-delete', methods.mapDelete)
                         .on('click', 'a.mapsvg-copy', methods.mapCopy);
                 }
           });
+            return _this;
+        },
+        showGoogleMapDownloader: function(){
+            // _this.mapsvg.initGoogleMaps.done(function(googleMaps){
+            if(!_this.googleMapsFullscreenWrapper){
+                _this.googleMapsFullscreenWrapper = $('#mapsvg-google-map-fullscreen-wrap');
+                // _this.googleMapsFullscreen = $('<div id="mapsvg-google-map-fullscreen"></div>').appendTo(_this.googleMapsFullscreenWrapper);
+                // _this.googleMapsFullscreenControls = $('<div id="mapsvg-google-map-fullscreen-controls" class="well">Zoom-in to desired area and click the button:<br /> <a class="btn btn-default" id="mapsvg-gm-download">Download SVG file</a></div>').appendTo(_this.googleMapsFullscreenWrapper);
+                _this.googleMapsFullscreenWrapper.on('click','#mapsvg-gm-download', function(e){
+                    e.preventDefault();
+                    var link = $(this);
+                    var _w = window;
+
+                    // blank space fix
+                    var transform=$(".gm-style>div:first>div").css("transform")
+                    var comp=transform.split(",") //split up the transform matrix
+                    var mapleft=parseFloat(comp[4]) //get left value
+                    var maptop=parseFloat(comp[5])  //get top value
+                    $(".gm-style>div:first>div").css({ //get the map container. not sure if stable
+                        "transform":"none",
+                        "left":mapleft,
+                        "top":maptop
+                    });
+
+                    html2canvas($('#mapsvg-google-map-fullscreen'), {
+                        useCORS: true,
+                        onrendered: function(canvas) {
+                            var dataUrl = canvas.toDataURL("image/png");
+                            var bounds = _this.gm.getBounds().toJSON();
+                            bounds = [bounds.west, bounds.north, bounds.east, bounds.south];
+
+                            $.post(ajaxurl, {action: 'mapsvg_download_svg', png: dataUrl, bounds: bounds}).done(function(data){
+                                location.href=(data);
+                            });
+                            // blank space fix back
+                            $(".gm-style>div:first>div").css({
+                                left:0,
+                                top:0,
+                                "transform":transform
+                            })
+                        }
+                    });
+                }).on('click','#mapsvg-gm-close', function(){
+                    _this.googleMapsFullscreenWrapper.hide();
+                    $('body').css('overflow', 'auto');
+                });
+            }
+
+            _this.googleMapsFullscreenWrapper.show();
+            $('body').css('overflow', 'hidden');
+
+            if(!_this.gmloaded){
+
+
+                var locations = new Bloodhound({
+                    datumTokenizer: Bloodhound.tokenizers.obj.whitespace('formatted_address'),
+                    queryTokenizer: Bloodhound.tokenizers.whitespace,
+                    remote: {
+                        url: '//maps.googleapis.com/maps/api/geocode/json?address=%QUERY%&sensor=true',
+                        wildcard: '%QUERY%',
+                        transform: function(response) {
+                            if(response.error_message){
+                                alert(response.error_message);
+                            }
+                            return response.results;
+                        },
+                        rateLimitWait: 500
+                    }
+                });
+                var thContainer = _this.googleMapsFullscreenWrapper.find('#mapsvg-gm-address-search');
+                var tH = thContainer.typeahead(null, {
+                    name: 'mapsvg-addresses',
+                    display: 'formatted_address',
+                    source: locations,
+                    minLength: 2
+                });
+                thContainer.on('typeahead:select',function(ev,item){
+                    var b = item.geometry.bounds ? item.geometry.bounds : item.geometry.viewport;
+                    var bounds = new google.maps.LatLngBounds(b.southwest, b.northeast);
+                    _this.gm.fitBounds(bounds);
+                });
+                // $('#mapsvg-gm-address-search').on('focus', function(){
+                //     $(this).select();
+                // });
+
+                _this.gmapikey = _data.options.mapsvg_google_api_key;
+                window.gm_authFailure = function() {
+                    if(MapSVG.GoogleMapBadApiKey){
+                        MapSVG.GoogleMapBadApiKey();
+                    }else{
+                        alert("Google Maps API key is incorrect.");
+                    }
+                };
+                _data.googleMapsScript = document.createElement('script');
+                _data.googleMapsScript.onload = function(){
+                    // _data.googleMaps.loaded = true;
+                    // if(typeof callback == 'function')
+                    //     callback();
+                    _this.loadgm();
+                };
+
+                _data.googleMapsScript.src = 'https://maps.googleapis.com/maps/api/js?key='+_this.gmapikey+'&v=3.31';//+'&callback=initMap';
+
+                document.head.appendChild(_data.googleMapsScript);
+                _this.gmloaded = true;
+            }else{
+                _this.loadgm();
+            }
+
+
+
+            // });
+        },
+        loadgm: function(){
+            _this.gm = new google.maps.Map($('#mapsvg-google-map-fullscreen')[0], {
+                zoom: 2,
+                center: new google.maps.LatLng(-34.397, 150.644),
+                mapTypeId: 'roadmap',
+                fullscreenControl: false,
+                // keyboardShortcuts: true,
+                mapTypeControl: true,
+                scaleControl: true,
+                scrollwheel: true,
+                streetViewControl: false,
+                zoomControl: true
+            });
         }
   };
 

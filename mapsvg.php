@@ -5,8 +5,8 @@ Plugin URI: http://mapsvg.com
 Description: Interactive Vector Maps (SVG), Google maps, Image maps.
 Author: Roman S. Stepanov
 Author URI: http://codecanyon.net/user/RomanCode
-Version: 3.2.3
-*/ 
+Version: 4.0.5
+*/
 
 if ( ! defined( 'ABSPATH' ) ) exit; // Exit if accessed directly
 
@@ -17,20 +17,23 @@ $upload_dir = wp_upload_dir();
 
 define('MAPSVG_PLUGIN_URL', plugin_dir_url( __FILE__ ));
 define('MAPSVG_PLUGIN_DIR', realpath(plugin_dir_path( __FILE__ )));
+$parts = parse_url(MAPSVG_PLUGIN_URL);
+define('MAPSVG_PLUGIN_PATH', $parts['path']);
 define('MAPSVG_MAPS_DIR', realpath(MAPSVG_PLUGIN_DIR . '/maps'));
 define('MAPSVG_MAPS_UPLOADS_DIR', $upload_dir['basedir'] . DIRECTORY_SEPARATOR. 'mapsvg');
 define('MAPSVG_MAPS_UPLOADS_URL', $upload_dir['baseurl'] . '/mapsvg/');
 define('MAPSVG_MAPS_URL', MAPSVG_PLUGIN_URL . 'maps/');
 define('MAPSVG_PINS_DIR', realpath(MAPSVG_PLUGIN_DIR . '/markers'));
 define('MAPSVG_PINS_URL', MAPSVG_PLUGIN_URL . 'markers/');
-define('MAPSVG_VERSION', '3.2.3');
-define('MAPSVG_JQUERY_VERSION', '8.0.1');
-define('MAPSVG_JS_BUILDER_VERSION', '5.0.0');
+define('MAPSVG_VERSION', '4.0.5');
+define('MAPSVG_ASSET_VERSION', '4.0.5'.(MAPSVG_DEBUG?rand():''));
+define('MAPSVG_JQUERY_VERSION', '9.0.6');
 define('MAPSVG_DB_VERSION', '1.0');
 define('MAPSVG_TABLE_NAME',  'mapsvg');
 
 $mapsvg_inline_script = array();
 $mapsvg_page = 'index';
+
 
 
 /**
@@ -92,7 +95,7 @@ function mapsvg_add_tinymce_button($buttons){
  */
 function mapsvg_add_jscss_common(){
 
-    wp_register_style('mapsvg', MAPSVG_PLUGIN_URL . 'css/mapsvg.css');
+    wp_register_style('mapsvg', MAPSVG_PLUGIN_URL . 'css/mapsvg.css', null, MAPSVG_ASSET_VERSION);
     wp_enqueue_style('mapsvg');        
 
     wp_register_script('jquery.mousewheel', MAPSVG_PLUGIN_URL . 'js/jquery.mousewheel.min.js',array('jquery'), '3.0.6');
@@ -100,15 +103,15 @@ function mapsvg_add_jscss_common(){
 
     wp_register_script('handlebars', MAPSVG_PLUGIN_URL . 'js/handlebars.js', null, '4.0.2');
     wp_enqueue_script('handlebars');
-    wp_enqueue_script('handlebars-helpers', MAPSVG_PLUGIN_URL . 'js/handlebars-helpers.js');
+    wp_enqueue_script('handlebars-helpers', MAPSVG_PLUGIN_URL . 'js/handlebars-helpers.js', null, MAPSVG_ASSET_VERSION);
 
-    wp_register_script('form.controller.admin.mapsvg', MAPSVG_PLUGIN_URL . 'js/mapsvg-admin/form.mapsvg.js', array('jquery','mapsvg'), '2.0.2');
+    wp_register_script('form.controller.admin.mapsvg', MAPSVG_PLUGIN_URL . 'js/mapsvg-admin/form.mapsvg.js', array('jquery','mapsvg'), MAPSVG_ASSET_VERSION);
     wp_enqueue_script('form.controller.admin.mapsvg');
 
     wp_register_script('typeahead', MAPSVG_PLUGIN_URL . 'js/typeahead.bundle.min.js', null, '1.0');
     wp_enqueue_script('typeahead');
 
-    wp_enqueue_script('database-service.admin.mapsvg', MAPSVG_PLUGIN_URL . 'js/mapsvg-admin/database-service.js', array('jquery', 'mapsvg'), null);
+    wp_enqueue_script('database-service.admin.mapsvg', MAPSVG_PLUGIN_URL . 'js/mapsvg-admin/database-service.js', array('jquery', 'mapsvg'), MAPSVG_ASSET_VERSION);
 
     wp_register_script('nanoscroller', MAPSVG_PLUGIN_URL . 'js/jquery.nanoscroller.min.js', null, '0.8.7');
     wp_enqueue_script('nanoscroller');
@@ -121,8 +124,15 @@ function mapsvg_add_jscss_common(){
         wp_register_script('mapsvg', MAPSVG_PLUGIN_URL . 'js/mapsvg.js', array('jquery'), rand());
     else
         wp_register_script('mapsvg', MAPSVG_PLUGIN_URL . 'js/mapsvg.min.js', array('jquery'), MAPSVG_JQUERY_VERSION);
-    wp_localize_script('mapsvg','mapsvg_paths',array('root'=>MAPSVG_PLUGIN_URL,'templates'=>MAPSVG_PLUGIN_URL.'js/mapsvg-admin/templates/'));
+
+    wp_localize_script('mapsvg','mapsvg_paths', array(
+        'root'      => MAPSVG_PLUGIN_PATH,
+        'templates' => MAPSVG_PLUGIN_PATH.'js/mapsvg-admin/templates/',
+        'maps'   => parse_url(MAPSVG_MAPS_URL, PHP_URL_PATH),
+        'uploads'      => parse_url(MAPSVG_MAPS_UPLOADS_URL, PHP_URL_PATH)
+    ));
     wp_enqueue_script('mapsvg');
+
 }
 
 /**
@@ -132,8 +142,8 @@ function mapsvg_add_jscss_metabox(){
 
     wp_enqueue_media();
 
-    wp_enqueue_script('metaboxadmin.mapsvg.js', MAPSVG_PLUGIN_URL . "js/mapsvg-admin/metaboxadmin.mapsvg.js", array('mapsvg'));
-    wp_register_script('form.controller.admin.mapsvg', MAPSVG_PLUGIN_URL . 'js/mapsvg-admin/form.mapsvg.js', array('jquery','mapsvg'), '2.0.2');
+    wp_enqueue_script('metaboxadmin.mapsvg.js', MAPSVG_PLUGIN_URL . "js/mapsvg-admin/metaboxadmin.mapsvg.js", array('mapsvg'), MAPSVG_ASSET_VERSION);
+    wp_register_script('form.controller.admin.mapsvg', MAPSVG_PLUGIN_URL . 'js/mapsvg-admin/form.mapsvg.js', array('jquery','mapsvg'), MAPSVG_ASSET_VERSION);
     wp_enqueue_script('form.controller.admin.mapsvg');
 
     wp_register_script('bootstrap', MAPSVG_PLUGIN_URL . "js/bootstrap.min.js", null, '3.3.6');
@@ -144,10 +154,11 @@ function mapsvg_add_jscss_metabox(){
     wp_register_style('fontawesome', MAPSVG_PLUGIN_URL . "css/font-awesome.min.css", null, '4.4.0');
     wp_enqueue_style('fontawesome');
 
-    wp_enqueue_style('mapsvg-admin', MAPSVG_PLUGIN_URL . "css/main.css");
+    wp_enqueue_style('mapsvg-admin', MAPSVG_PLUGIN_URL . "css/main.css", null, MAPSVG_ASSET_VERSION);
 
-    wp_enqueue_script('select2', MAPSVG_PLUGIN_URL . 'js/select2.full.min.js', array('jquery'), '4.0',true);
-    wp_register_style('select2', MAPSVG_PLUGIN_URL . 'css/select2.min.css');
+    wp_register_script('select2', MAPSVG_PLUGIN_URL . 'js/select2.full.min.js', array('jquery'), '4.0.3',true);
+    wp_enqueue_script('select2');
+    wp_register_style('select2', MAPSVG_PLUGIN_URL . 'css/select2.min.css', null, '4.0.3');
     wp_enqueue_style('select2');
 
 
@@ -171,7 +182,6 @@ function mapsvg_add_jscss_admin($hook_suffix){
             mapsvg_add_jscss_admin_2();
             return;
         }
-
     }
 
     // Load scripts only if we on mapSVG admin page
@@ -184,31 +194,37 @@ function mapsvg_add_jscss_admin($hook_suffix){
 
         wp_enqueue_media();
 
-        wp_register_script('admin.mapsvg', MAPSVG_PLUGIN_URL . 'js/admin.js', array('jquery'), MAPSVG_JS_BUILDER_VERSION);
+        wp_register_script('admin.mapsvg', MAPSVG_PLUGIN_URL . 'js/admin.js', array('jquery'), MAPSVG_ASSET_VERSION);
         wp_enqueue_script('admin.mapsvg');
 
-        wp_enqueue_script('controller.admin.mapsvg', MAPSVG_PLUGIN_URL . 'js/mapsvg-admin/controller.js', array('mapsvg','admin.mapsvg'), null);
-        wp_enqueue_script('settings.controller.admin.mapsvg', MAPSVG_PLUGIN_URL . 'js/mapsvg-admin/settings-controller.js', array('mapsvg','admin.mapsvg','controller.admin.mapsvg'), null);
-        wp_enqueue_script('regions.controller.admin.mapsvg', MAPSVG_PLUGIN_URL . 'js/mapsvg-admin/regions-controller.js', array('mapsvg','admin.mapsvg','controller.admin.mapsvg'), null);
-        wp_enqueue_script('regions-list.controller.admin.mapsvg', MAPSVG_PLUGIN_URL . 'js/mapsvg-admin/regions-list-controller.js', array('mapsvg','admin.mapsvg','controller.admin.mapsvg'), null);
-        wp_enqueue_script('regions-structure.controller.admin.mapsvg', MAPSVG_PLUGIN_URL . 'js/mapsvg-admin/regions-structure-controller.js', array('mapsvg','admin.mapsvg','controller.admin.mapsvg'), null);
-        wp_enqueue_script('directory.controller.admin.mapsvg', MAPSVG_PLUGIN_URL . 'js/mapsvg-admin/directory-controller.js', array('mapsvg','admin.mapsvg','controller.admin.mapsvg'), null);
-        wp_enqueue_script('details.controller.admin.mapsvg', MAPSVG_PLUGIN_URL . 'js/mapsvg-admin/details-controller.js', array('mapsvg','admin.mapsvg','controller.admin.mapsvg'), null);
-        wp_enqueue_script('filters.controller.admin.mapsvg', MAPSVG_PLUGIN_URL . 'js/mapsvg-admin/filters-controller.js', array('mapsvg','admin.mapsvg','controller.admin.mapsvg'), null);
-        wp_enqueue_script('filters-structure.controller.admin.mapsvg', MAPSVG_PLUGIN_URL . 'js/mapsvg-admin/filters-structure-controller.js', array('mapsvg','admin.mapsvg','controller.admin.mapsvg'), null);
-        wp_enqueue_script('filters-settings.controller.admin.mapsvg', MAPSVG_PLUGIN_URL . 'js/mapsvg-admin/filters-settings-controller.js', array('mapsvg','admin.mapsvg','controller.admin.mapsvg'), null);
-        wp_enqueue_script('actions.controller.admin.mapsvg', MAPSVG_PLUGIN_URL . 'js/mapsvg-admin/actions-controller.js', array('mapsvg','admin.mapsvg','controller.admin.mapsvg'), null);
-        wp_enqueue_script('modal.controller.admin.mapsvg', MAPSVG_PLUGIN_URL . 'js/mapsvg-admin/modal-controller.js', array('mapsvg','admin.mapsvg','controller.admin.mapsvg'), null);
-        wp_enqueue_script('colors.controller.admin.mapsvg', MAPSVG_PLUGIN_URL . 'js/mapsvg-admin/colors-controller.js', array('mapsvg','admin.mapsvg','controller.admin.mapsvg'), null);
-        wp_enqueue_script('javascript.controller.admin.mapsvg', MAPSVG_PLUGIN_URL . 'js/mapsvg-admin/javascript-controller.js', array('mapsvg','admin.mapsvg','controller.admin.mapsvg'), null);
-        wp_enqueue_script('templates.controller.admin.mapsvg', MAPSVG_PLUGIN_URL . 'js/mapsvg-admin/templates-controller.js', array('mapsvg','admin.mapsvg','controller.admin.mapsvg'), null);
-        wp_enqueue_script('database.controller.admin.mapsvg', MAPSVG_PLUGIN_URL . 'js/mapsvg-admin/database-controller.js', array('mapsvg','admin.mapsvg','controller.admin.mapsvg'), null);
-        wp_enqueue_script('database-list.controller.admin.mapsvg', MAPSVG_PLUGIN_URL . 'js/mapsvg-admin/database-list-controller.js', array('mapsvg','admin.mapsvg','controller.admin.mapsvg'), '2.0.0');
-        wp_enqueue_script('database-structure.controller.admin.mapsvg', MAPSVG_PLUGIN_URL . 'js/mapsvg-admin/database-structure-controller.js', array('mapsvg','admin.mapsvg','controller.admin.mapsvg'), null);
-        wp_enqueue_script('database-settings.controller.admin.mapsvg', MAPSVG_PLUGIN_URL . 'js/mapsvg-admin/database-settings-controller.js', array('mapsvg','admin.mapsvg','controller.admin.mapsvg'), null);
-        wp_enqueue_script('css.controller.admin.mapsvg', MAPSVG_PLUGIN_URL . 'js/mapsvg-admin/css-controller.js', array('mapsvg','admin.mapsvg','controller.admin.mapsvg'), null);
-
-        wp_register_script('form.controller.admin.mapsvg', MAPSVG_PLUGIN_URL . 'js/mapsvg-admin/form.mapsvg.js', array('jquery','mapsvg','admin.mapsvg'), '2.0.2');
+        wp_enqueue_script('controller.admin.mapsvg', MAPSVG_PLUGIN_URL . 'js/mapsvg-admin/controller.js', array('mapsvg','admin.mapsvg'), MAPSVG_ASSET_VERSION);
+        wp_enqueue_script('settings.controller.admin.mapsvg', MAPSVG_PLUGIN_URL . 'js/mapsvg-admin/settings-controller.js', array('mapsvg','admin.mapsvg','controller.admin.mapsvg'), MAPSVG_ASSET_VERSION);
+        wp_enqueue_script('regions.controller.admin.mapsvg', MAPSVG_PLUGIN_URL . 'js/mapsvg-admin/regions-controller.js', array('mapsvg','admin.mapsvg','controller.admin.mapsvg'), MAPSVG_ASSET_VERSION);
+        wp_enqueue_script('regions-list.controller.admin.mapsvg', MAPSVG_PLUGIN_URL . 'js/mapsvg-admin/regions-list-controller.js', array('mapsvg','admin.mapsvg','controller.admin.mapsvg'), MAPSVG_ASSET_VERSION);
+        wp_enqueue_script('regions-structure.controller.admin.mapsvg', MAPSVG_PLUGIN_URL . 'js/mapsvg-admin/regions-structure-controller.js', array('mapsvg','admin.mapsvg','controller.admin.mapsvg'), MAPSVG_ASSET_VERSION);
+        wp_enqueue_script('directory.controller.admin.mapsvg', MAPSVG_PLUGIN_URL . 'js/mapsvg-admin/directory-controller.js', array('mapsvg','admin.mapsvg','controller.admin.mapsvg'), MAPSVG_ASSET_VERSION);
+        wp_enqueue_script('details.controller.admin.mapsvg', MAPSVG_PLUGIN_URL . 'js/mapsvg-admin/details-controller.js', array('mapsvg','admin.mapsvg','controller.admin.mapsvg'), MAPSVG_ASSET_VERSION);
+        wp_enqueue_script('filters.controller.admin.mapsvg', MAPSVG_PLUGIN_URL . 'js/mapsvg-admin/filters-controller.js', array('mapsvg','admin.mapsvg','controller.admin.mapsvg'), MAPSVG_ASSET_VERSION);
+        wp_enqueue_script('filters-structure.controller.admin.mapsvg', MAPSVG_PLUGIN_URL . 'js/mapsvg-admin/filters-structure-controller.js', array('mapsvg','admin.mapsvg','controller.admin.mapsvg'), MAPSVG_ASSET_VERSION);
+        wp_enqueue_script('filters-settings.controller.admin.mapsvg', MAPSVG_PLUGIN_URL . 'js/mapsvg-admin/filters-settings-controller.js', array('mapsvg','admin.mapsvg','controller.admin.mapsvg'), MAPSVG_ASSET_VERSION);
+        wp_enqueue_script('actions.controller.admin.mapsvg', MAPSVG_PLUGIN_URL . 'js/mapsvg-admin/actions-controller.js', array('mapsvg','admin.mapsvg','controller.admin.mapsvg'), MAPSVG_ASSET_VERSION);
+        wp_enqueue_script('modal.controller.admin.mapsvg', MAPSVG_PLUGIN_URL . 'js/mapsvg-admin/modal-controller.js', array('mapsvg','admin.mapsvg','controller.admin.mapsvg'), MAPSVG_ASSET_VERSION);
+        wp_enqueue_script('colors.controller.admin.mapsvg', MAPSVG_PLUGIN_URL . 'js/mapsvg-admin/colors-controller.js', array('mapsvg','admin.mapsvg','controller.admin.mapsvg'), MAPSVG_ASSET_VERSION);
+        wp_enqueue_script('javascript.controller.admin.mapsvg', MAPSVG_PLUGIN_URL . 'js/mapsvg-admin/javascript-controller.js', array('mapsvg','admin.mapsvg','controller.admin.mapsvg'), MAPSVG_ASSET_VERSION);
+        wp_enqueue_script('templates.controller.admin.mapsvg', MAPSVG_PLUGIN_URL . 'js/mapsvg-admin/templates-controller.js', array('mapsvg','admin.mapsvg','controller.admin.mapsvg'), MAPSVG_ASSET_VERSION);
+        wp_enqueue_script('database.controller.admin.mapsvg', MAPSVG_PLUGIN_URL . 'js/mapsvg-admin/database-controller.js', array('mapsvg','admin.mapsvg','controller.admin.mapsvg'), MAPSVG_ASSET_VERSION);
+        wp_enqueue_script('database-list.controller.admin.mapsvg', MAPSVG_PLUGIN_URL . 'js/mapsvg-admin/database-list-controller.js', array('mapsvg','admin.mapsvg','controller.admin.mapsvg'), MAPSVG_ASSET_VERSION);
+        wp_enqueue_script('google-maps.controller.admin.mapsvg', MAPSVG_PLUGIN_URL . 'js/mapsvg-admin/google-maps.js', array('mapsvg','admin.mapsvg','controller.admin.mapsvg'), MAPSVG_ASSET_VERSION);
+        wp_enqueue_script('layers.controller.admin.mapsvg', MAPSVG_PLUGIN_URL . 'js/mapsvg-admin/layers-controller.js', array('mapsvg','admin.mapsvg','controller.admin.mapsvg'), MAPSVG_ASSET_VERSION);
+        wp_enqueue_script('layers-list.controller.admin.mapsvg', MAPSVG_PLUGIN_URL . 'js/mapsvg-admin/layers-list-controller.js', array('mapsvg','admin.mapsvg','controller.admin.mapsvg'), MAPSVG_ASSET_VERSION);
+        wp_enqueue_script('draw.controller.admin.mapsvg', MAPSVG_PLUGIN_URL . 'js/mapsvg-admin/draw.js', array('mapsvg','admin.mapsvg','controller.admin.mapsvg'), MAPSVG_ASSET_VERSION);
+        wp_enqueue_script('draw-region.controller.admin.mapsvg', MAPSVG_PLUGIN_URL . 'js/mapsvg-admin/draw-region-controller.js', array('mapsvg','admin.mapsvg','controller.admin.mapsvg'), MAPSVG_ASSET_VERSION);
+//        wp_enqueue_script('floors.controller.admin.mapsvg', MAPSVG_PLUGIN_URL . 'js/mapsvg-admin/floors-controller.js', array('mapsvg','admin.mapsvg','controller.admin.mapsvg'), MAPSVG_ASSET_VERSION);
+//        wp_enqueue_script('floors-list.controller.admin.mapsvg', MAPSVG_PLUGIN_URL . 'js/mapsvg-admin/floors-list-controller.js', array('mapsvg','admin.mapsvg','controller.admin.mapsvg'), MAPSVG_ASSET_VERSION);
+        wp_enqueue_script('database-structure.controller.admin.mapsvg', MAPSVG_PLUGIN_URL . 'js/mapsvg-admin/database-structure-controller.js', array('mapsvg','admin.mapsvg','controller.admin.mapsvg'), MAPSVG_ASSET_VERSION);
+        wp_enqueue_script('database-settings.controller.admin.mapsvg', MAPSVG_PLUGIN_URL . 'js/mapsvg-admin/database-settings-controller.js', array('mapsvg','admin.mapsvg','controller.admin.mapsvg'), MAPSVG_ASSET_VERSION);
+        wp_enqueue_script('css.controller.admin.mapsvg', MAPSVG_PLUGIN_URL . 'js/mapsvg-admin/css-controller.js', array('mapsvg','admin.mapsvg','controller.admin.mapsvg'), MAPSVG_ASSET_VERSION);
+        wp_register_script('form.controller.admin.mapsvg', MAPSVG_PLUGIN_URL . 'js/mapsvg-admin/form.mapsvg.js', array('jquery','mapsvg','admin.mapsvg'), MAPSVG_ASSET_VERSION);
         wp_enqueue_script('form.controller.admin.mapsvg');
         
         wp_register_script('bootstrap', MAPSVG_PLUGIN_URL . "js/bootstrap.min.js", null, '3.3.6');
@@ -229,19 +245,11 @@ function mapsvg_add_jscss_admin($hook_suffix){
     	wp_register_style('bootstrap-colorpicker', MAPSVG_PLUGIN_URL . 'css/bootstrap-colorpicker.min.css');
         wp_enqueue_style('bootstrap-colorpicker');
 
-//        wp_register_script('jquery.message', MAPSVG_PLUGIN_URL . 'js/jquery.message.js', array('jquery'));
-//        wp_enqueue_script('jquery.message');
-//
-//    	wp_register_style('jquery.message.css', MAPSVG_PLUGIN_URL . 'css/jquery.message.css');
-//    	wp_enqueue_style('jquery.message.css');
-
         wp_enqueue_script('growl', MAPSVG_PLUGIN_URL . 'js/jquery.growl.js', array('jquery'), '4.0',true);
-        wp_register_style('growl', MAPSVG_PLUGIN_URL . 'css/jquery.growl.css');
+        wp_register_style('growl', MAPSVG_PLUGIN_URL . 'css/jquery.growl.css', null, '1.0');
         wp_enqueue_style('growl');
 
-
-
-        wp_register_style('main.css', MAPSVG_PLUGIN_URL . 'css/main.css');
+        wp_register_style('main.css', MAPSVG_PLUGIN_URL . 'css/main.css', null, MAPSVG_ASSET_VERSION);
     	wp_enqueue_style('main.css');
 
 
@@ -260,25 +268,25 @@ function mapsvg_add_jscss_admin($hook_suffix){
         wp_enqueue_script('codemirror');
         wp_register_style('codemirror', MAPSVG_PLUGIN_URL . 'css/codemirror.css');
         wp_enqueue_style('codemirror');
-        wp_register_script('codemirror.javascript', MAPSVG_PLUGIN_URL . 'js/codemirror.javascript.js', null, '1.0');
+        wp_register_script('codemirror.javascript', MAPSVG_PLUGIN_URL . 'js/codemirror.javascript.js', array('codemirror'), '1.0');
         wp_enqueue_script('codemirror.javascript');
-        wp_register_script('codemirror.xml', MAPSVG_PLUGIN_URL . 'js/codemirror.xml.js', null, '1.0');
+        wp_register_script('codemirror.xml', MAPSVG_PLUGIN_URL . 'js/codemirror.xml.js', array('codemirror'), '1.0');
         wp_enqueue_script('codemirror.xml');
-        wp_register_script('codemirror.css', MAPSVG_PLUGIN_URL . 'js/codemirror.css.js', null, '1.0');
+        wp_register_script('codemirror.css', MAPSVG_PLUGIN_URL . 'js/codemirror.css.js', array('codemirror'), '1.0');
         wp_enqueue_script('codemirror.css');
-        wp_register_script('codemirror.htmlmixed', MAPSVG_PLUGIN_URL . 'js/codemirror.htmlmixed.js', null, '1.0');
+        wp_register_script('codemirror.htmlmixed', MAPSVG_PLUGIN_URL . 'js/codemirror.htmlmixed.js', array('codemirror'), '1.0');
         wp_enqueue_script('codemirror.htmlmixed');
-        wp_register_script('codemirror.simple', MAPSVG_PLUGIN_URL . 'js/codemirror.simple.js', null, '1.0');
+        wp_register_script('codemirror.simple', MAPSVG_PLUGIN_URL . 'js/codemirror.simple.js', array('codemirror'), '1.0');
         wp_enqueue_script('codemirror.simple');
-        wp_register_script('codemirror.multiplex', MAPSVG_PLUGIN_URL . 'js/codemirror.multiplex.js', null, '1.0');
+        wp_register_script('codemirror.multiplex', MAPSVG_PLUGIN_URL . 'js/codemirror.multiplex.js', array('codemirror'), '1.0');
         wp_enqueue_script('codemirror.multiplex');
-        wp_register_script('codemirror.handlebars', MAPSVG_PLUGIN_URL . 'js/codemirror.handlebars.js', null, '1.0');
+        wp_register_script('codemirror.handlebars', MAPSVG_PLUGIN_URL . 'js/codemirror.handlebars.js', array('codemirror'), '1.0');
         wp_enqueue_script('codemirror.handlebars');
-        wp_register_script('codemirror.hint', MAPSVG_PLUGIN_URL . 'js/codemirror.show-hint.js', null, '1.0');
+        wp_register_script('codemirror.hint', MAPSVG_PLUGIN_URL . 'js/codemirror.show-hint.js', array('codemirror'), '1.0');
         wp_enqueue_script('codemirror.hint');
-        wp_register_script('codemirror.anyword-hint', MAPSVG_PLUGIN_URL . 'js/codemirror.anyword-hint.js', null, '1.0');
+        wp_register_script('codemirror.anyword-hint', MAPSVG_PLUGIN_URL . 'js/codemirror.anyword-hint.js', array('codemirror'), '1.0');
         wp_enqueue_script('codemirror.anyword-hint');
-        wp_register_style('codemirror.hint.css', MAPSVG_PLUGIN_URL . 'css/codemirror.show-hint.css', null, '1.0');
+        wp_register_style('codemirror.hint.css', MAPSVG_PLUGIN_URL . 'css/codemirror.show-hint.css', array('codemirror'), '1.0');
         wp_enqueue_style('codemirror.hint.css');
 
 //        wp_register_script('typeahead', MAPSVG_PLUGIN_URL . 'js/typeahead.bundle.min.js', null, '1.0');
@@ -297,7 +305,16 @@ function mapsvg_add_jscss_admin($hook_suffix){
         wp_register_style('jscrollpane', MAPSVG_PLUGIN_URL . 'css/jquery.jscrollpane.css');
         wp_enqueue_style('jscrollpane');
 
+        wp_register_script('html2canvas', MAPSVG_PLUGIN_URL . 'js/html2canvas.min.js', null, '0.5.0');
+        wp_enqueue_script('html2canvas');
+        
+        wp_register_script('bootstrap-datepicker', MAPSVG_PLUGIN_URL . 'js/bootstrap-datepicker.min.js', array('bootstrap'), '1.6.4.2');
+        wp_enqueue_script('bootstrap-datepicker');
+        wp_register_style('bootstrap-datepicker', MAPSVG_PLUGIN_URL . 'css/bootstrap-datepicker.min.css', array('bootstrap'), '1.6.4.2');
+        wp_enqueue_style('bootstrap-datepicker');
 
+        wp_register_script('path-data-polyfill', MAPSVG_PLUGIN_URL . 'js/path-data-polyfill.js', null, '1.0');
+        wp_enqueue_script('path-data-polyfill');
     }
      
 }
@@ -335,16 +352,16 @@ function mapsvg_print( $atts ){
         return mapsvg_print_2($atts);
     }
 
-
-
     mapsvg_add_jscss_common();
+    do_action('mapsvg_shortcode');
+
 
     $post = mapsvg_get_map($atts['id']);
 
     if (empty($post->ID))
     return 'Map not found, please check "id" parameter in your shortcode.';
 
-    $data  = '<div id="mapsvg-'.$post->ID.'" class="mapsvg"><div class="mapsvg-copyright">Powered by <a href="http://mapsvg.com/?utm_source=mapsvg_lite&utm_medium=copyright-link&utm-campaign=MapSVG-Lite">MapSVG</a></div></div>';
+    $data    = '<div id="mapsvg-'.$post->ID.'" class="mapsvg"></div>';
     $script  = "<script type=\"text/javascript\">";
     $script .= "jQuery(document).ready(function(){";
     $script .= "MapSVG.version = '".MAPSVG_VERSION."';\n";
@@ -354,6 +371,7 @@ function mapsvg_print( $atts ){
       $country = str_replace(' ','_', $atts['selected']);
       $script .= 'jQuery.extend( true, mapsvg_options, {regions: {"'.$country.'": {selected: true}}} );';
     }
+    $script .= 'jQuery.extend( true, mapsvg_options, {svg_file_version: '.(int)get_post_meta($post->ID, 'mapsvg_svg_file_version', true).'} );';
 
     $script .= 'jQuery("#mapsvg-'.$post->ID.'").mapSvg(mapsvg_options);});</script>';
 
@@ -445,7 +463,7 @@ function mapsvg_save( $data ){
         );
         update_post_meta($postarr['ID'], 'mapsvg_version', MAPSVG_VERSION);
 
-        if(isset($data['css']) && !empty($data['css'])){
+        if(isset($data['css'])){
             $data_css   = stripslashes($data['css']);
             if(!metadata_exists('post', $postarr['ID'], 'mapsvg_css')){
                 $res = add_post_meta($postarr['ID'], 'mapsvg_css', $data_css);
@@ -456,14 +474,12 @@ function mapsvg_save( $data ){
 
         $post_id = $postarr['ID'];
 
-        if(isset($data['region_prefix'])){
-            $old_prefix = get_post_meta($post_id, 'mapsvg_region_prefix', true);
-            if(!$old_prefix)
-                $old_prefix = '';
-            if($old_prefix != $data['region_prefix'])
-                mapsvg_set_regions_table($post_id, $data['source'], $data['region_prefix']);
-            update_post_meta($post_id, 'mapsvg_region_prefix', $data['region_prefix']);
+        // may be reload SVG file
+        mapsvg_set_regions_table($post_id, $data['source'], $data['region_prefix']);
+        update_post_meta($post_id, 'mapsvg_svg_file', $data['source']);
 
+        if(isset($data['region_prefix'])){
+            update_post_meta($post_id, 'mapsvg_region_prefix', $data['region_prefix']);
         }
 
     }else{
@@ -495,7 +511,7 @@ function mapsvg_table_name($map_id, $table){
 function mapsvg_get_schema($map_id, $table){
     global $wpdb;
     $table_name = mapsvg_table_name($map_id, $table);
-    return $wpdb->get_var("SELECT fields FROM ".$wpdb->prefix."mapsvg_schema WHERE table_name='".esc_sql($table_name)."'");
+    return $wpdb->get_var("SELECT fields FROM ".$wpdb->prefix."mapsvg_schema WHERE table_name LIKE '%mapsvg_".$table."_".$map_id."'");
 }
 function _mapsvg_get_schema(){
     echo mapsvg_get_schema((int)$_GET['map_id'], $_GET['table']);
@@ -505,11 +521,16 @@ add_action('wp_ajax_mapsvg_get_schema', '_mapsvg_get_schema');
 add_action('wp_ajax_nopriv_mapsvg_get_schema', '_mapsvg_get_schema');
 
 
-//function mapsvg_query(){
-//    global $wpdb;
-//    $wpdb->query(stripslashes($_POST['query']));
-//}
-//add_action('wp_ajax_mapsvg_query', 'mapsvg_query');
+function mapsvg_query(){
+    global $wpdb;
+    $res = $wpdb->get_results(stripslashes($_POST['query']));
+    if($wpdb->last_error)
+        echo $wpdb->last_error;
+    else
+        echo json_encode($res);
+    die();
+}
+add_action('wp_ajax_mapsvg_query', 'mapsvg_query');
 
 
 
@@ -661,11 +682,7 @@ function mapsvg_copy($id, $new_title){
     if($mapsvg_table_db){
         $wpdb->query("CREATE TABLE ".mapsvg_table_name($new_id, 'database')." LIKE ".mapsvg_table_name($id, 'database'));
         $wpdb->query("INSERT ".mapsvg_table_name($new_id, 'database')." SELECT * FROM ".mapsvg_table_name($id, 'database'));
-        $r2d = $wpdb->get_row("SELECT * FROM ".$wpdb->prefix."mapsvg_r2d", OBJECT);
-        if(isset($r2d->map_id)){
-            $r2d->map_id = $new_id;
-            $wpdb->insert($wpdb->prefix."mapsvg_r2d", $r2d);
-        }
+        $wpdb->query("INSERT INTO ".$wpdb->prefix."mapsvg_r2d  (map_id,region_id,object_id) SELECT '".$new_id."', _r2d.region_id, _r2d.object_id FROM ".$wpdb->prefix."mapsvg_r2d _r2d WHERE _r2d.map_id=".$id);
     }
     if($mapsvg_table_regions){
         $wpdb->query("CREATE TABLE ".mapsvg_table_name($new_id, 'regions')." LIKE ".mapsvg_table_name($id, 'regions'));
@@ -723,55 +740,32 @@ function mapsvg_conf(){
 
     $file         = null;
     $map_chosen   = false;
-    $svg_file_url = "";
-    if (isset($_GET['map']))
-        $svg_file_url = $_GET['map'];
-
-    if(isset($_POST['upload_svg']) && $_FILES['svg_file']['tmp_name']){
-
-        if(!file_exists(MAPSVG_MAPS_UPLOADS_DIR)){
-            if(!wp_mkdir_p(MAPSVG_MAPS_UPLOADS_DIR))
-                $mapsvg_error = "Unable to create directory ".MAPSVG_MAPS_UPLOADS_DIR.". Is its parent directory writable by the server?";
-        }else{
-            if(!wp_is_writable(MAPSVG_MAPS_UPLOADS_DIR))
-                $mapsvg_error = MAPSVG_MAPS_UPLOADS_DIR." is not writable. Please change folder permissions to 777.";
+    $svg_file_path = "";
+    $svg_file_url_path = "";
+    if (isset($_GET['path']) && isset($_GET['package'])){
+        if($_GET['package'] == 'default'){
+            $svg_file_path     = MAPSVG_MAPS_DIR."/".$_GET['path'];
+            $svg_file_url_path = parse_url(MAPSVG_MAPS_URL . $_GET['path'], PHP_URL_PATH);
+        }elseif($_GET['package']=='uploads'){
+            $svg_file_path     = MAPSVG_MAPS_UPLOADS_DIR."/".$_GET['path'];
+            $svg_file_url_path = parse_url(MAPSVG_MAPS_UPLOADS_URL . $_GET['path'], PHP_URL_PATH);
         }
-
-        if(!isset($mapsvg_error)){
-            $filename = sanitize_file_name(basename($_FILES["svg_file"]["name"]));
-            $target_file = MAPSVG_MAPS_UPLOADS_DIR . "/".$filename;
-
-            $file_parts = pathinfo($_FILES['svg_file']['name']);
-
-            if(strtolower($file_parts['extension'])!='svg'){
-                $mapsvg_error = 'Wrong file format ('.$file_parts['extension'].'). Only SVG files are compatible with the plugin.';
-            }else{
-                if (@move_uploaded_file($_FILES["svg_file"]["tmp_name"], $target_file)) {
-
-
-                    $path_s = ltrim(str_replace('\\','/',str_replace(MAPSVG_MAPS_UPLOADS_DIR,'',$target_file)),'/');
-
-                    $url = '?page=mapsvg-config&map_id=new&map='.parse_url(MAPSVG_MAPS_UPLOADS_URL . $path_s, PHP_URL_PATH);
-
-                    $mapsvg_notice = 'The file <b>'.$filename.'</b> has been uploaded.';
-
-                    $svg_file_url = MAPSVG_MAPS_UPLOADS_URL.$filename;
-                } else {
-                    $mapsvg_error = "Can't write the file: ".$target_file." . An error occured during upload of your file. Please check that ".MAPSVG_MAPS_UPLOADS_DIR." folder exists and it has full permissions (777).";
-                }
-            }
-//            wp_redirect(admin_url('?page=mapsvg-config&file_uploaded=1'));
-        }
-
     }
 
-    // If $_GET['map_id'] is set then we should get map's settings from DB
+    // If $_GET['map_id'] is set then we should get map settings from the DB
     $map_id = isset($_GET['map_id']) ? $_GET['map_id'] : null;
 
     // If it's new map - create it in the DB and reload the page
     if($map_id == 'new'){
 
-        $data = array('map_id'=>'new','mapsvg_data'=>'{source: "'.$svg_file_url.'"}');
+        $gmap = '';
+        if (isset($_GET['gmap']) && $_GET['gmap']==true){
+            // TODO read GMAP API from site options and add into MapSVG options
+            $key = get_option('mapsvg_google_api_key');
+            $gmap = ',googleMaps: {on:true, apiKey: "'.$key.'", center: {lat: 41.99585227532726, lng: 10.688006500000029}, zoom: 1}';
+        }
+
+        $data = array('map_id'=>'new','mapsvg_data'=>'{source: "'.$svg_file_url_path.'"'.$gmap.'}');
         $id = mapsvg_save($data);
 
         $obj = new stdClass();
@@ -794,7 +788,7 @@ function mapsvg_conf(){
         _mapsvg_save_schema($id, 'regions', array($status_field));
         $prefix = '';
 
-        mapsvg_set_regions_table($id, $svg_file_url, $prefix);
+        mapsvg_set_regions_table($id, $svg_file_url_path, $prefix);
 
         $regions_table = mapsvg_table_name($id, 'regions');
         $wpdb->query('UPDATE '.$regions_table.' SET status=1');
@@ -804,10 +798,40 @@ function mapsvg_conf(){
         exit();
     }
 
+    // Load list of available maps from MAPSVG_MAPS_DIR
+    $maps = array();
+    foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator(MAPSVG_MAPS_DIR)) as $filename)
+    {
+        if(strpos($filename,'.svg')!==false){
+            $path_s = ltrim(str_replace('\\','/',str_replace(MAPSVG_MAPS_DIR,'',$filename)),'/');
+            $maps[] = array(
+                "url"       => parse_url(MAPSVG_MAPS_URL . $path_s, PHP_URL_PATH),
+                "path_fake" => $path_s,
+                "path_true" => $path_s,
+                "package"   => 'default'
+            );
+        }
+    }
+    if(is_dir(MAPSVG_MAPS_UPLOADS_DIR)){
+        foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator(MAPSVG_MAPS_UPLOADS_DIR)) as $filename)
+        {
+            if(strpos($filename,'.svg')!==false){
+                $path_s = ltrim(str_replace('\\','/',str_replace(MAPSVG_MAPS_UPLOADS_DIR,'',$filename)),'/');
+
+                $maps[] = array(
+                    "url"       => parse_url(MAPSVG_MAPS_UPLOADS_URL . $path_s, PHP_URL_PATH),
+                    "path_fake" => 'user-uploads/'.$path_s,
+                    "path_true" => $path_s,
+                    "package"   => 'uploads'
+                );
+            }
+        }
+    }
+
+    sort($maps);
+
     $js_mapsvg_options = "";
     if($map_id && $map_id!='new'){
-
-
 
         // 2.x backward compatibility
         $mapsvg_version = get_post_meta($map_id, 'mapsvg_version', true);
@@ -847,39 +871,14 @@ function mapsvg_conf(){
 
         $title = isset($post) && $post->post_title ? $post->post_title : "New map";
 
-        if ($js_mapsvg_options == "" && $svg_file_url!="")
-            $js_mapsvg_options = json_encode(array('source' => $svg_file_url));
+        if ($js_mapsvg_options == "" && $svg_file_url_path!="")
+            $js_mapsvg_options = json_encode(array('source' => $svg_file_url_path));
 
         $markerImages = get_marker_images();
 
+
     }else{
         $mapsvg_page = 'index';
-        // Load list of available maps from MAPSVG_MAPS_DIR
-
-        $maps = array();
-        foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator(MAPSVG_MAPS_DIR)) as $filename)
-        {
-            if(strpos($filename,'.svg')!==false){
-                $path_s = ltrim(str_replace('\\','/',str_replace(MAPSVG_MAPS_DIR,'',$filename)),'/');
-                $maps[] = array(
-                    "url" => parse_url(MAPSVG_MAPS_URL . $path_s, PHP_URL_PATH),
-                    "path" => $path_s
-                );
-            }
-        }
-        if(is_dir(MAPSVG_MAPS_UPLOADS_DIR)){
-            foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator(MAPSVG_MAPS_UPLOADS_DIR)) as $filename)
-            {
-                if(strpos($filename,'.svg')!==false){
-                    $path_s = ltrim(str_replace('\\','/',str_replace(MAPSVG_MAPS_UPLOADS_DIR,'',$filename)),'/');
-
-                    $maps[] = array(
-                        "url" => parse_url(MAPSVG_MAPS_UPLOADS_URL . $path_s, PHP_URL_PATH),
-                        "path" => 'user-uploads/'.$path_s
-                    );
-                }
-            }
-        }
 
         if(isset($_GET['mapsvg_rollback'])){
             rollBack();
@@ -922,10 +921,12 @@ function mapsvg_conf(){
     $mapsvg_version = MAPSVG_VERSION;
     $fulltext_min_word = $wpdb->get_row("show variables like 'ft_min_word_len'", OBJECT);
     $fulltext_min_word = $fulltext_min_word->Value;
+    if(isset($post)){
+        $svg_file_version = (int)get_post_meta($post->ID, 'mapsvg_svg_file_version', true);
+    }
 
-
+    $mapsvg_google_api_key = get_option('mapsvg_google_api_key');
     $template = 'template_'.$mapsvg_page.'.inc';
-
 
     include(MAPSVG_PLUGIN_DIR.'/header.inc');
     include(MAPSVG_PLUGIN_DIR.'/'.$template);
@@ -939,27 +940,38 @@ function mapsvg_conf(){
 }
 
 
+function mapsvg_maybe_reload_svg_file($map_id, $svg_file_url, $prefix){
 
+}
 
+function expand_tilde($path){
+    if (function_exists('posix_getuid') && strpos($path, '~') !== false) {
+        $info = posix_getpwuid(posix_getuid());
+        $path = str_replace('~', $info['dir'], $path);
+    }
 
-function mapsvg_set_regions_table($map_id, $svg_file_url, $prefix){
+    return $path;
+}
+
+function mapsvg_set_regions_table($map_id, $svg_file_path, $prefix){
 
     global $wpdb;
 
-    $ssl      = ( ! empty( $_SERVER['HTTPS'] ) && $_SERVER['HTTPS'] == 'on' );
-    $port     = '';
-    if(!empty($_SERVER['SERVER_PORT'])){
-        $port = $_SERVER['SERVER_PORT']=='80' || $_SERVER['SERVER_PORT']=='443'  ? '' : ':'.$_SERVER['SERVER_PORT'];
-    }else{
-        $port = '';
-    }
+    $root = ABSPATH;
+    $root = wp_normalize_path($root);
+    list($junk,$important_stuff) = explode("wp-content",$svg_file_path);
+    $important_stuff = $root.'wp-content'.$important_stuff;
 
-    $map_svg    = simplexml_load_file('http'.($ssl ? 's' : '').'://'.$_SERVER['HTTP_HOST'].$port.$svg_file_url);
+    $map_svg = simplexml_load_file($important_stuff);
+
     $allowed_objects = array(null,'path','ellipse','rect','circle','polygon','polyline');
     $namespaces = $map_svg->getDocNamespaces();
     $map_svg->registerXPathNamespace('_ns', $namespaces['']);
 
     $regions = array();
+    $region_ids = array();
+    $region_titles = array();
+    $regions_assoc = array();
 
     while($obj = next($allowed_objects)){
         $nodes = $map_svg->xpath('//_ns:'.$obj);
@@ -970,28 +982,139 @@ function mapsvg_set_regions_table($map_id, $svg_file_url, $prefix){
                     if($o['id']){
                         // strip prefix
                         if(!$prefix || ($prefix && strpos($o['id'],$prefix)===0)){
-                            $rid       = ltrim((string)$o['id'], $prefix);
+                            $rid = str_replace($prefix, '', (string)$o['id']);
                             $title     = isset($o['title']) && ! empty($o['title']) ? (string)$o['title'] : '';
-                            $regions[] = "('".esc_sql($rid) ."','".esc_sql($title)."')";
+                            $regions[] = "('".esc_sql($rid) ."','".esc_sql($title)."', 1)";
+                            $region_ids[] = $rid;
+                            $region_titles[] = esc_sql($title);
+                            $regions_assoc[$rid] = $title;
                         }
                     }
                 }
             }
 
-            // Clear regions table
-            $wpdb->query('TRUNCATE '.mapsvg_table_name($map_id, 'regions'));
-            
-            if(!empty($regions)){
-                $wpdb->query('INSERT INTO '.mapsvg_table_name($map_id, 'regions').' (id, region_title) VALUES '.implode(',',$regions));
-            }
 
         }
     }
 
+    // TODO: check with prefixes
 
+    $ids = $wpdb->get_results('SELECT id, region_title FROM '.mapsvg_table_name($map_id, 'regions'));
+    $r_compare = array();
+    $t_compare = array();
+    foreach($ids as $id_row){
+        $r_compare[] = $id_row->id;
+        $t_compare[] = $id_row->region_title;
+    }
 
+//    if($region_ids != $r_compare) {
+//        $wpdb->get_results('DELETE FROM ' . mapsvg_table_name($map_id, 'regions') . ' WHERE id NOT IN (\'(' . implode('\',\'', $region_ids) . ')\')');
+//    }
+
+    if($region_titles != $t_compare || ($region_ids != $r_compare)){
+        if(!empty($regions)){
+            // TODO: duplicate key set status as well
+            $wpdb->query('INSERT INTO '.mapsvg_table_name($map_id, 'regions').' (id, region_title, `status`) VALUES '.implode(',',$regions).' ON DUPLICATE KEY UPDATE region_title=VALUES(region_title)');
+        }
+    }
 
 }
+
+function mapsvg_get_string_between($string, $start, $end){
+    $string = ' ' . $string;
+    $ini = strpos($string, $start);
+    if ($ini == 0) return '';
+    $ini += strlen($start);
+    $len = strpos($string, $end, $ini) - $ini;
+    return substr($string, $ini, $len);
+}
+
+function ajax_mapsvg_save_svg(){
+
+    global $wpdb;
+
+    $root = ABSPATH;
+    $root = wp_normalize_path($root);
+    $svg_file_path = stripslashes($_POST['filepath']);
+    $body = stripslashes($_POST['body']);
+
+    list($junk,$important_stuff) = explode("wp-content",$svg_file_path);
+    $filepath = $root.'wp-content'.$important_stuff;
+
+    $f = fopen($filepath, 'w');
+    $body = '<?xml version="1.0" encoding="UTF-8" standalone="no"?>'."\n".$body;
+    fwrite($f,$body);
+    fclose($f);
+
+    mapsvg_set_regions_table($_POST['map_id'], $_POST['filepath'], '');
+    $map = mapsvg_get_map($_POST['map_id']);
+
+    if(strpos($map->post_content, 'svgFileVersion:')){
+        $parts1    = explode('svgFileVersion:', $map->post_content, 2);
+        $parts2    = explode(',', $parts1[1], 2);
+        $parts2[0] = (int)$parts2[0] + 1;
+        $parts1[1] = implode(',', $parts2);
+        $parts1    = implode('svgFileVersion:', $parts1);
+    }else{
+        $parts1    = substr_replace($map->post_content, 'svgFileVersion:2,', 1, 0);
+    }
+    $data = array(
+      'ID'=>$map->ID,
+      'post_content'=>$parts1
+    );
+
+    wp_update_post(wp_slash($data));
+    die();
+}
+add_action('wp_ajax_mapsvg_save_svg', 'ajax_mapsvg_save_svg');
+
+function ajax_mapsvg_svg_copy(){
+
+
+    $file = $_POST['filepath'];
+    $filename = basename($file);
+
+    $actual_name = pathinfo($filename,PATHINFO_FILENAME);
+    $original_name = $actual_name;
+    $extension = pathinfo($filename, PATHINFO_EXTENSION);
+
+    $i = 1;
+    $final_name = $actual_name.".".$extension;
+    while(file_exists(MAPSVG_MAPS_UPLOADS_DIR."/".$actual_name.".".$extension))
+    {
+        $actual_name = (string)$original_name.'_'.$i;
+        $i++;
+    }
+
+
+    $newfile =  MAPSVG_MAPS_UPLOADS_DIR."/".$actual_name.".".$extension;
+
+
+    $root = ABSPATH;
+    $root = wp_normalize_path($root);
+    list($junk,$important_stuff) = explode("wp-content", $file);
+    $file = $root.'wp-content'.$important_stuff;
+
+    $error = mapsvg_check_upload_dir();
+
+
+    if(!$error){
+        if(!copy($file, $newfile)){
+            $error = "Failed to copy the file";
+        }
+    }
+
+    if(!$error){
+        $newfile = MAPSVG_MAPS_UPLOADS_URL.$actual_name.".".$extension;
+        echo json_encode(array('filepath' => $newfile));
+    }else{
+        echo json_encode(array('error'=>$error));
+    }
+    die();
+
+}
+add_action('wp_ajax_mapsvg_svg_copy', 'ajax_mapsvg_svg_copy');
+
 
 function get_marker_images(){
     $img_files = @scandir(MAPSVG_PINS_DIR);
@@ -1015,6 +1138,7 @@ function mapsvg_encode_data($map_id, $table, $data){
     global $db_schema, $db_types, $wpdb;
 
     $db_options = array();
+    $db_multi = array();
 
     if(!$db_schema){
         $db_schema = mapsvg_get_schema($map_id, $table);
@@ -1027,6 +1151,8 @@ function mapsvg_encode_data($map_id, $table, $data){
             $db_types[$s['name']] = $s['type'];
             if(isset($s['options']))
                 $db_options[$s['name']] = $s['optionsDict'];
+            if(isset($s['multiselect']) && $s['multiselect'])
+                $db_multi[$s['name']] = true;
         }
     }
 
@@ -1048,7 +1174,10 @@ function mapsvg_encode_data($map_id, $table, $data){
             case 'select':
             case 'radio':
                 $key_text = $key.'_text';
-                $_data[$key] = $value;
+
+                $_data[$key] = isset($db_multi[$key]) && $db_multi[$key] ? json_encode($data[$key]) :  $value;
+
+
                 if(isset($db_options[$key][$value]))
                     $_data[$key_text] = $db_options[$key][$value];
                 break;
@@ -1059,6 +1188,8 @@ function mapsvg_encode_data($map_id, $table, $data){
             case 'marker':
                 if(is_array($data[$key]))
                     $_data[$key] = json_encode($data[$key]);
+                else
+                    $_data[$key] = $data[$key];
                 break;
             default:
                 $_data[$key] = $value;
@@ -1088,6 +1219,11 @@ function mapsvg_decode_data($db_types, $data){
 
     foreach($data as $key=>$value){
         if (isset($db_types[$key])) switch ($db_types[$key]){
+            case 'select':
+                if(!empty($value) && (strpos($value, '[{')===0)) {
+                    $data[$key] = json_decode(stripslashes($value));
+                }
+                break;
             case 'region':
                 if(!empty($value)) {
                     $data[$key] = json_decode(stripslashes($value));
@@ -1097,6 +1233,9 @@ function mapsvg_decode_data($db_types, $data){
                 if(!empty($value)){
                     $data['post'] = get_post($value);
                     $data['post']->url = get_permalink($data['post']);
+                    if (function_exists('get_fields') ) {
+                        $data['post']->acf = get_fields($value);
+                    }
                 }
                 break;
             case 'checkbox':
@@ -1138,6 +1277,7 @@ function mapsvg_data_create(){
 
     // Add regions-to-dbObject relations
     $object_id = $wpdb->insert_id;
+
     if($object_id && isset($data['regions']) && is_array($data['regions'])){
         $regions = $data['regions'];
         $wpdb->delete($wpdb->prefix.'mapsvg_r2d', array('map_id' => $_POST['map_id'], 'object_id'=>$object_id));
@@ -1161,22 +1301,53 @@ function mapsvg_data_create(){
 }
 add_action('wp_ajax_mapsvg_data_create', 'mapsvg_data_create');
 
-function mapsvg_data_update($data){
+function mapsvg_data_update(){
     global $wpdb;
 
     $data  = stripslashes_deep($_POST['data']); //array_intersect_key($_POST['data'], array('map_id','region_id','marker_id','lat','lon','post_id','params'));
     $table = $_POST['table'];
 
-    $data_id = $wpdb->get_var("SELECT id FROM ".mapsvg_table_name($_POST['map_id'], $table)." WHERE id='".esc_sql($_POST['id'])."'");
+    $_data = mapsvg_encode_data($_POST['map_id'], $table, $data);
+    $data = array();
+    $data_id = false;
 
+    if(isset($_data['id'])){
+        $id = $_data['id'];
+        unset($_data['id']);
+        if(is_array($id)){
+            foreach($id as $key=>$val){
+                $id[$key] = esc_sql($val);
+            }
+        }else{
+            $id = esc_sql($id);
+        }
+        if(!is_array($id)){
+            $data_id = $wpdb->get_var("SELECT id FROM ".mapsvg_table_name($_POST['map_id'], $table)." WHERE id='".esc_sql($id)."'");
+        }else{
+            $data_id = true;
+        }
+    }
 
-    if($data_id)
-        $wpdb->update(mapsvg_table_name($_POST['map_id'], $table), mapsvg_encode_data($_POST['map_id'], $table, $data), array('id'=>esc_sql($_POST['id'])));
-    else
+    if($data_id){
+
+        $set = array();
+        foreach($_data as $key=>$value){
+            $set[] = '`'.esc_sql($key).'` = \''.esc_sql($value).'\'';
+        }
+
+        if(!is_array($id)){
+            $id = array($id);
+        }
+
+//        $wpdb->update(mapsvg_table_name($_POST['map_id'], $table), mapsvg_encode_data($_POST['map_id'], $table, $data), array('id'=>esc_sql($data['id'])));
+        $wpdb->query('UPDATE '.mapsvg_table_name($_POST['map_id'], $table).' SET '.implode(',',$set).' WHERE id IN (\''.implode('\',\'',$id).'\')');
+    }
+    else{
         $wpdb->insert(mapsvg_table_name($_POST['map_id'], $table), mapsvg_encode_data($_POST['map_id'], $table, $data));
+    }
 
-    if($data_id && isset($data['regions']) && is_array($data['regions'])){
-        $regions = $data['regions'];
+    if($table=='database' && $data_id && isset($_POST['data']['regions']) && is_array($_POST['data']['regions'])){
+        $regions = $_POST['data']['regions'];
         $wpdb->delete($wpdb->prefix.'mapsvg_r2d', array('map_id' => $_POST['map_id'], 'object_id'=>$data_id));
         foreach($regions as $region){
             $wpdb->insert($wpdb->prefix.'mapsvg_r2d', array(
@@ -1194,8 +1365,9 @@ add_action('wp_ajax_mapsvg_data_update', 'mapsvg_data_update');
 function mapsvg_data_delete($id){
     global $wpdb;
     $table = $_POST['table'];
-    $wpdb->delete(mapsvg_table_name((int)$_POST['map_id'], $table), array('id'=>$_POST['id']));
-    $wpdb->delete($wpdb->prefix.'mapsvg_r2d', array('map_id'=>$_POST['map_id'], 'object_id'=>(int)$_POST['id']));
+    $data = stripslashes_deep($_POST['data']);
+    $wpdb->delete(mapsvg_table_name((int)$_POST['map_id'], $table), array('id'=>$data['id']));
+    $wpdb->delete($wpdb->prefix.'mapsvg_r2d', array('map_id'=>$_POST['map_id'], 'object_id'=>$data['id']));
     die();
 }
 add_action('wp_ajax_mapsvg_data_delete', 'mapsvg_data_delete');
@@ -1203,7 +1375,7 @@ add_action('wp_ajax_mapsvg_data_delete', 'mapsvg_data_delete');
 function mapsvg_data_get($id){
     global $wpdb;
 
-    $id = (int)$_POST['id'];
+    $id = $_POST['data']['id'];
     $table = $_POST['table'];
 
     $data = $wpdb->get_row('SELECT * FROM '.mapsvg_table_name($_POST['map_id'], $table).' WHERE id='.$id);
@@ -1221,6 +1393,13 @@ function mapsvg_data_get_all(){
     $map_id = (int)$_GET['map_id'];
     $table  = $_GET['table'];
 
+    $table_name = mapsvg_table_name($map_id, $table);
+
+    if($wpdb->get_var("SHOW TABLES LIKE '$table_name'") != $table_name) {
+        echo '[]';
+        die();
+    }
+
     $filters_sql = array();
     $filter_regions = '';
 
@@ -1234,58 +1413,84 @@ function mapsvg_data_get_all(){
     $search  = isset($_GET['search']) ? $_GET['search'] : null;
     $search_fallback  = isset($_GET['searchFallback']) ? $_GET['searchFallback'] : false;
 
-    $_fields = $wpdb->get_results('DESCRIBE '.mapsvg_table_name($map_id, $table));
+    $fields_schema = json_decode(mapsvg_get_schema($map_id, $table));
     $fields = array();
-    if($_fields){
-        foreach($_fields as $f){
-            $fields[] = $f->Field;
+    $fields_dict = array();
+    $searchable_fields = array();
+
+    if($fields_schema) foreach($fields_schema as $fs){
+        $fields_dict[$fs->name] = (array)$fs;
+        $fields[] = $fs->name;
+        if(isset($fs->searchable) && $fs->searchable===true){
+            $searchable_fields[] = (array)$fs;
         }
+    }
+
+    if($table == 'regions'){
+        $searchable_fields[] = array('name'=>'id');
+        $searchable_fields[] = array('name'=>'region_title');
     }
 
     if(isset($filters) && !empty($filters) && is_array($filters)){
         foreach($filters as $key=>$value){
-            if(in_array($key, $fields)){
+//            if(in_array($key, $fields)){
                 if($value!=''){
                     if($key == 'regions'){
                         $filter_regions = 'INNER JOIN '.$wpdb->prefix.'mapsvg_r2d r2d ON r2d.map_id='.$map_id.' AND r2d.object_id=id AND r2d.region_id=\''.esc_sql($value).'\'';
                     }else{
-                        $filters_sql[] = '`'.$key.'`=\''.esc_sql($value).'\'';
+                        if(isset($fields_dict[$key]['multiselect']) && $fields_dict[$key]['multiselect'] == true){
+//                            $filters_sql[] = 'MATCH (`'.$key.'`) AGAINST (\''.esc_sql($fields_dict[$key]['optionsDict']->{$value}).'*\' IN BOOLEAN MODE)';
+                            $filters_sql[] = '`'.$key.'` LIKE \'%"'.esc_sql($value).'"%\'';
+                        }else{
+                            $filters_sql[] = '`'.$key.'`=\''.esc_sql($value).'\'';
+                        }
                     }
                 }
-            }
+//            }
         }
     }
     if(isset($search) && !empty($search)){
 
-        $searchable_fields = $wpdb->get_var("SELECT GROUP_CONCAT( DISTINCT column_name ) 
-        FROM information_schema.STATISTICS
-        WHERE table_schema =  '".$wpdb->dbname."'
-        AND table_name =  '".mapsvg_table_name($map_id, $table)."'
-        AND index_type =  'FULLTEXT'
-        LIMIT 0 , 30");
+//        $searchable_fields = $wpdb->get_var("SELECT GROUP_CONCAT( DISTINCT column_name )
+//        FROM information_schema.STATISTICS
+//        WHERE table_schema =  '".$wpdb->dbname."'
+//        AND table_name =  '".mapsvg_table_name($map_id, $table)."'
+//        AND index_type =  'FULLTEXT'
+//        LIMIT 0 , 30");
+
+//        $searchable_fields = array();
+//        $schema = json_decode(mapsvg_get_schema($map_id, $table), true);
+//        foreach($schema as $field){
+//            if(isset($field['searchable']) && $field['searchable']===true){
+//                $searchable_fields[] = $field;
+//            }
+//        }
+
 
         $like_fields = array();
         if($searchable_fields){
             if(isset($search_fallback) && $search_fallback){
-                $searchable_fields = explode(',',$searchable_fields);
+//                $searchable_fields = explode(',',$searchable_fields);
                 foreach($searchable_fields as $f){
-                    if($f == 'regions')
-                        $like_fields[] = '`'.$f.'` LIKE \'%"'.esc_sql($search).'%\'';
+                    if((isset($f['type']) && $f['type'] == 'region') || (isset($f['multiselect'])&&$f['multiselect']))
+                        $like_fields[] = '`'.$f['name'].'` LIKE \'%"'.esc_sql($search).'%\'';
                     else
-                        $like_fields[] = '`'.$f.'` LIKE \''.esc_sql($search).'%\'';
+                        $like_fields[] = '`'.$f['name'].'` LIKE \''.esc_sql($search).'%\'';
                 }
                 $filters_sql[] = '('.implode(' OR ', $like_fields).')';
             }else{
                 $_search = array();
-                $searchable_fields = explode(',',$searchable_fields);
+//                $searchable_fields = explode(',',$searchable_fields);
+                $match = array();
                 foreach($searchable_fields as $index=>$f){
-                    if($f == 'regions'){
-                        $_search[] = '`'.$f.'` LIKE \'%"'.esc_sql($search).'%\'';
-                        array_splice($searchable_fields, $index, 1);
+                    if((isset($f['type']) && $f['type'] == 'region') || (isset($f['multiselect'])&&$f['multiselect'])){
+                        $_search[] = '`'.$f['name'].'` LIKE \'%"'.esc_sql($search).'%\'';
+                    }else{
+                        $match[] = $f['name'];
                     }
                 }
-                if(count($searchable_fields))
-                    $_search[] = 'MATCH ('.implode(',',$searchable_fields).') AGAINST (\''.esc_sql($search).'*\' IN BOOLEAN MODE)';
+                if(count($match))
+                    $_search[] = 'MATCH ('.implode(',',$match).') AGAINST (\''.esc_sql($search).'*\' IN BOOLEAN MODE)';
                 $filters_sql[] = implode(' OR ', $_search);
 
             }
@@ -1304,10 +1509,10 @@ function mapsvg_data_get_all(){
     $sortDir = 'DESC';
 
     if(isset($_GET['sortBy']) && !empty($_GET['sortBy'])){
-        $_sortBy = $table == 'regions' && $_GET['sortBy'] == 'title' ? 'region_title' : $_GET['sortBy'];
-       if(in_array($_sortBy, $fields)){
-           $sortBy = $_sortBy;
-       }
+        $sortBy = $table == 'regions' && $_GET['sortBy'] == 'title' ? 'region_title' : $_GET['sortBy'];
+//       if(in_array($_sortBy, $fields)){
+//           $sortBy = $_sortBy;
+//       }
     }
     if(isset($_GET['sortDir']) && !empty($_GET['sortDir'])){
        if(in_array(strtolower($_GET['sortDir']), array('desc','asc'))){
@@ -1322,6 +1527,7 @@ function mapsvg_data_get_all(){
     '.$filters_sql.'     
     ORDER BY '.$sortBy.' '.$sortDir;
 
+
     if($perpage > 0){
         // for pagination, take +1 record to make sure there are more for the next page, then drop extra record
         $perpage++;
@@ -1334,7 +1540,13 @@ function mapsvg_data_get_all(){
             $data[$index] = mapsvg_decode_data($db_types, $object);
         }
 
-//    if($wpdb->last_error){
+
+//    if(isset($data[0]['post']))
+//    foreach ($data as $index=>$object){
+//        $data[$index] = mapsvg_decode_data($db_types, $object);
+//    }
+
+        //    if($wpdb->last_error){
 //        echo $query."\n\n";
 //        echo $wpdb->last_error;
 //        die();
@@ -1474,10 +1686,14 @@ function cleanArray($arr){
 
 add_action('wp_head','mapsvg_ajaxurl');
 function mapsvg_ajaxurl() {
-    global $wpdb;
+    $url = '';
+    if ( is_admin() )
+        $url = admin_url( 'admin-ajax.php' );
+    else
+        $url = site_url( 'wp-admin/admin-ajax.php' );
     ?>
         <script type="text/javascript">
-        var ajaxurl = '<?php echo admin_url('admin-ajax.php'); ?>';
+        var ajaxurl = '<?php echo $url; ?>';
         </script>
     <?php
 }
@@ -1780,6 +1996,7 @@ function mapsvg_set_db($map_id, $table, $schema, $prev_schema) {
     $update_options         = array();
     $new_options            = array();
     $prev_options           = array();
+    $clear_fields           = array();
 
 
     if($table == 'regions'){
@@ -1794,11 +2011,15 @@ function mapsvg_set_db($map_id, $table, $schema, $prev_schema) {
 
     foreach($schema as $field){
 
-        $fields[]          = $field['name'].' '.$field['db_type'];
+        if($field['type'] == 'select' && $field['multiselect']=='1'){
+            $field['type'] = 'text';
+        }
+
+        $fields[]          = '`'.$field['name'].'` '.$field['db_type'];
         $new_field_names[] = $field['name'];
 
-        if($field['type'] == 'select' || $field['type'] == 'radio' || $field['type'] == 'status'){
-            $fields[]          = $field['name'].'_text varchar(255)';
+        if(($field['type'] == 'select' && $field['multiselect']!='1') || $field['type'] == 'radio' || $field['type'] == 'status'){
+            $fields[] = '`'.$field['name'].'_text` varchar(255)';
             $new_field_names[] = $field['name'].'_text';
         }
 
@@ -1836,7 +2057,16 @@ function mapsvg_set_db($map_id, $table, $schema, $prev_schema) {
             $diff = array_diff_assoc($new_options[$field['name']], $prev_options[$field['name']]);
 
             if($diff){
-                $update_options[$_field['name']] = $diff;
+                $update_options[] = array('name'             => $_field['name'],
+                                          'type'             => $_field['type'],
+                                          'next_multiselect' => (bool)$field['multiselect'],
+                                          'prev_multiselect' => (bool)$_field['multiselect'],
+                                          'options'          => $diff
+                                         );
+            }
+
+            if($_field['type']=='select' && ((bool)$field['multiselect'] != (bool)$_field['multiselect'])){
+                $clear_fields[] = $field['name'];
             }
         }
 
@@ -1880,17 +2110,35 @@ function mapsvg_set_db($map_id, $table, $schema, $prev_schema) {
     }
 
     if($update_options){
-        foreach($update_options as $field_name => $options_list){
-            foreach($options_list as $id=>$label){
+        $field = '';
+        foreach($update_options as $field){
+            foreach($field['options'] as $id=>$label){
                 $data = array();
-                $f = $field_name.'_text';
-                $data[$f] = $label;
-                $where = array();
-                $where[$field_name] = $id;
-                $wpdb->update($table_name, $data, $where);
+                if($field['type']=='select' && ($field['prev_multiselect']===true || $field['next_multiselect']===true)){
+                    if($field['prev_multiselect']===true && $field['next_multiselect']===true){
+                        $prev = $prev_options[$field['name']][$id];
+                        $wpdb->query('UPDATE '.$table_name.' SET `'.esc_sql($field['name']).'`=REPLACE(`'.esc_sql($field['name']).'`, \'"label":"'.esc_sql($prev).'"\',\'"label":"'.esc_sql($label).'"\')');
+                    }else{
+                        $wpdb->query('UPDATE '.$table_name.' SET `'.$field['name'].'`=\'\' ');
+                    }
+                }else{
+                    $f = $field['name'].'_text';
+                    $data[$f] = $label;
+                    $where = array();
+                    $where[$field['name']] = $id;
+                    $wpdb->update($table_name, $data, $where);
+                }
             }
         }
     }
+
+    if($clear_fields){
+        $field = '';
+        foreach($clear_fields as $field){
+            $wpdb->query('UPDATE '.$table_name.' SET `'.$field.'`=\'\' ');
+        }
+    }
+
 
 //    update_post_meta($map_id, 'mapsvg_searchable_fields', json_encode($searchable_fields));
 }
@@ -2146,7 +2394,7 @@ function mapsvg_add_jscss_admin_2(){
 
     if(isset($_GET['page']) && $_GET['page']=='mapsvg-config'){
 
-        wp_register_script('admin.mapsvg', MAPSVG_PLUGIN_URL . 'mapsvg2/js/admin.js', array('jquery'), MAPSVG_JS_BUILDER_VERSION);
+        wp_register_script('admin.mapsvg', MAPSVG_PLUGIN_URL . 'mapsvg2/js/admin.js', array('jquery'), MAPSVG_ASSET_VERSION);
         wp_enqueue_script('admin.mapsvg');
 
         wp_register_script('bootstrap', MAPSVG_PLUGIN_URL . "mapsvg2/js/bootstrap.min.js", null, '3.3.6');
@@ -2405,7 +2653,7 @@ function mapsvg_print_2( $atts ){
       jQuery.extend( true, mapsvg_options, {regions: {"'.$country.'": {selected: true}}} );
       jQuery("#mapsvg-'.$post->ID.'").mapSvg2(mapsvg_options);</script>';
     }else{
-        $script .= 'jQuery("#mapsvg-'.$post->ID.'").mapSvg('.$post->post_content.');</script>';
+        $script .= 'jQuery("#mapsvg-'.$post->ID.'").mapSvg2('.$post->post_content.');</script>';
     }
     $mapsvg_inline_script[] = $script;
 
@@ -2415,6 +2663,109 @@ function mapsvg_print_2( $atts ){
     //return //wp_specialchars_decode($data);
     return $data;
 }
+
+function mapsvg_download_svg()
+{
+
+    if (!isset($_POST['png']) || !isset($_POST['bounds']))
+        die();
+
+    $bounds = implode(' ',$_POST['bounds']);
+
+    $png = $_POST['png'];
+    $filename = 'mapsvg' . ($_POST['map_id']?'-'.$_POST['map_id']:'') . '.svg';
+    list($width, $height, $type, $attr) = getimagesize($png);
+
+    $mapsvg_error = mapsvg_check_upload_dir();
+
+    if (!$mapsvg_error) {
+//        $target_file = MAPSVG_MAPS_UPLOADS_DIR . "/tmp/" . $filename;
+        $target_file = MAPSVG_MAPS_UPLOADS_DIR . "/" . $filename;
+
+        $svg = '';
+        $svg .= '<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<svg
+    xmlns:mapsvg="http://mapsvg.com"
+    xmlns:xlink="http://www.w3.org/1999/xlink"    
+    xmlns:dc="http://purl.org/dc/elements/1.1/"
+    xmlns:cc="http://creativecommons.org/ns#"
+    xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
+    xmlns:svg="http://www.w3.org/2000/svg"
+    xmlns="http://www.w3.org/2000/svg"
+    xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+    xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+    version="1.1"
+    width="' . $width . '"
+    height="' . $height . '"
+    mapsvg:geoViewBox="'.$bounds.'"
+>
+';
+
+        $svg .= '<image id="mapsvg-google-map-background" xlink:href="' . $png . '"  x="0" y="0" height="' . $height . '" width="' . $width . '"></image>';
+        $svg .= '</svg>';
+
+        $file = fopen($target_file, 'w');
+        fwrite($file, $svg);
+        fclose($svg);
+        $svg_file_path = MAPSVG_MAPS_UPLOADS_URL . $filename;;
+        echo MAPSVG_PLUGIN_URL."gm_download.php?file=".$svg_file_path;
+        die();
+//            $path_s = ltrim(str_replace('\\','/',str_replace(MAPSVG_MAPS_UPLOADS_DIR,'',$target_file)),'/');
+//            $url = '?page=mapsvg-config&map_id=new&map='.parse_url(MAPSVG_MAPS_UPLOADS_URL . $path_s, PHP_URL_PATH);
+//            $svg_file_path = MAPSVG_MAPS_UPLOADS_URL. "/tmp/".$filename;;
+    }
+}
+
+add_action('wp_ajax_mapsvg_download_svg', 'mapsvg_download_svg');
+
+function mapsvg_check_upload_dir(){
+    $mapsvg_error = false;
+    if(!file_exists(MAPSVG_MAPS_UPLOADS_DIR)){
+        if(!wp_mkdir_p(MAPSVG_MAPS_UPLOADS_DIR))
+            $mapsvg_error = "Unable to create directory ".MAPSVG_MAPS_UPLOADS_DIR.". Is its parent directory writable by the server?";
+    }else{
+        if(!wp_is_writable(MAPSVG_MAPS_UPLOADS_DIR))
+            $mapsvg_error = MAPSVG_MAPS_UPLOADS_DIR." is not writable. Please change folder permissions.";
+    }
+    return $mapsvg_error;
+}
+
+function mapsvg_upload () {
+    $mapsvg_error = mapsvg_check_upload_dir();
+
+    if(!$mapsvg_error){
+        $filename = sanitize_file_name(basename($_POST["filename"]));
+        $target_file = MAPSVG_MAPS_UPLOADS_DIR . "/".$filename;
+
+//        $file_parts = pathinfo($_FILES['svg_file']['name']);
+
+        $file = fopen($target_file, 'w');
+        fwrite($file, stripslashes($_POST['data']));
+        fclose($file);
+
+        echo $filename;
+
+    }
+    die();
+}
+add_action('wp_ajax_mapsvg_upload', 'mapsvg_upload');
+
+function mapsvg_save_google_api_key () {
+
+    $key = $_POST['key'];
+    if($key){
+        update_option('mapsvg_google_api_key', $key);
+//        $t = get_option('mapsvg_google_api_key', '');
+//        set_site_option();
+//        $t = get_site_option('mapsvg_google_api_key');
+        echo '{"ok": "1"}';
+    }else{
+        echo '{"error": "Empty API key"}';
+    }
+
+    die();
+}
+add_action('wp_ajax_mapsvg_save_google_api_key', 'mapsvg_save_google_api_key');
 
 
 ?>

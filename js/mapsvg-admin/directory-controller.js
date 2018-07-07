@@ -16,22 +16,29 @@
         this.view.find('#mapsvg-dir-object-2').html(val == 'database'? 'Database object' : "Region object");
     };
 
+    MapSVGAdminDirectoryController.prototype.setDatabase = function(val){
+        this.database = val == 'regions' ? this.mapsvg.regionsDatabase : this.mapsvg.database;
+    };
+
+
     MapSVGAdminDirectoryController.prototype.viewLoaded = function(){
         var _this = this;
 
+
+        _this.setDatabase(this.mapsvg.getData().options.menu.source);
         _this.updateDirSource();
-
-
-        this.database = this.mapsvg.getDatabaseService();
-
         _this.setSortFields();
 
-        this.database.on('schemaChange', function(){
+        this.mapsvg.database.on('schemaChange', function(){
+            _this.setSortFields();
+        });
+        this.mapsvg.regionsDatabase.on('schemaChange', function(){
             _this.setSortFields();
         });
         $('#mapsvg-directory-data-source').on('change',':radio',function(){
-            _this.setSortFields();
             var val = $(this).val();
+            _this.setDatabase(val);
+            _this.setSortFields();
             _this.updateDirSource(val);
             if(_this.admin.getData().controllers['actions'])
                 _this.admin.getData().controllers['actions'].updateDirSource(val);
@@ -67,19 +74,21 @@
 
     MapSVGAdminDirectoryController.prototype.setSortFields = function(){
         var _this = this;
-        var _fields = ['id'];
+        var source = $('#mapsvg-directory-data-source :radio:checked').val();
+        var _fields = source == 'regions' ? ['id','title'] : ['id'];
         var schema = this.database.getSchema();
         if(schema){
             schema.forEach(function(obj){
                 _fields.push(obj.name);
             });
         }
-        this.sort = {
-            regions: ['id','title'],
-            database: _fields
-        };
-        var source = $('#mapsvg-directory-data-source :radio:checked').val();
-        var options = _this.sort[source].map(function(field){
+        // this.sort = {
+        //     regions: ['id','title'],
+        //     database: _fields
+        // };
+        // var source = this.mapsvg.getData().options.menu.source;
+        // var options = _this.sort[source].map(function(field){
+        var options = _fields.map(function(field){
             return '<option '+(_this.templateData.menu.sortBy==field ? "selected":"")+'>'+field+'</option>';
         });
         $('#mapsvg-directory-sort-control').html(options).trigger('change');

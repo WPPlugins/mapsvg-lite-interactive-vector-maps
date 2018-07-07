@@ -32,7 +32,7 @@
                 <div class="col-sm-6">
                     <div class="form-group">
                         <label class="control-label">Upload SVG file</label>
-                        <!-- <input type="file"  name="svg_file" id="svg_file_uploader"/>-->
+                        <!--                        <input type="file"  name="svg_file" id="svg_file_uploader"/>-->
                         <br />
                 <span class="btn btn-primary btn-sm btn-file" data-loading-text="Uploading...">
                     Browse... <input type="file" name="svg_file" id="svg_file_uploader" />
@@ -59,13 +59,13 @@
         <tbody id="mapsvg-table">
         <?php foreach($generated_maps as $m){?>
             <?php setup_postdata($m);?>
-            <tr data-id="<?php echo (int)$m->ID?>" data-title="<?php echo esc_attr($m->post_title)?>">
-                <td class="mapsvg-map-title"><a href="?page=mapsvg-config&map_id=<?php echo (int)$m->ID?>"><?php echo esc_html($m->post_title)?></a></td>
-                <td class="mapsvg-shortcode">[mapsvg id="<?php echo (int)$m->ID?>"]</td>
+            <tr data-id="<?php echo $m->ID?>" data-title="<?php echo $m->post_title?>">
+                <td class="mapsvg-map-title"><a href="?page=mapsvg-config&map_id=<?php echo $m->ID?>"><?php echo $m->post_title?></a></td>
+                <td class="mapsvg-shortcode">[mapsvg id="<?php echo $m->ID?>"]</td>
                 <td class="mapsvg-action-buttons">
                     <!--                        <a href="?page=mapsvg-config&map_id=--><?php //echo $m->ID?><!--" class="btn btn-small btn-info mapsvg-button-edit">Edit</a>-->
-                    <a href="#" class="btn btn-sm btn-default mapsvg-copy" data-nonce="<?php echo wp_create_nonce('ajax_mapsvg_copy-'.$m->ID)?>">Duplicate</a>&nbsp;&nbsp;
-                    <a href="#" class="btn btn-sm btn-default mapsvg-delete" data-nonce="<?php echo wp_create_nonce('ajax_mapsvg_delete-'.$m->ID)?>">Delete</a>
+                    <a href="#" class="btn btn-sm btn-default mapsvg-copy">Duplicate</a>&nbsp;&nbsp;
+                    <a href="#" class="btn btn-sm btn-default mapsvg-delete">Delete</a>
                 </td>
             </tr>
         <?php }?>

@@ -67,7 +67,7 @@
 
 
         $('#mapsvg-controls-gauge').on('change',':radio',function(){
-            var on = parseBoolean($('#mapsvg-controls-gauge :radio:checked').val());
+            var on = MapSVG.parseBoolean($('#mapsvg-controls-gauge :radio:checked').val());
             $('#table-regions').removeClass('mapsvg-gauge-on');
             if(on)
                 $('#table-regions').addClass('mapsvg-gauge-on');
@@ -79,7 +79,7 @@
             var input = $(this).find('input');
             if(input.val() == '')
                 $(this).find('i').css({'background-color': ''});
-            _this.admin.mapSvgUpdate.call(input);
+            _this.formToObjectUpdate({target: input[0]});
         });
 
 

@@ -24,6 +24,13 @@ Handlebars.registerHelper('ifinr', function(v1, v2, options) {
   }
   return options.inverse(this);
 });
+Handlebars.registerHelper('ifselected', function(v1, v2, options) {
+    for(var i in v2){
+      if(v2[i].value == v1)
+          return options.fn(this);
+  }
+  return options.inverse(this);
+});
 Handlebars.registerHelper('ifin', function(v1, v2, options) {
     if(v2.indexOf(v1)!=-1) {
         return options.fn(this);
@@ -36,6 +43,18 @@ Handlebars.registerHelper('ifnoteq', function(v1, v2, options) {
     }
     return options.inverse(this);
 });
+Handlebars.registerHelper('ifjson', function(v1, v2, options) {
+    if(typeof v1[v2] == 'object') {
+        return options.fn(this);
+    }
+    return options.inverse(this);
+});
+Handlebars.registerHelper('ifnotjson', function(v1, v2, options) {
+    if(typeof v1[v2] != 'object') {
+        return options.fn(this);
+    }
+    return options.inverse(this);
+});
 Handlebars.registerHelper('getRegions', function(v1, v2, options) {
     var regions = v1[v2];
     var str = '';
@@ -43,6 +62,18 @@ Handlebars.registerHelper('getRegions', function(v1, v2, options) {
         // regions.forEach(function(region){
         str += '<label class="label label-default">'+(regions[0].title?regions[0].title:regions[0].id)+'</label> ';
         // });
+        if(regions.length > 1)
+            str += '<span class="mapsvg-data-image-counter">+'+(regions.length-1)+'</span>';
+
+        return new Handlebars.SafeString(str);
+    }
+});
+Handlebars.registerHelper('getSelectedOptions', function(v1, v2, options) {
+    var regions = v1[v2];
+    var str = '';
+    if(regions && regions.length){
+        var label = regions[0].label === undefined ? regions[0].value : regions[0].label;
+        str += '<label class="label label-default">'+label+'</label> ';
         if(regions.length > 1)
             str += '<span class="mapsvg-data-image-counter">+'+(regions.length-1)+'</span>';
 

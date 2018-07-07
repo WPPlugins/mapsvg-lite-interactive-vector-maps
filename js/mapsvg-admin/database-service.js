@@ -6,15 +6,17 @@
         this.map_id         = options.map_id;
         this.table          = options.table;
         this.perpage        = options.perpage || 0;
-        this.sortBy         = options.sortBy || null;
+        this.sortBy         = options.sortBy  || null;
         this.sortDir        = options.sortDir || null;
+        this.type           = options.type    || 'mysql'; // mysql / local
+        if(this.type == 'local')
+            this.dbObject = options.dbObject;
+        this.server = this.type == 'mysql' ? new MapSVG.ServerMySQL({map_id: this.map_id, table: this.table, perpage: this.perpage}) : new MapSVG.ServerLocal({storage : this.dbObject});
         this.lastChangeTime = Date.now();
-        this.rows           = [];
         this.cols           = [];
         this.schemaDict     = {};
         this.index          = {};
         this.page           = 1;
-        this.hasMoreRecords = false;
         this.query          = new MapSVG.DatabaseQuery();
         this.events         = {
             'create': [],
@@ -34,7 +36,7 @@
     MapSVG.DatabaseService.setQuery = function(params){
     };
     MapSVG.DatabaseService.prototype.setPerpage = function(perpage) {
-        this.perpage = perpage;
+        this.server.perpage = perpage;
     };
 
     MapSVG.DatabaseService.prototype.lastChangeTime = function() {
@@ -45,70 +47,52 @@
         return this.query.page === 1;
     };
     MapSVG.DatabaseService.prototype.onLastPage = function() {
-        return this.hasMoreRecords == false;
-    };
-
-    MapSVG.DatabaseService.prototype.reindex = function(){
-        var _this = this;
-        this.index = {};
-        this.rows && this.rows.forEach(function(obj, index) {
-            _this.index[obj.id] = index;
-        });
+        return this.server.hasMoreRecords == false;
     };
 
     MapSVG.DatabaseService.prototype.create = function(obj){
-        this.rows.push(obj);
         var _this = this;
-        this.trigger('create');
-        this.trigger('change');
         var newObj = $.extend({}, obj);
         newObj.post && delete newObj.post;
-        var data = this.toJSON(newObj);
-        return $.post(ajaxurl, {action: 'mapsvg_data_create', data: data, map_id: this.map_id, table: this.table}, null, 'json').done(function(_data){
-            obj.id = _data.id;
-            _this.reindex();
+        return this.server.create(newObj).done(function(){
+            _this.trigger('create');
+            _this.trigger('change');
         });
     };
     MapSVG.DatabaseService.prototype.update = function(obj){
+        var _this = this;
         var index = this.index[obj.id];
-        this.rows[index] = obj;
-        this.trigger('update');
-        this.trigger('change');
-        var id = obj.id;
         var newObj = $.extend({}, obj);
         newObj.post && delete newObj.post;
-        var data = this.toJSON(newObj);
-        return $.post(ajaxurl, {action: 'mapsvg_data_update', id: id, data: data, map_id: this.map_id, table: this.table}, null, 'json');
+        return this.server.update(newObj).done(function(){
+            _this.trigger('update');
+            _this.trigger('change');
+        });
     };
     MapSVG.DatabaseService.prototype.delete = function(id){
-        var index = this.index[id];
-        this.rows.splice(index,1);
-        this.reindex();
-        this.trigger('delete');
-        this.trigger('change');
-        return $.post(ajaxurl, {action: 'mapsvg_data_delete', id: id, map_id: this.map_id, table: this.table}, null, 'json');
+        var _this = this;
+        return this.server.delete(id).done(function(){
+            _this.trigger('delete');
+            _this.trigger('change');
+        });
     };
     MapSVG.DatabaseService.prototype.getLoadedObject = function(id){
         var _this = this;
-        var index = this.index[id];
-        if(index != undefined) {
-            return _this.rows[index];
-        }else{
-            return {};
-        }
+        return this.server.getLoadedObject(id);
     };
 
-    MapSVG.DatabaseService.prototype.get = function(id){
-        var index = this.index[id];
-        if(index != undefined){
-            defer = $.Deferred();
-            var obj = _this.rows[index];
-            defer.promise();
-            defer.resolve(obj);
-            return defer;
-        }
-        return $.get(ajaxurl, {action: 'mapsvg_data_get', id: id, map_id: this.map_id, table: this.table}, null, 'json');
-    };
+    // MapSVG.DatabaseService.prototype.get = function(id){
+    //     var index = this.index[id];
+    //     if(index != undefined){
+    //         defer = $.Deferred();
+    //         var obj = _this.rows[index];
+    //         defer.promise();
+    //         defer.resolve(obj);
+    //         return defer;
+    //     }
+    //     return $.get(ajaxurl, {action: 'mapsvg_data_get', id: id, map_id: this.map_id, table: this.table}, null, 'json');
+    // };
+
     MapSVG.DatabaseService.prototype.getAll = function(params){
         var _this = this;
 
@@ -117,25 +101,15 @@
 
         _this.query.set(params);
 
-        // if table isn't created yet then return empty array
-        // if(!this.tableName){
-        //     defer = $.Deferred();
-        //     var obj = [];
-        //     defer.promise();
-        //     defer.success = defer.done;
-        //     defer.resolve([]);
-        //     return defer;
-        // }
-
-        params = _this.query || {};
-        var filters = params.filters || null;
-        this.page = params.page? parseInt(params.page) : this.page;
-        var perpage = params.perpage? parseInt(params.perpage) : this.perpage;
-        var search = params.search;
+        params             = _this.query || {};
+        var filters        = params.filters || null;
+        this.page          = params.page? parseInt(params.page) : this.page;
+        var perpage        = params.perpage? parseInt(params.perpage) : this.perpage;
+        var search         = params.search;
         var searchFallback = params.searchFallback;
-        var searchField = params.searchField;
-        return $.get(ajaxurl, {
-            action: 'mapsvg_data_get_all',
+        var searchField    = params.searchField;
+
+        var data = {
             search: search,
             searchField: searchField,
             searchFallback: searchFallback,
@@ -143,28 +117,14 @@
             page: this.page,
             sortBy: this.sortBy,
             sortDir: this.sortDir,
-            perpage: perpage,
-            map_id: this.map_id,
-            table: this.table
-        }, null, 'json')
-            .success(function(data){
-                if(data){
-                    _this.hasMoreRecords = _this.perpage && (data.length > _this.perpage);
-                    if(_this.hasMoreRecords){
-                        data.pop();
-                    }
-                    _this.rows = _this.formatData(data);
-                }else{
-                    _this.hasMoreRecords = false;
-                    _this.rows = [];
-                }
-
-                _this.reindex();
-                _this.trigger('dataLoaded');
-            });
+            perpage: perpage
+        };
+        return this.server.get(data).done(function(data){
+            _this.trigger('dataLoaded');
+        });
     };
     MapSVG.DatabaseService.prototype.getLoaded = function(){
-        return this.rows || [];
+        return this.server.rows;
     };
     MapSVG.DatabaseService.prototype.formatData = function(data){
 
@@ -199,30 +159,20 @@
     MapSVG.DatabaseService.prototype.on = function(event, callback){
         this.lastChangeTime = Date.now();
         if(!this.events[event])
-            this.events = {};
+            this.events[event] = [];
         this.events[event].push(callback);
     };
     MapSVG.DatabaseService.prototype.trigger = function(event){
         var _this = this;
         if(this.events[event] && this.events[event].length)
             this.events[event].forEach(function(callback){
-                callback && callback(_this.rows);
+                callback && callback(_this.server.rows);
             });
     };
     MapSVG.DatabaseService.prototype.onSchemaChange = function(callback){
         this.onSchemaChangeCallbacks.push(callback);
     };
-    MapSVG.DatabaseService.prototype.toJSON = function(_object){
-      var object = {};
-      for(var i in _object){
-          if(_object[i] && (typeof _object[i] == 'object' || typeof _object[i] == 'function') && _object[i].getOptions!=undefined){
-              object[i] = _object[i].getOptions();
-          }else{
-              object[i] = _object[i] || '';
-          }
-      }
-      return object;
-    };
+
     MapSVG.DatabaseService.prototype.getSchema = function(options){
         return this.schema.get(options);
     };
@@ -248,7 +198,6 @@
 
 
     /* SCHEMA */
-
     MapSVG.DatabaseSchema = function(options, mapsvg){
         this.mapsvg         = mapsvg;
         this.map_id         = options.map_id;
@@ -275,19 +224,13 @@
 
     };
     MapSVG.DatabaseSchema.prototype.save = function(fields){
-
         var _this = this;
-
         this.set(fields);
-
         for(var i in this.schema){
             if(!this.schema[i])
                 this.schema.splice(i,1);
         }
-
         fields = JSON.stringify(fields);
-
-
         return $.post(ajaxurl, {action: 'mapsvg_save_schema', schema: fields, map_id: this.map_id, table: this.table}).done(function(){
             _this.trigger('change');
         });
@@ -321,7 +264,14 @@
         var columns = this.get().slice(0); // clone array
         if(this.table == 'regions')
             columns.unshift({name: 'title', visible: true, type: 'title'}); // add Title column to the beginning
-        columns.unshift({name: 'id', visible: true, type: 'id'}); // add ID column to the beginning
+        var needAddId = true;
+        columns.forEach(function(col){
+            if(col.name == 'id'){
+                needAddId = false;
+            }
+        });
+        if(needAddId)
+            columns.unshift({name: 'id', visible: true, type: 'id'}); // add ID column to the beginning
         var needfilters = Object.keys(filters).length !== 0;
         var results = [];
 
@@ -337,6 +287,7 @@
         } else {
             results = columns;
         }
+
         return results;
     };
     MapSVG.DatabaseSchema.prototype.on = function(event, callback){
@@ -349,10 +300,171 @@
         var _this = this;
         if(this.events[event] && this.events[event].length)
             this.events[event].forEach(function(callback){
-                callback && callback(_this.rows);
+                callback && callback();
             });
     };
 
+    MapSVG.Server = function(params){
+        this.index = {};
+        this.hasMoreRecords = false;
+    };
+    MapSVG.Server.prototype.reindex = function(){
+        var _this = this;
+        this.index = {};
+        this.rows && this.rows.forEach(function(obj, index) {
+            _this.index[obj.id] = index;
+        });
+    };
+    MapSVG.Server.prototype.getLoadedObject = function(id){
+        var index = this.index[id];
+        if(index != undefined) {
+            return this.rows[index];
+        }else{
+            return {};
+        }
+    };
+
+
+    MapSVG.ServerMySQL = function(params){
+        this.map_id = params.map_id;
+        this.table = params.table;
+        this.perpage = params.perpage;
+        this.rows = [];
+        MapSVG.Server.call(this);
+    };
+    MapSVG.extend(MapSVG.ServerMySQL, MapSVG.Server);
+
+    MapSVG.ServerMySQL.prototype.formatData = function(_object){
+        var object = {};
+        for(var i in _object){
+            if(_object[i] && (typeof _object[i] == 'object' || typeof _object[i] == 'function') && _object[i].getOptions!=undefined){
+                object[i] = _object[i].getOptions();
+            }else{
+                if(_object[i] !== null && _object[i] !== undefined && !(typeof _object[i] == 'object' && _object[i].length===0)){
+                    object[i] = _object[i];
+                }else{
+                    object[i] = '';
+                }
+
+            }
+        }
+        return object;
+    };
+
+    MapSVG.ServerMySQL.prototype.actionData = function(action, data){
+        data.action  = action;
+        data.map_id  = this.map_id;
+        data.table   =  this.table;
+        data.perpage = this.perpage;
+        return data;
+    };
+
+    MapSVG.ServerMySQL.prototype.get = function(data){
+        var _this = this;
+        return $.getJSON(ajaxurl, this.actionData('mapsvg_data_get_all', data)).done(function(_data){
+            if(_data && _data.length){
+                _this.hasMoreRecords = data.perpage && (_data.length > data.perpage);
+                if(_this.hasMoreRecords){
+                    _data.pop();
+                }
+                _this.rows = _data;
+            }else{
+                _this.hasMoreRecords = false;
+                _this.rows = [];
+            }
+            _this.reindex();
+        });
+    };
+    MapSVG.ServerMySQL.prototype.create = function(data){
+        var _this = this;
+        this.rows.push(data);
+        var _data = this.formatData(data);
+        return $.post(ajaxurl, this.actionData('mapsvg_data_create', {data: _data}), null, 'json').done(function(_data){
+            data.id = _data.id;
+            _this.reindex();
+        });
+    };
+    MapSVG.ServerMySQL.prototype.update = function(data){
+        var index = this.index[data.id];
+        if(index!==undefined){
+            this.rows[index] = data;
+            var _data = this.formatData(data);
+            return $.post(ajaxurl, this.actionData('mapsvg_data_update', {data: _data}), null, 'json');
+        }
+    };
+    MapSVG.ServerMySQL.prototype.delete = function(id){
+        var _this = this;
+        var index = this.index[id];
+        this.rows.splice(index,1);
+        return $.post(ajaxurl, this.actionData('mapsvg_data_delete', {data: {id: id}}), null, 'json').done(function(){
+            _this.reindex();
+        });
+    };
+
+    MapSVG.ServerLocal = function(params){
+        this.rows = params.storage;
+        MapSVG.Server.call(this, params);
+        this.reindex();
+    };
+    MapSVG.extend(MapSVG.ServerLocal, MapSVG.Server);
+
+    MapSVG.ServerLocal.prototype.get = function(data){
+        defer = $.Deferred();
+        var obj = this.rows;
+        defer.promise();
+        defer.resolve(obj);
+        return defer;
+    };
+    MapSVG.ServerLocal.prototype.create = function(data){
+        if(data.id){
+            var index = this.index[data.id];
+            if(this.rows[index]){
+                return this.update(data);
+            }
+        }else{
+            data.id = this.getId();
+        }
+
+        this.rows.push(data);
+        this.reindex();
+
+        defer = $.Deferred();
+        defer.promise();
+        defer.resolve(data);
+
+        return defer;
+    };
+    MapSVG.ServerLocal.prototype.update = function(data){
+        defer = $.Deferred();
+        var index = this.index[data.id];
+
+        if(this.rows[index])
+            $.extend(true, this.rows[index], data);
+        else
+            this.rows.push(data);
+        this.reindex();
+
+        defer.promise();
+        defer.resolve(data);
+        return defer;
+    };
+    MapSVG.ServerLocal.prototype.delete = function(id){
+        var index = this.index[id];
+        this.rows.splice(index,1);
+        this.reindex();
+        defer = $.Deferred();
+        defer.promise();
+        defer.resolve(this.storage);
+        return defer;
+    };
+    MapSVG.ServerLocal.prototype.getId = function(){
+        var t = this.rows.map(function(obj){
+            return obj.id;
+        });
+        if(!t.length)
+            t = [0];
+        return !t ? 1 : Math.max.apply(null, t)+1;
+    };
 
     MapSVG.Filters = function(fields){
         this.schema = {};

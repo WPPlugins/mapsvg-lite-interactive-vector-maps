@@ -1,21 +1,11 @@
 /**
- * MapSVG 6.2.8 - Interactive Map Plugin
+ * MapSVG 6.3.1 - Interactive Map Plugin
  *
  * Author: Roman S. Stepanov
  * http://codecanyon.net/user/RomanCode/portfolio?ref=RomanCode
-
- This program is free software: you can redistribute it and/or modify
- it under the terms of the GNU General Public License as published by
- the Free Software Foundation, either version 2 of the License, or
- (at your option) any later version.
-
- This program is distributed in the hope that it will be useful,
- but WITHOUT ANY WARRANTY; without even the implied warranty of
- MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
- GNU General Public License for more details.
-
- http://www.gnu.org/licenses/
-
+ *
+ * MapSVG @CodeCanyon: http://codecanyon.net/item/jquery-interactive-svg-map-plugin/1694201?ref=RomanCode
+ * Licenses: http://codecanyon.net/licenses/regular_extended?ref=RomanCode
  */
 
 
@@ -208,6 +198,8 @@
             this.autoID = true;
         }
 
+        this.id_no_spaces = this.id.split(' ').join('_');
+
         this.title = this.node.attr('title');
 
         this.node[0].setAttribute('class','mapsvg-region');
@@ -254,14 +246,18 @@
     };
     Region.prototype.getOptions = function(forTemplate){
         var globals = this.globalOptions.regions[this.id];
-        var o = {id: this.id,
+        var o = {
+            id: this.id,
+            id_no_spaces: this.id_no_spaces,
             title: this.title,
             disabled: this.disabled === this.getDisabledState(true) ? undefined : this.disabled,
+            fill: this.globalOptions.regions[this.id] && this.globalOptions.regions[this.id].fill,
             tooltip: this.tooltip,
             popover: this.popover,
             href: this.href,
             target: this.target,
-            data: this.data
+            data: this.data,
+            gaugeValue: this.gaugeValue
         };
         if(forTemplate)
             o.disabled  = this.disabled;
@@ -284,9 +280,35 @@
         }
     };
 
-    Region.prototype.setFill = function(){
+    Region.prototype.setFill = function(fill){
 
-        if(this.disabled && this.globalOptions.colors.disabled){
+        if(fill){
+            regions = {};
+            regions[this.id] = {fill: fill};
+            $.extend(true, this.globalOptions, {regions: regions});
+        }else if(fill == "" && this.globalOptions.regions && this.globalOptions.regions[this.id] && this.globalOptions.regions[this.id].fill){
+            //regions = {};
+            //regions[this.id] = {fill: undefined};
+            //$.extend(true, this.globalOptions, {regions: regions});
+            delete this.globalOptions.regions[this.id].fill;
+        }
+
+
+        // Priority: gauge > options.fill > disabled > base > svg
+        if(this.globalOptions.gauge.on && this.gaugeValue){
+            var o = this.globalOptions.gauge;
+            var w = (this.gaugeValue - o.min) / o.maxAdjusted;
+
+            var rgb = {
+                r: Math.round(o.colors.diffRGB.r * w + o.colors.lowRGB.r),
+                g: Math.round(o.colors.diffRGB.g * w + o.colors.lowRGB.g),
+                b: Math.round(o.colors.diffRGB.b * w + o.colors.lowRGB.b),
+                a: Math.round(o.colors.diffRGB.a * w + o.colors.lowRGB.a)
+            };
+            this.default_attr['fill'] = 'rgba(' + rgb.r + ',' + rgb.g + ',' + rgb.b + ',' + rgb.a+')';
+        }else if(this.globalOptions.regions[this.id] && this.globalOptions.regions[this.id].fill) {
+            this.default_attr['fill'] = this.globalOptions.regions[this.id].fill;
+        }else if(this.disabled && this.globalOptions.colors.disabled){
             this.default_attr['fill'] = this.globalOptions.colors.disabled;
         }else if(this.globalOptions.colors.base){
             this.default_attr['fill'] = this.globalOptions.colors.base;
@@ -296,13 +318,23 @@
             this.default_attr['fill'] = 'none';
         }
 
-        this.selected_attr['fill'] = this.globalOptions.colors.selected;
-        this.hover_attr['fill'] = this.globalOptions.colors.hover;
+
+        if(isNumber(this.globalOptions.colors.selected))
+            this.selected_attr['fill'] = tinycolor(this.default_attr.fill).lighten(parseFloat(this.globalOptions.colors.selected)).toRgbString();
+        else
+            this.selected_attr['fill'] = this.globalOptions.colors.selected;
+
+        if(isNumber(this.globalOptions.colors.hover))
+            this.hover_attr['fill'] = tinycolor(this.default_attr.fill).lighten(parseFloat(this.globalOptions.colors.hover)).toRgbString();
+        else
+            this.hover_attr['fill'] = this.globalOptions.colors.hover;
+
 
         this.node.css('fill',this.default_attr['fill']);
         this.fill = this.default_attr['fill'];
 
-        if(this.globalOptions.colors.stroke != undefined)
+
+        if(this.svg_style.stroke!='none' && this.globalOptions.colors.stroke != undefined)
             this.node.css('stroke',this.globalOptions.colors.stroke);
         else
             this.node.css('stroke',this.svg_style.stroke);
@@ -321,6 +353,9 @@
     Region.prototype.setSelected = function(on){
         //this.selected = parseBoolean(on);
         this.mapsvg.selectRegion(this);
+    };
+    Region.prototype.setGaugeValue = function(val){
+        this.gaugeValue = $.isNumeric(val) ? parseFloat(val) : undefined;
     };
     Region.prototype.getDisabledState = function(asDefault){
         var opts = this.globalOptions.regions[this.id];
@@ -543,7 +578,7 @@
 
     var _browser = {};
 
-    _browser.ie = userAgent.indexOf("msie") > -1 || userAgent.indexOf("Trident") > -1 ? {} : false;
+    _browser.ie = userAgent.indexOf("msie") > -1 || userAgent.indexOf("trident") > -1 || userAgent.indexOf("edge") > -1 ? {} : false;
     _browser.firefox = userAgent.indexOf("firefox") > -1;
 
     if (!String.prototype.trim) {
@@ -552,21 +587,18 @@
 
 
     // Create function for retrieving mouse coordinates
-    if (touchDevice){
-        var mouseCoords = function(e){
+    var mouseCoords = function(e){
+        if(e.clientX){
+            return {'x':e.clientX + $(document).scrollLeft(), 'y':e.clientY + $(document).scrollTop()};
+        }if(e.pageX){
+            return {'x':e.pageX, 'y':e.pageY};
+        }else if(touchDevice){
             e = e.originalEvent;
             return e.touches && e.touches[0] ?
             {'x':e.touches[0].pageX, 'y':e.touches[0].pageY} :
             {'x':e.changedTouches[0].pageX, 'y':e.changedTouches[0].pageY};
-        };
-    }else{
-        var mouseCoords = function(e){
-            return e.pageX ?
-            {'x':e.pageX, 'y':e.pageY} :
-            {'x':e.clientX + $(document).scrollLeft(), 'y':e.clientY + $(document).scrollTop()};
-
-        };
-    }
+        }
+    };
 
     // Default options
     var defaults = {
@@ -577,20 +609,32 @@
         height              : null,
         lockAspectRatio     : true,
         loadingText         : 'Loading map...',
-        colors              : {baseDefault: "#000000", background: "#eeeeee", selected: "#cccccc", hover: "#9d9d9d"},
+        //colors              : {base: "#E1F1F1", background: "#eeeeee", hover: "#548eac", selected: "#065A85", stroke: "#7eadc0"},
+        colors              : {baseDefault: "#000000", background: "#eeeeee", selected: 40, hover: 20},
         regions             : {},
         markers             : [],
         //markerGroups        : {}, // {group_id: [marker_id, marker_id2], group_id2: [...]}
         //regionGroups        : {},
         viewBox             : [],
         cursor              : 'default',
+        onClick             : null,
+        mouseOver           : null,
+        mouseOut            : null,
+        beforeLoad          : null,
         afterLoad           : null,
-        zoom                : {on :false, limit: [0,10], delta: 1.2, buttons: {on: true, location: 'right'}},
+        zoom                : {on :false, limit: [0,10], delta: 1.2, buttons: {on: true, location: 'right'}, mousewheel: true},
         scroll              : {on: false, limit: false, background: false},
-        responsive          : false,
-        tooltips            : {mode: 'off', on: false, priority: 'local'},
-        popovers            : {mode: "off", on: false, priority: 'local'},
-        multiSelect         : false
+        responsive          : true,
+        tooltips            : {mode: 'off', on: false, priority: 'local', position: 'bottom-right'},
+        popovers            : {mode: "off", on: false, priority: 'local', position: 'top'},
+        multiSelect         : false,
+        gauge               : {on: false, labels: {low: "low", high: "high"}, colors: {lowRGB: null, highRGB: null, low: "#550000", high: "#ee0000"}, min: 0, max: 0},
+        menu                : {on: false, containerId: "mapsvg-menu-regions", template: function(region){
+    return '<li><a href="#' + region.id + '">' + (region.title||region.id) + '</a></li>'
+}},
+        menuMarkers         : {on: false, containerId: "mapsvg-menu-markers", template: function(marker){
+        return '<li><a href="#' + marker.id + '">' + marker.id + '</a></li>'
+    }}
     };
 
     // Default marker style
@@ -662,6 +706,10 @@
                         $.each(options.regions,function(id,regionOptions){
                             var region = _this.getRegion(id);
                             region && region.update(regionOptions);
+                            if(regionOptions.gaugeValue!=undefined){
+                                _this.updateGaugeMinMax();
+                                _this.regionsRedrawColors();
+                            }
                             if(regionOptions.disabled!=undefined){
                                 _this.deselectRegion(region);
                                 _data.options.regions[id] = _data.options.regions[id] || {};
@@ -716,6 +764,10 @@
             },
             setLoadingText: function(val){_data.options.loadingText = val},
             setLockAspectRatio: function(val){ _data.options.lockAspectRatio =  parseBoolean(val);},
+            setOnClick: function(h){_data.options.onClick = h || undefined;},
+            setMouseOver: function(h){_data.options.mouseOver = h || undefined;},
+            setMouseOut: function(h){_data.options.mouseOut = h || undefined;},
+            setBeforeLoad: function(h){_data.options.beforeLoad = h || undefined;},
             setAfterLoad: function(h){_data.options.afterLoad = h || undefined;},
             setMarkerEditHandler : function(handler){
                 _data.markerEditHandler = handler;
@@ -746,17 +798,15 @@
                 if(colors.background)
                     _data.$map.css({'background': _data.options.colors.background});
                 if(colors.hover)
-                    _data.options.colors.hover = colors.hover;
+                    _data.options.colors.hover = (colors.hover == ""+parseInt(colors.hover)) ? parseInt(colors.hover) : colors.hover;
                 if(colors.selected)
-                    _data.options.colors.selected = colors.selected;
+                    _data.options.colors.selected = (colors.selected == ""+parseInt(colors.selected)) ? parseInt(colors.selected) : colors.selected;
                 _this.regionsRedrawColors();
             },
             setTooltips : function (options) {
 
                 if (typeof options.mode == "string" && options.mode.indexOf("function") == 0)
                     options.mode = _this.functionFromString(options.mode);
-                else if(!options.mode)
-                    options.mode = 'off';
 
                 _data.options.tooltips.on = _data.options.tooltips.mode!='off';
 
@@ -766,22 +816,74 @@
                     _data.mapTip = $('<div />').addClass('mapsvg-tooltip');
                     $("body").append(_data.mapTip);
                 }
-
-                if (!_data.tooltipWatchMouseHandler) {
-                    $('body').on('mousemove.tooltip.mapsvg', function(e){
-                        window.m = mouseCoords(e);
-                        _data.mapTip.css('left', e.clientX + $(window).scrollLeft()).css('top', e.clientY + $(window).scrollTop() + 25);
-                        //_data.mapTip.css('transform', 'translate(' + window.m.x + 'px,' + (window.m.y + 30) + 'px)');
-                    });
+                var event = 'mousemove.tooltip.mapsvg-'+_data.$map.attr('id');
+                $('body').off(event);
+                var tip = _data.mapTip[0];
+                switch (_data.options.tooltips.position){
+                    case 'bottom-right':
+                        $('body').on(event, function(e) {
+                            window.m = mouseCoords(e);
+                            tip.style.left = (e.clientX + $(window).scrollLeft()) +'px';
+                            tip.style.top = (e.clientY + $(window).scrollTop() + 25) +'px';
+                        });
+                        break;
+                    case 'bottom-left':
+                        $('body').on(event, function(e) {
+                            window.m = mouseCoords(e);
+                            tip.style.left = (e.clientX + $(window).scrollLeft() - tip.offsetWidth + 10) +'px';
+                            tip.style.top = (e.clientY + $(window).scrollTop() + 25) +'px';
+                        });
+                        break;
+                    case 'bottom':
+                        $('body').on(event, function(e) {
+                            window.m = mouseCoords(e);
+                            tip.style.left = e.clientX + $(window).scrollLeft() - tip.offsetWidth/2 + 'px';
+                            tip.style.top = e.clientY + $(window).scrollTop() + 25+ 'px';
+                        });
+                        break;
+                    case 'top':
+                        //_data.mapTip.css('transform','translateX(-50%)');
+                        $('body').on(event, function(e) {
+                            window.m = mouseCoords(e);
+                            tip.style.left = e.clientX + $(window).scrollLeft() - tip.offsetWidth/2 + 'px';
+                            tip.style.top = e.clientY + $(window).scrollTop() - tip.offsetHeight - 10 + 'px';
+                        });
+                        break;
+                    case 'top-right':
+                        $('body').on(event, function(e) {
+                            window.m = mouseCoords(e);
+                            tip.style.left = e.clientX + $(window).scrollLeft() + 'px';
+                            tip.style.top = e.clientY + $(window).scrollTop() - tip.offsetHeight - 10 + 'px';
+                        });
+                        break;
+                    case 'top-left':
+                        $('body').on(event, function(e) {
+                            window.m = mouseCoords(e);
+                            tip.style.left = e.clientX + $(window).scrollLeft() - tip.offsetWidth + 10 + 'px';
+                            tip.style.top = e.clientY + $(window).scrollTop() - tip.offsetHeight - 10 + 'px';
+                        });
+                        break;
+                    case 'left':
+                        $('body').on(event, function(e) {
+                            window.m = mouseCoords(e);
+                            tip.style.left = e.clientX + $(window).scrollLeft() - tip.offsetWidth - 10 + 'px';
+                            tip.style.top = e.clientY + $(window).scrollTop() - tip.offsetHeight/2 + 'px';
+                        });
+                        break;
+                    case 'right':
+                        $('body').on(event, function(e) {
+                            window.m = mouseCoords(e);
+                            tip.style.left = e.clientX + $(window).scrollLeft() + 15 + 'px';
+                            tip.style.top = e.clientY + $(window).scrollTop() - tip.offsetHeight/2 + 'px';
+                        });
+                        break;
                 }
-
             },
             setPopovers : function (options){
                 if (typeof options.mode == "string" && options.mode.indexOf("function") == 0){
                     options.mode = _this.functionFromString(options.mode);
-                }else if(!options.mode){
-                    options.mode = 'off'
                 }
+
                 $.extend(true, _data.options, {popovers: options});
                 _data.options.popovers.on = _data.options.popovers.mode!='off';
 
@@ -932,6 +1034,7 @@
             setZoom : function (options){
                 options = options || {};
                 options.on != undefined && (options.on = parseBoolean(options.on));
+                options.mousewheel != undefined && (options.mousewheel = parseBoolean(options.mousewheel));
                 options.delta && (options.delta = parseFloat(options.delta));
                 if(options.limit){
                     if(typeof options.limit == 'string')
@@ -942,7 +1045,7 @@
                 $.extend(true, _data.options, {zoom: options});
                 _data.$map.off('mousewheel.mapsvg');
 
-                if(_data.options.zoom.on){
+                if(_data.options.zoom.on && _data.options.zoom.mousewheel){
                     _data.$map.on('mousewheel.mapsvg',function(event, delta, deltaX, deltaY) {
                         var d = delta > 0 ? 1 : -1;
                         _this.zoom(d);
@@ -973,9 +1076,11 @@
                     _data.zoomButtons = buttons;
                     _data.$map.append(_data.zoomButtons);
                 }
-                loc == 'right' && _data.zoomButtons.css({right: '15px', left: 'auto'})
+                _data.zoomButtons.removeClass('left');
+                _data.zoomButtons.removeClass('right');
+                loc == 'right' && _data.zoomButtons.addClass('right')
                 ||
-                loc == 'left' && _data.zoomButtons.css({right: 'auto', left: '15px'});
+                loc == 'left' && _data.zoomButtons.addClass('left');
 
                 (_data.options.zoom.on &&  loc!='hide') ? _data.zoomButtons.show() : _data.zoomButtons.hide();
             },
@@ -993,6 +1098,183 @@
             setMultiSelect : function (on){
                 _data.options.multiSelect = parseBoolean(on);
                 _this.deselectAllRegions();
+            },
+            setGauge : function (options){
+
+                options = options || _data.options.gauge;
+                options.on != undefined && (options.on = parseBoolean(options.on));
+                $.extend(true, _data.options, {gauge: options});
+
+                var needsRedraw = false;
+
+                if(!_data.$gauge){
+                    _data.$gauge = {};
+                    _data.$gauge.gradient = $('<td>&nbsp;</td>').addClass('mapsvg-gauge-gradient');
+                    _this.setGaugeGradientCSS();
+                    _data.$gauge.container = $('<div />').addClass('mapsvg-gauge').hide();
+                    _data.$gauge.table = $('<table />');
+                    var tr = $('<tr />');
+                    _data.$gauge.labelLow = $('<td>'+_data.options.gauge.labels.low+'</td>');
+                    _data.$gauge.labelHigh = $('<td>'+_data.options.gauge.labels.high+'</td>');
+                    tr.append(_data.$gauge.labelLow);
+                    tr.append(_data.$gauge.gradient);
+                    tr.append(_data.$gauge.labelHigh);
+                    _data.$gauge.table.append(tr);
+                    _data.$gauge.container.append(_data.$gauge.table);
+                    _data.$map.append(_data.$gauge.container);
+                }
+
+                if (!_data.options.gauge.on && _data.$gauge.container.is(":visible")){
+                    _data.$gauge.container.hide();
+                    needsRedraw = true;
+                }else if(_data.options.gauge.on && !_data.$gauge.container.is(":visible")){
+                    _data.$gauge.container.show();
+                    needsRedraw = true;
+                }
+
+                if(options.colors){
+                    _data.options.gauge.colors.lowRGB = tinycolor(_data.options.gauge.colors.low).toRgb();
+                    _data.options.gauge.colors.highRGB = tinycolor(_data.options.gauge.colors.high).toRgb();
+                    _data.options.gauge.colors.diffRGB = {
+                        r: _data.options.gauge.colors.highRGB.r - _data.options.gauge.colors.lowRGB.r,
+                        g: _data.options.gauge.colors.highRGB.g - _data.options.gauge.colors.lowRGB.g,
+                        b: _data.options.gauge.colors.highRGB.b - _data.options.gauge.colors.lowRGB.b,
+                        a: _data.options.gauge.colors.highRGB.a - _data.options.gauge.colors.lowRGB.a
+                    };
+                    needsRedraw = true;
+                    _data.$gauge && _this.setGaugeGradientCSS();
+                }
+
+                if(options.labels){
+                    _data.$gauge.labelLow.html(_data.options.gauge.labels.low);
+                    _data.$gauge.labelHigh.html(_data.options.gauge.labels.high);
+                }
+
+                needsRedraw && _this.redrawGauge();
+            },
+            redrawGauge : function(){
+                _this.updateGaugeMinMax();
+                _this.regionsRedrawColors();
+            },
+            updateGaugeMinMax : function(){
+                _data.options.gauge.min = 0;
+                _data.options.gauge.max = false;
+                var values = [];
+                _data.regions.forEach(function(r){
+                    if(r.gaugeValue!=null && r.gaugeValue!=undefined) values.push(r.gaugeValue);
+                });
+                if(values.length>0){
+                    _data.options.gauge.min = values.length == 1 ? 0 : Math.min.apply(null,values);
+                    _data.options.gauge.max = Math.max.apply(null,values);
+                    _data.options.gauge.maxAdjusted = _data.options.gauge.max - _data.options.gauge.min;
+                }
+            },
+            setGaugeGradientCSS: function(){
+                _data.$gauge.gradient.css({
+                    background: _data.options.gauge.colors.low,
+                    background: '-moz-linear-gradient(left, ' + _data.options.gauge.colors.low + ' 1%,' + _data.options.gauge.colors.high + ' 100%)',
+                    background: '-webkit-gradient(linear, left top, right top, color-stop(1%,' + _data.options.gauge.colors.low + '), color-stop(100%,' + _data.options.gauge.colors.high + '))',
+                    background: '-webkit-linear-gradient(left, ' + _data.options.gauge.colors.low + ' 1%,' + _data.options.gauge.colors.high + ' 100%)',
+                    background: '-o-linear-gradient(left, ' + _data.options.gauge.colors.low + ' 1%,' + _data.options.gauge.colors.high + ' 100% 100%)',
+                    background: '-ms-linear-gradient(left,  ' + _data.options.gauge.colors.low + ' 1%,' + _data.options.gauge.colors.high + ' 100% 100%)',
+                    background: 'linear-gradient(to right,' + _data.options.gauge.colors.low + ' 1%,' + _data.options.gauge.colors.high + ' 100%)',
+                    'filter': 'progid:DXImageTransform.Microsoft.gradient( startColorstr="' + _data.options.gauge.colors.low + '", endColorstr="' + _data.options.gauge.colors.high + '",GradientType=1 )'
+                });
+            },
+            setMenu : function(options){
+                options = options || _data.options.menu;
+                options.on != undefined && (options.on = parseBoolean(options.on));
+                $.extend(true, _data.options, {menu: options});
+
+                _data.$menu && _data.$menu.off('click.menu.mapsvg');
+
+
+                if(_data.options.menu.on){
+                    var menuContainer = $('#'+_data.options.menu.containerId);
+
+                    if(menuContainer.length){
+
+                        if(!_data.$menu){
+                            if(!menuContainer.is('ul')){
+                                _data.$menu = $('<ul />').appendTo(menuContainer);
+                            }else{
+                                _data.$menu = menuContainer;
+                            }
+
+                            if(!_data.$menu.hasClass('mapsvg-menu'))
+                                _data.$menu.addClass('mapsvg-menu');
+                        }
+
+                        if(_data.$menu.children().length===0)
+                            // Add links into navigation container
+                            _data.regions.forEach(function (region, i) {
+                                if(!region.disabled)
+                                    _data.$menu.append(_data.options.menu.template(region));
+                            });
+
+                        _data.$menu.on('click.menu.mapsvg','a',function(e){
+                            e.preventDefault();
+                            var regionID = $(this).attr('href').replace('#','');
+                            var region = _this.getRegion(regionID);
+                            var center = region.getCenter();
+                            //e = {clientX: center[0], clientY: center[1]};
+                            e.clientX = center[0];
+                            e.clientY = center[1];
+
+                            _this.regionClickHandler(e,region);
+                        }).on('mouseover.menu.mapsvg','a',function(e){
+                            var regionID = $(this).attr('href').replace('#','');
+                            var region = _this.getRegion(regionID);
+                            if (!region.selected)
+                                region.highlight();
+                        }).on('mouseout.menu.mapsvg','a',function(e){
+                            var regionID = $(this).attr('href').replace('#','');
+                            var region = _this.getRegion(regionID);
+                            if (!region.selected)
+                                region.unhighlight();
+                        });
+
+                    }
+                }
+            },
+            setMenuMarkers : function(options){
+                options = options || _data.options.menuMarkers;
+                options.on != undefined && (options.on = parseBoolean(options.on));
+                $.extend(true, _data.options, {menuMarkers: options});
+
+                _data.$menuMarkers && _data.$menuMarkers.off('click.menuMarkers.mapsvg');
+
+
+                if(_data.options.menuMarkers.on){
+                    var menuContainer = $('#'+_data.options.menuMarkers.containerId);
+                    if(menuContainer.length){
+                        if(!_data.$menuMarkers){
+                            if(!menuContainer.is('ul')){
+                                _data.$menuMarkers = $('<ul />').appendTo(menuContainer);
+                            }else{
+                                _data.$menuMarkers = menuContainer;
+                            }
+
+                            if(!_data.$menuMarkers.hasClass('mapsvg-menu-markers'))
+                                _data.$menuMarkers.addClass('mapsvg-menu-markers');
+                        }
+
+                        if(_data.$menuMarkers.children().length===0)
+                        // Add links into navigation container
+                            _data.markers.forEach(function (marker, i) {
+                                _data.$menuMarkers.append(_data.options.menuMarkers.template(marker));
+                            });
+
+                        _data.$menuMarkers.on('click.menuMarkers.mapsvg','a',function(e){
+                            e.preventDefault();
+                            var markerID = $(this).attr('href').replace('#','');
+                            var marker = _this.getMarker(markerID);
+                            var center = marker.getCenter();
+                            e = {clientX: center[0], clientY: center[1]};
+                            _this.regionClickHandler(e,marker);
+                        });
+                    }
+                }
             },
             /*
              *
@@ -1027,9 +1309,6 @@
             },
             getData : function(){
                 return _data;
-            },
-            cnt: function(){
-                return _data.t() ? false : true;
             },
             // GET SCALE VALUE
             getScale: function(){
@@ -1195,6 +1474,20 @@
 
                 newViewBox[0]  = _data.viewBox[0] + (vWidth - newViewBox[2]) / 2;
                 newViewBox[1]  = _data.viewBox[1] + (vHeight - newViewBox[3]) / 2;
+                // Limit scroll to map's boundaries
+                if(_data.options.scroll.limit)
+                {
+                    if(newViewBox[0] < _data.svgDefault.viewBox[0])
+                        newViewBox[0] = _data.svgDefault.viewBox[0];
+                    else if(newViewBox[0] + newViewBox[2] > _data.svgDefault.viewBox[0] + _data.svgDefault.viewBox[2])
+                        newViewBox[0] = _data.svgDefault.viewBox[0]+_data.svgDefault.viewBox[2]-newViewBox[2];
+
+                    if(newViewBox[1] < _data.svgDefault.viewBox[1])
+                        newViewBox[1] = _data.svgDefault.viewBox[1];
+                    else if(newViewBox[1] + newViewBox[3] > _data.svgDefault.viewBox[1] +_data.svgDefault.viewBox[3])
+                        newViewBox[1] = _data.svgDefault.viewBox[1]+_data.svgDefault.viewBox[3]-newViewBox[3];
+                }
+
 
                 _this.setViewBox(newViewBox);
 
@@ -1215,7 +1508,7 @@
                 // Join default marker options with user-defined options
                 var options = $.extend(true, {}, markerOptions, opts);
 
-                if(!options.src || !_this.cnt())
+                if(!options.src)
                     return false;
 
                 options.src = safeURL(options.src);
@@ -1534,6 +1827,8 @@
                     _this.unhighlightRegion(region_id);
                 }
             },
+
+
             narrowToRegionsGroup : function(group_id){
                 _data.regions.forEach(function(r){
                     if(r.group!=group_id && !r.disabled){
@@ -1590,6 +1885,17 @@
 
                 return [lat,long];
             },
+            // PICK COLOR FROM GRADIENT
+            pickGaugeColor: function(gaugeValue) {
+                var w = (gaugeValue - _data.options.gauge.min) / _data.options.gauge.maxAdjusted;
+                var rgb = [
+                    Math.round(_data.options.gauge.colors.diffRGB.r * w + _data.options.gauge.colors.lowRGB.r),
+                    Math.round(_data.options.gauge.colors.diffRGB.g * w + _data.options.gauge.colors.lowRGB.g),
+                    Math.round(_data.options.gauge.colors.diffRGB.b * w + _data.options.gauge.colors.lowRGB.b),
+                    Math.round(_data.options.gauge.colors.diffRGB.a * w + _data.options.gauge.colors.lowRGB.a)
+                ];
+                return rgb;
+            },
             // CHECK IF REGION IS DISABLED
             isRegionDisabled : function (id, svgfill){
 
@@ -1621,9 +1927,11 @@
                 var popover = _this.getPopoverBody(region);
                 popover && _this.showPopover(e, popover);
 
+                if(_data.options.onClick)
+                    _data.options.onClick.call(region, e, _this);
+
                 if(touchDevice && region.href && !_data.disableLinks)
                     window.location.href = region.href;
-
             },
             fileExists : function(url){
                 if(url.substr(0,4)=="data")
@@ -1715,6 +2023,8 @@
                 var tip;
                 if (_data.options.tooltips.priority == "global"){
                     tip =
+                        (typeof _data.options.tooltips.mode == "function") && _data.options.tooltips.mode.call(region,_data.mapTip, region, _this)
+                        ||
                         _data.options.tooltips.mode!='off' && region[_data.options.tooltips.mode]
                         ||
                         region.tooltip
@@ -1722,16 +2032,24 @@
                     tip =
                         region.tooltip
                         ||
+                        (typeof _data.options.tooltips.mode == "function") && _data.options.tooltips.mode.call(region,_data.mapTip, region, _this)
+                        ||
                         _data.options.tooltips.mode!='off' && region[_data.options.tooltips.mode];
                 }
                 if (tip){
-                    _data.mapTip.html(_this.textBr(tip));
+                    _data.mapTip.html(tip);
                     _data.mapTip.addClass('mapsvg-tooltip-visible');
                 }
             },
             getPopoverBody: function(region){
-                if(!(_data.options.popovers.mode=='off' && _data.options.popovers.priority =='global'))
-                    return region.popover;
+                var popover;
+                if(_data.options.popovers.priority == 'global'){
+                    popover = typeof _data.options.popovers.mode == 'function' ? _data.options.popovers.mode.call(region, _data.mapPopover, region, _this) : region.popover;
+                }else{
+                    popover = region.popover || (typeof _data.options.popovers.mode == 'function' ? _data.options.popovers.mode.call(region, _data.mapPopover, region, _this) : null);
+                }
+
+                return popover;
             },
             showPopover : function (e, content, pos){
 
@@ -1745,7 +2063,7 @@
                 }
 
                 if(content){
-                    _data.mapPopover.contentDiv.html(_this.textBr(content));
+                    _data.mapPopover.contentDiv.html(content);
                     var nx = pos[0] - _data.mapPopover.outerWidth(false)/2;
                     var ny = pos[1] - _data.mapPopover.outerHeight(false) - 14;
                     if(nx<0) nx = 0;
@@ -1795,6 +2113,9 @@
                         this.highlight();
                 }
                 _this.showTooltip(this);
+                //// TODO как-то убрать
+                //if(!_data.editRegions.on && !_data.editMarkers.on)
+                return _data.options.mouseOver && _data.options.mouseOver.call(this, e, _this);
             },
             mouseOutHandler : function(e){
                 //if (this.disabled)
@@ -1804,6 +2125,9 @@
                         this.unhighlight();
                 }
                 _this.hideTip();
+                //// todo remove
+                //if(!_data.editRegions.on && !_data.editMarkers.on)
+                return _data.options.mouseOut && _data.options.mouseOut.call(this, e, _this);
             },
             updateOptions : function(options){
                 $.extend(true,_data.options,options);
@@ -1906,6 +2230,9 @@
                 }
 
 
+                if(opts.beforeLoad)
+                    try{opts.beforeLoad.call(_this);}catch(err){}
+
                 // cut domain to avoid cross-domain errors
                 if(opts.source.indexOf('//')===0)
                     opts.source = opts.source.replace(/^\/\/[^\/]+/, '').replace('//','/');
@@ -1932,7 +2259,6 @@
                 _data.regionsDict    = {};
                 _data.regionID       = {id: 0};
                 _data.markers        = [];
-                _data.code           = _data.markers;
                 _data.markersDict    = {};
                 _data._viewBox       = []; // initial viewBox
                 _data.viewBox        = []; // current viewBox
@@ -1940,9 +2266,8 @@
                 _data.viewBoxFind    = undefined;
                 _data.zoomLevel      = 0;
                 _data.scroll         = {};
-                _data.geoCoordinates = false;
-                _data.t              = function(){return _data.code.length>=((2*10)-15)};
-                _data.geoViewBox     = {leftLon:0, topLat:0, rightLon:0, bottomLat:0};
+                _data.geoCoordinates = false,
+                    _data.geoViewBox     = {leftLon:0, topLat:0, rightLon:0, bottomLat:0},
 
 
                     // Set background
@@ -2044,6 +2369,9 @@
                         var v =  _data._viewBox;
                         _this.setViewBox(v);
 
+                        // SET Gauge colors
+                        _this.setGauge();
+
                         // If there are markers, put them to the map
                         var markers = _data.options.markers || _data.options.marks || [];
                         _this.setMarkers(markers);
@@ -2073,6 +2401,14 @@
 
                         if(_browser.ie)//|| _browser.firefox)
                             _this.mapAdjustStrokes();
+
+                        $(document).ready(function(){
+                            _this.setMenu();
+                            _this.setMenuMarkers();
+
+                        });
+
+                        /* EVENTS */
 
                         _this.setEventHandlers();
 
@@ -2104,7 +2440,7 @@
 
 
     /** $.FN **/
-    $.fn.mapSvg = function( opts ) {
+    $.fn.mapSvg2 = function( opts ) {
 
         var id = $(this).attr('id');
 

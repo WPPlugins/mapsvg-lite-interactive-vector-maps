@@ -1,28 +1,30 @@
 === Plugin Name ===
 Contributors: oyatek
 Donate link: http://mapsvg.com/
-Tags: map, vector, svg, interactive, floorplan, directory, filters
+Tags: map, vector, svg, interactive, floorplan, directory, filters, image maps, google maps
 Requires at least: 4.0.0
-Tested up to: 4.8
+Tested up to: 4.9
 Stable tag: 3.2.3
-Version: 3.2.3
+Version: 4.0.5
 License: GPLv2 or later
 License URI: http://www.gnu.org/licenses/gpl-2.0.html
 
-Turn any SVG file into interactive map or floorplan. Use built-in maps or draw your own.
+All-in-one plugin: SVG vector maps, Google maps, Image maps.
 
 == Description ==
 
 * [MapSVG Homepage](http://mapsvg.com/)
-* [Documentation](http://mapsvg.com/documentation/)
+* [Tutorials](http://mapsvg.com/tutorials/)
 
-MapSVG Lite is a basic version of popular MapSVG plugin.
+All-in-one plugin: SVG vector maps, Google maps, Image maps.
 
-MapSVG Lite turns any SVG file into interactive map or floorplan.
-
-* Turn any SVG image into interactive map.
-* Maps of all major countries of the world included
-* Map Builder with Live Preview
+* Turn any SVG image into an interactive map
+* SVG maps of all countries of the world are included
+* Create Google Maps
+* Create image Maps
+* Create floorplans
+* Add markers
+* Map editor with Live Preview
 
 Please note that Lite version has some limitations:
 
@@ -33,8 +35,7 @@ Please note that Lite version has some limitations:
 * Limited custom field types
 * No HTML support for tooltips/popovers, just plain text
 * No [Choropleth maps](https://en.wikipedia.org/wiki/Choropleth_map)
-* No event handlers (onClick, mouseOver, mouseOut, beforeLoad, afterLoad)
-* No Markers with geo-coordinates
+* Markers can be added only manually by clicking on a map
 
 == Installation ==
 

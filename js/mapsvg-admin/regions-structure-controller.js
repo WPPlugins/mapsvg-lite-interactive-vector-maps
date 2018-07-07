@@ -27,7 +27,7 @@
                             _this.mapsvg.setRegionStatuses(_status.optionsDict);
                             _this.admin.save(true);
                         }
-                        $.growl.notice({title: 'OK', message: 'Settings saved'});
+                        $.growl.notice({title: '', message: 'Settings saved'});
 
                     }).fail(function(){
                         $.growl.error({title: 'Server error', message: 'Can\'t save settings'});

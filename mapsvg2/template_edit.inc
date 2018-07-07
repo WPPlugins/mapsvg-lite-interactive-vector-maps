@@ -1,4 +1,9 @@
 <!-- FORM -->
+
+<table id="mapsvg-table-maps" class="table table-striped" style="height: 325px;" width="824">
+
+<table id="mapsvg-table-maps" class="table table-striped" width="100%">
+
 <div id="mapsvg-panels" class="stretch">
 
         <div class="mapsvg-panel-left stretch" id="mapsvg-container">
@@ -32,6 +37,7 @@
                 <li><a href="#tab_regions">Regions</a></li>
                 <li><a href="#tab_markers">Markers</a></li>
                 <li><a href="#tab_events">JavaScript</a></li>
+<!--                <li><a href="#tab_posts">Posts</a></li>-->
             </ul>
 
             <div id="mapsvg-mapform-container" class="stretch mapsvg-scrollable-content nano">
@@ -87,7 +93,7 @@
                     <div class="col-sm-9">
                         <select name="marker[src]" id="marker-attrs-src">
                             <?php foreach($pin_files as $p){?>
-                                <option value="<?php echo MAPSVG_PINS_URL.$p?>"><?php echo esc_html($p)?></option>
+                                <option value="<?php echo MAPSVG_PINS_URL.$p?>"><?php echo $p?></option>
                             <?php }?>
                         </select>
                     </div>

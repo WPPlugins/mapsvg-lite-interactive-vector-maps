@@ -14,6 +14,8 @@
         this.controllers.structure = new MapSVGAdminRegionsStructureController('mapsvg-regions-structure', _this.admin, _this.mapsvg);
         this.controllers.list.toolbarView = this.toolbarView;
         this.controllers.structure.toolbarView = this.toolbarView;
+        this.activeController = this.controllers.list;
+        MapSVGAdminController.prototype.viewLoaded.call(this);
     };
 
     MapSVGAdminRegionsController.prototype.viewDidAppear = function() {

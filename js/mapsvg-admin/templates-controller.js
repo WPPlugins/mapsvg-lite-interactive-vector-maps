@@ -47,12 +47,13 @@
             if (change.text[0] == "{")
                 editor.showHint({completeSingle: false});
         });
-        waiting = setTimeout(function(){_this.resizeEditor();}, 500);
+        _this.resizeEditor();
 
     };
 
     MapSVGAdminTemplatesController.prototype.resizeEditor = function(){
-        this.view.find('.CodeMirror')[0].CodeMirror.setSize(null, this.contentView.height());
+        this.view.find('.CodeMirror')[0].CodeMirror.setSize(null, this.contentWrap.height());
+        this.view.find('.CodeMirror').height(this.contentWrap.height());
     };
 
 

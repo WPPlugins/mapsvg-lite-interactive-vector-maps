@@ -13,6 +13,8 @@
         // this.controllers.list = new MapSVGAdminFiltersListController('mapsvg-data-list', _this.admin, _this.mapsvg);
         this.controllers.structure = new MapSVGAdminFiltersStructureController('mapsvg-filters-structure', _this.admin, _this.mapsvg);
         this.controllers.settings = new MapSVGAdminFiltersSettingsController('mapsvg-filters-settings', _this.admin, _this.mapsvg);
+        _this.activeController = this.controllers.settings;
+        MapSVGAdminController.prototype.viewLoaded.call(this);
     };
 
     MapSVGAdminFiltersController.prototype.viewDidAppear = function() {

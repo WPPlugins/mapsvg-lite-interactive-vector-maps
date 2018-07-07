@@ -11,10 +11,180 @@ var MapSVG = {};
 window.MapSVG = MapSVG;
 MapSVG.templatesLoaded = {};
 MapSVG.urls = mapsvg_paths;
-(function($, window, MapSVG){
+
+// Create Element.remove() function if not exists
+if (!('remove' in Element.prototype)) {
+    Element.prototype.remove = function() {
+        if (this.parentNode) {
+            this.parentNode.removeChild(this);
+        }
+    };
+}
+
+Math.hypot = Math.hypot || function() {
+        var y = 0;
+        var length = arguments.length;
+
+        for (var i = 0; i < length; i++) {
+            if (arguments[i] === Infinity || arguments[i] === -Infinity) {
+                return Infinity;
+            }
+            y += arguments[i] * arguments[i];
+        }
+        return Math.sqrt(y);
+    };
+SVGElement.prototype.getTransformToElement = SVGElement.prototype.getTransformToElement || function(toElement) {
+        return toElement.getScreenCTM().inverse().multiply(this.getScreenCTM());
+    };
+
+
+(function($, window, MapSVG, Math){
+
+
+    MapSVG.ResizeSensor = function(element, callback)
+    {
+        var  zIndex = parseInt(getComputedStyle(element));
+        if(isNaN(zIndex)) { zIndex = 0; };
+        zIndex--;
+
+        var  expand = document.createElement('div');
+        expand.style.position = "absolute";
+        expand.style.left = "0px";
+        expand.style.top = "0px";
+        expand.style.right = "0px";
+        expand.style.bottom = "0px";
+        expand.style.overflow = "hidden";
+        expand.style.zIndex = zIndex;
+        expand.style.visibility = "hidden";
+
+        var  expandChild = document.createElement('div');
+        expandChild.style.position = "absolute";
+        expandChild.style.left = "0px";
+        expandChild.style.top = "0px";
+        expandChild.style.width = "10000000px";
+        expandChild.style.height = "10000000px";
+        expand.appendChild(expandChild);
+
+        var  shrink = document.createElement('div');
+        shrink.style.position = "absolute";
+        shrink.style.left = "0px";
+        shrink.style.top = "0px";
+        shrink.style.right = "0px";
+        shrink.style.bottom = "0px";
+        shrink.style.overflow = "hidden";
+        shrink.style.zIndex = zIndex;
+        shrink.style.visibility = "hidden";
+
+        var  shrinkChild = document.createElement('div');
+        shrinkChild.style.position = "absolute";
+        shrinkChild.style.left = "0px";
+        shrinkChild.style.top = "0px";
+        shrinkChild.style.width = "200%";
+        shrinkChild.style.height = "200%";
+        shrink.appendChild(shrinkChild);
+
+        element.appendChild(expand);
+        element.appendChild(shrink);
+
+        function setScroll()
+        {
+            expand.scrollLeft = 10000000;
+            expand.scrollTop = 10000000;
+
+            shrink.scrollLeft = 10000000;
+            shrink.scrollTop = 10000000;
+        };
+        setScroll();
+
+        var  size = element.getBoundingClientRect();
+
+        var  currentWidth = size.width;
+        var  currentHeight = size.height;
+
+        var  onScroll = function()
+        {
+            var  size = element.getBoundingClientRect();
+
+            var  newWidth = size.width;
+            var  newHeight = size.height;
+
+            if(newWidth != currentWidth || newHeight != currentHeight)
+            {
+                currentWidth = newWidth;
+                currentHeight = newHeight;
+
+                callback();
+            }
+
+            setScroll();
+        };
+
+        expand.addEventListener('scroll', onScroll);
+        shrink.addEventListener('scroll', onScroll);
+        this.onScroll = onScroll;
+        this.expand = expand;
+        this.shrink = shrink;
+    };
+    MapSVG.ResizeSensor.prototype.destroy = function(){
+        this.expand.removeEventListener('scroll', this.onScroll);
+        this.shrink.removeEventListener('scroll', this.onScroll);
+        this.expand.remove();
+        this.shrink.remove();
+    };
+
+    MapSVG.userAgent = navigator.userAgent.toLowerCase();
+
+    // Check for iPad/Iphone/Android
+    MapSVG.touchDevice =
+        (MapSVG.userAgent.indexOf("ipad") > -1) ||
+        (MapSVG.userAgent.indexOf("iphone") > -1) ||
+        (MapSVG.userAgent.indexOf("ipod") > -1) ||
+        (MapSVG.userAgent.indexOf("android") > -1);
+
+    MapSVG.ios =
+        (MapSVG.userAgent.indexOf("ipad") > -1) ||
+        (MapSVG.userAgent.indexOf("iphone") > -1) ||
+        (MapSVG.userAgent.indexOf("ipod") > -1);
+
+    MapSVG.android = MapSVG.userAgent.indexOf("android");
+
+    MapSVG.isPhone = window.matchMedia("only screen and (min-device-width: 320px) and (max-device-width: 812px)").matches;
+
+    MapSVG.browser = {};
+    MapSVG.browser.ie = MapSVG.userAgent.indexOf("msie") > -1 || MapSVG.userAgent.indexOf("trident") > -1 || MapSVG.userAgent.indexOf("edge") > -1 ? {} : false;
+    MapSVG.browser.firefox = MapSVG.userAgent.indexOf("firefox") > -1;
+
+    if (!String.prototype.trim) {
+        String.prototype.trim=function(){return this.replace(/^\s+|\s+$/g, '');};
+    }
+
+    // Create function for retrieving mouse coordinates
+    MapSVG.mouseCoords = function(e){
+        if(e.clientX){
+            return {'x':e.clientX + $(document).scrollLeft(), 'y':e.clientY + $(document).scrollTop()};
+        }if(e.pageX){
+            return {'x':e.pageX, 'y':e.pageY};
+        }else if(MapSVG.touchDevice){
+            e = e.originalEvent || e;
+            return e.touches && e.touches[0] ?
+            {'x':e.touches[0].pageX, 'y':e.touches[0].pageY} :
+            {'x':e.changedTouches[0].pageX, 'y':e.changedTouches[0].pageY};
+        }
+    };
+
 
     MapSVG.get = function(index){
         return jQuery('.mapsvg').eq(index).mapSvg();
+    };
+
+    MapSVG.getById = function(id){
+        var len = jQuery('.mapsvg').length;
+        for(var i = 0; i<len; i++){
+            var m = MapSVG.get(i);
+            if(m.id==id){
+                return m;
+            }
+        }
     };
 
 
@@ -51,7 +221,7 @@ MapSVG.urls = mapsvg_paths;
     MapSVG.safeURL = function(url){
         if(url.indexOf('http://') == 0 || url.indexOf('https://') == 0)
             url = "//"+url.split("://").pop();
-        return url;
+        return url.replace(/^.*\/\/[^\/]+/, '');
     };
 
     MapSVG.convertToText = function(obj) {
@@ -98,8 +268,740 @@ MapSVG.urls = mapsvg_paths;
     };
 
 
+    /*
+     * CONTROLLER
+     */
+    MapSVG.Controller = function(options){
+        this.container            = options.container;
+        this.mapsvg               = options.mapsvg;
+        this.template             = options.template;
+        this.scrollable           = options.scrollable === undefined ? true : options.scrollable;
+        this.withToolbar          = options.withToolbar === undefined ? true : options.withToolbar;
+        this.templates            = {
+            toolbar: Handlebars.compile(this.getToolbarTemplate()),
+            main: this.getMainTemplate()
+        };
+        this.data                 = options.data;
+        this.width = options.width;
+        this.color = options.color;
+        this.events = {};
+        if(options.events){
+           for(var i in options.events) {
+               if(typeof options.events[i] == 'function'){
+                   this.events[i] = options.events[i];
+               }
+           }
+        }
+        this._init();
+    };
+    MapSVG.Controller.prototype.viewDidLoad      = function(){};
+    MapSVG.Controller.prototype.viewDidAppear    = function(){};
+    MapSVG.Controller.prototype.viewDidDisappear = function(){};
+    MapSVG.Controller.prototype._viewDidLoad     = function(){
+        if(this.scrollable)
+            this.updateScroll();
+    };
+    MapSVG.Controller.prototype.updateScroll = function(){
+        var _this = this;
+        this.contentWrap.nanoScroller({preventPageScrolling: true, iOSNativeScrolling: true});
+        setTimeout(function(){
+            _this.contentWrap.nanoScroller({preventPageScrolling: true, iOSNativeScrolling: true});
+        },300);
+    };
+    MapSVG.Controller.prototype.init = function(){};
 
-})(jQuery, window, MapSVG);
+    MapSVG.Controller.prototype._init = function(){
+        var _this = this;
+        _this.render();
+        _this.init();
+    };
+    MapSVG.Controller.prototype.getToolbarTemplate = function(){
+        return '';
+    };
+    MapSVG.Controller.prototype.getMainTemplate = function(){
+        return this.template;
+    };
+
+    MapSVG.Controller.prototype.render = function(){
+
+        var _this = this;
+        this.view    = $('<div />').attr('id','mapsvg-controller-'+this.name).addClass('mapsvg-controller-view');
+
+        // Wrap cointainer, includes scrollable container
+        this.contentWrap    = $('<div />').addClass('mapsvg-controller-view-wrap');
+        this.contentWrap2    = $('<div />');
+
+        // Scrollable container
+        this.contentSizer    = $('<div />').addClass('mapsvg-auto-height');
+        this.contentView    = $('<div />').addClass('mapsvg-controller-view-content');
+        this.contentSizer.append(this.contentView);
+
+        if(this.scrollable){
+            this.contentWrap.addClass('nano');
+            this.contentWrap2.addClass('nano-content');
+        }
+        this.contentWrap.append(this.contentWrap2);
+        this.contentWrap2.append(this.contentSizer);
+
+        // Add toolbar if it exists in template file
+        if(this.templates.toolbar){
+            this.toolbarView = $('<div />').addClass('mapsvg-controller-view-toolbar');
+            this.view.append(this.toolbarView);
+        }
+
+        this.view.append(this.contentWrap);
+
+        // Add view into container
+        this.container.append(this.view);
+        this.container.data('controller', this);
+
+        if(this.width)
+            this.view.css({width: this.width});
+        if(this.color)
+            this.view.css({'background-color': this.color});
+
+        _this.viewReadyToFill();
+        this.redraw();
+
+        setTimeout(function(){
+            _this._viewDidLoad();
+            _this.viewDidLoad();
+            _this.setEventHandlersCommon();
+            _this.setEventHandlers();
+        },1);
+    };
+    MapSVG.Controller.prototype.viewReadyToFill = function(){};
+    MapSVG.Controller.prototype.redraw = function(){
+
+        this.contentView.html( this.templates.main(this.data) );
+
+        if(this.templates.toolbar)
+            this.toolbarView.html( this.templates.toolbar(this.data) );
+
+        this.updateTopShift();
+
+        if(this.noPadding)
+            this.contentView.css({padding: 0});
+
+        if(this.scrollable)
+            this.updateScroll();
+    };
+    MapSVG.Controller.prototype.updateTopShift = function(){
+        var _this = this;
+        _this.contentWrap.css({'top': _this.toolbarView.outerHeight(true)+'px'});
+
+        setTimeout(function(){
+            _this.contentWrap.css({'top': _this.toolbarView.outerHeight(true)+'px'});
+        },500);
+    };
+
+    MapSVG.Controller.prototype.setEventHandlersCommon = function(){
+
+    };
+    MapSVG.Controller.prototype.setEventHandlers = function(){
+    };
+    MapSVG.Controller.prototype.destroy = function(){
+        this.view.empty().remove();
+    };
+
+
+    /*
+     * Directory Controller
+     */
+    MapSVG.DirectoryController = function(options){
+        this.database = options.database;
+        this.noPadding = true;
+        this.position = options.position;
+        this.search = options.search;
+        this.filters = options.filters;
+        MapSVG.Controller.call(this, options);
+    };
+    MapSVG.extend(MapSVG.DirectoryController, MapSVG.Controller);
+
+    MapSVG.DirectoryController.prototype.getToolbarTemplate = function(){
+        var _this = this;
+
+        var t = '<div class="mapsvg-directory-search-wrap">';
+        // t    += '<input class="mapsvg-directory-search" placeholder="{{menu.searchPlaceholder}}" />';
+
+        if(this.search){
+            t    += '<div class="mapsvg-directory-search-wrap-margin" >';
+            t    += '<input class="mapsvg-directory-search" placeholder="{{options.menu.searchPlaceholder}}" />';
+            t    += '</div>';
+        }
+
+        t    += '<div class="mapsvg-directory-filter-wrap"></div>';
+        t    += '</div>';
+        t    += '</div>';
+
+        return t;
+    };
+
+    MapSVG.DirectoryController.prototype.viewDidLoad = function() {
+
+        var _this = this;
+        this.menuBtn = $('<div class="mapsvg-button-menu"><i class="mapsvg-icon-menu"></i> ' + this.mapsvg.getData().options.mobileView.labelList + '</div>');
+        this.mapBtn  = $('<div class="mapsvg-button-map"><i class="mapsvg-icon-map"></i> '   + this.mapsvg.getData().options.mobileView.labelMap  + '</div>');
+
+        // Make directory hidden by default on mobiles
+        this.mapBtn.addClass('active');
+        this.container.addClass('closed');
+
+        this.mobileButtons = $('<div class="mapsvg-mobile-buttons"></div>');
+        this.mobileButtons.append(this.menuBtn, this.mapBtn);
+
+        if(this.mapsvg.getData().options.menu.on !== false)
+            this.mobileButtons.insertAfter(this.mapsvg.getData().$wrap);
+
+        this.events && this.events['shown'] && this.events['shown'].call(this.view);
+
+        if(this.mapsvg.getData().options.filters && this.mapsvg.getData().options.filters.on){
+            _this.setFilters();
+        }
+
+        if(this.mapsvg.getData().options.colors.directorySearch){
+            this.toolbarView.css({'background-color':this.mapsvg.getData().options.colors.directorySearch});
+        }
+    };
+
+    MapSVG.DirectoryController.prototype.setEventHandlers = function(){
+
+        var _this = this;
+        var _data = _this.mapsvg.getData();
+
+        $(window).on('resize',function(){
+            _this.updateTopShift();
+        });
+
+        this.view.on('keyup.menu.mapsvg', '.mapsvg-directory-search',function () {
+            var data = {search: $(this).val()};
+            if(_this.mapsvg.getData().options.menu.searchFallback)
+                data.searchFallback = true;
+            _this.database.getAll(data);
+        });
+
+        this.menuBtn.on('click', function(){
+            if(!$(this).hasClass('active')){
+                _this.toggle();
+                $(this).parent().find('div').removeClass('active');
+                $(this).addClass('active');
+            }
+        });
+        this.mapBtn.on('click', function(){
+            if(!$(this).hasClass('active')){
+                _this.toggle();
+                $(this).parent().find('div').removeClass('active');
+                $(this).addClass('active');
+            }
+        });
+
+        this.view.on('click.menu.mapsvg', '.mapsvg-directory-item', function (e) {
+
+            e.preventDefault();
+            var objID  = $(this).data('object-id');
+
+            var regions;
+            var marker;
+            var detailsViewObject;
+            var eventObject;
+
+            _this.deselectItems();
+            _this.selectItems(objID);
+
+
+            if(_this.mapsvg.getData().options.menu.source == 'regions'){
+                regions = [_this.mapsvg.getRegion(objID)];
+                eventObject = regions[0];
+                detailsViewObject = regions[0];
+            } else {
+                detailsViewObject = _this.database.getLoadedObject(objID);
+                eventObject = detailsViewObject;
+                if(detailsViewObject.regions){
+                    regions = detailsViewObject.regions.map(function(region){
+                        return _this.mapsvg.getRegion(region.id);
+                    });
+                }
+            }
+
+            if(detailsViewObject.marker && detailsViewObject.marker.id)
+                marker = _this.mapsvg.getMarker(detailsViewObject.marker.id);
+
+            if(_this.mapsvg.getData().options.actions.directoryItem.click.showDetails){
+                _this.mapsvg.loadDetailsView(detailsViewObject);
+            }
+            var skipPopover;
+
+            if(regions && regions.length > 0) {
+
+                if(_this.mapsvg.getData().options.actions.directoryItem.click.zoom){
+                    _this.mapsvg.zoomTo(regions, _this.mapsvg.getData().options.actions.directoryItem.click.zoomToLevel);
+                }
+
+                if(regions.length > 1){
+                    _this.mapsvg.setMultiSelect(true);
+                }
+                regions.forEach(function(region){
+
+                    var center = region.getCenter();
+                    e.clientX = center[0];
+                    e.clientY = center[1];
+
+                    if(_this.mapsvg.getData().options.actions.directoryItem.click.selectRegion){
+                        //region.setSelected(true);
+                        _this.mapsvg.selectRegion(region, true);
+                    }
+                    if(_this.mapsvg.getData().options.actions.directoryItem.click.showRegionPopover){
+                        _this.mapsvg.showPopover(region);
+                    }
+                    if(_this.mapsvg.getData().options.actions.directoryItem.click.fireRegionOnClick){
+                        var events = _this.mapsvg.getData().events;
+                        if(events && events['click.region'])
+                            events && events['click.region'].call(region, e, _this.mapsvg);
+                    }
+                });
+                if(regions.length > 1){
+                    _this.mapsvg.setMultiSelect(false, false);
+                }
+
+            }
+            if(marker){
+                if(_this.mapsvg.getData().options.actions.directoryItem.click.showMarkerPopover){
+                    _this.mapsvg.showPopover(detailsViewObject);
+                }
+                if(_this.mapsvg.getData().options.actions.directoryItem.click.fireMarkerOnClick){
+                    var events = _this.mapsvg.getData().events;
+                    if(events && events['click.marker'])
+                        events && events['click.marker'].call(marker, e, _this.mapsvg);
+                }
+            }
+
+            _this.events['click'] && _this.events['click'].call($(this), e, eventObject, _this.mapsvg);
+
+            var actions = _this.mapsvg.getData().options.actions;
+
+
+            if(actions.directoryItem.click.goToLink){
+                var linkParts = actions.directoryItem.click.linkField.split('.');
+                var url;
+                if(linkParts.length > 1){
+                    var obj = linkParts.shift();
+                    var attr = '.'+linkParts.join('.');
+                    if(obj == 'Region'){
+                        if(regions[0] && regions[0].data)
+                            url = eval('regions[0].data'+attr);
+                    }else{
+                        if(detailsViewObject)
+                            url = eval('detailsViewObject'+attr);
+                    }
+
+                    if(url){
+                        if(actions.directoryItem.click.newTab){
+                            var win = window.open(url, '_blank');
+                            win.focus();
+                        }else{
+                            window.location.href = url;
+                        }
+                    }
+                }
+            }
+            if(!_data.editMode && actions.directoryItem.click.showAnotherMap){
+                var linkParts = actions.directoryItem.click.showAnotherMapField.split('.');
+                var url;
+                if(linkParts.length > 1){
+                    var obj = linkParts.shift();
+                    var attr = '.'+linkParts.join('.');
+                    var map_id;
+                    if(obj == 'Region'){
+                        if(regions[0] && regions[0].data)
+                            map_id = eval('regions[0].data'+attr);
+                    }else{
+                        if(detailsViewObject)
+                            map_id = eval('detailsViewObject'+attr);
+                    }
+
+                    if(map_id){
+                        var container = !MapSVG.parseBoolean(actions.directoryItem.click.showAnotherMapSameContainer) ? $('#'+actions.directoryItem.click.showAnotherMapContainerId) : _data.$map;
+                        jQuery.get(ajaxurl, {action:"mapsvg_get",id: map_id},function(data){
+                            if(container.find('svg').length)
+                                container.mapSvg().destroy();
+                            eval('var options = '+data);
+                            container.mapSvg(options);
+                        });
+                    }
+                }
+            }
+        }).on('mouseover.menu.mapsvg',  '.mapsvg-directory-item', function (e) {
+
+            var objID = $(this).data('object-id');
+            var regions;
+
+            if(_this.mapsvg.getData().options.menu.source == 'regions'){
+                regions = [_this.mapsvg.getRegion(objID)];
+            } else {
+                var detailsViewObject = _this.database.getLoadedObject(objID);
+                if(detailsViewObject.regions){
+                    regions = detailsViewObject.regions.map(function(region){
+                        return _this.mapsvg.getRegion(region.id);
+                    });
+                }
+            }
+
+            if(regions && regions.length){
+                _this.mapsvg.highlightRegions(regions);
+
+                regions.forEach(function(region){
+                    if(region && !region.disabled){
+                        _this.mapsvg.getData().options.mouseOver && _this.mapsvg.getData().options.mouseOver.call(region, e, _this);
+                    }
+                });
+            }
+            _this.events['mouseover'] && _this.events['mouseover'].call($(this), e, eventObject, _this.mapsvg);
+        }).on('mouseout.menu.mapsvg',  '.mapsvg-directory-item', function (e) {
+
+            var objID = $(this).data('object-id');
+            var regions;
+
+            if(_this.mapsvg.getData().options.menu.source == 'regions'){
+                regions = [_this.mapsvg.getRegion(objID)];
+            } else {
+                var detailsViewObject = _this.database.getLoadedObject(objID);
+                if(detailsViewObject.regions){
+                    regions = detailsViewObject.regions.map(function(region){
+                        return _this.mapsvg.getRegion(region.id);
+                    });
+                }
+            }
+
+            if(regions && regions.length){
+                _this.mapsvg.unhighlightRegions(regions);
+                regions.forEach(function(region){
+                    if(region && !region.disabled){
+                        _this.mapsvg.getData().options.mouseOut && _this.mapsvg.getData().options.mouseOut.call(region, e, _this);
+                    }
+                });
+            }
+
+            _this.events['mouseout'] && _this.events['mouseout'].call($(this), e, eventObject, _this.mapsvg);
+
+        }).on('click.menu.mapsvg','.mapsvg-filter-delete',function(e){
+            var filterField = $(this).data('filter');
+            _this.database.query.filters[filterField] = null;
+            delete _this.database.query.filters[filterField];
+            _this.mapsvg.deselectAllRegions();
+            _this.mapsvg.loadDataObjects();
+        });
+
+    };
+
+
+    MapSVG.DirectoryController.prototype.highlightItems = function(ids){
+        var _this = this;
+        if(typeof ids != 'object')
+            ids = [ids];
+        ids.forEach(function(id){
+            _this.view.find('#mapsvg-directory-item-'+id).addClass('hover');
+        });
+    };
+    MapSVG.DirectoryController.prototype.unhighlightItems = function(){
+        this.view.find('.mapsvg-directory-item').removeClass('hover');
+    };
+    MapSVG.DirectoryController.prototype.selectItems = function(ids){
+        var _this = this;
+        if(typeof ids != 'object')
+            ids = [ids];
+        ids.forEach(function(id){
+            _this.view.find('#mapsvg-directory-item-'+id).addClass('selected');
+        });
+    };
+    MapSVG.DirectoryController.prototype.deselectItems = function(){
+        this.view.find('.mapsvg-directory-item').removeClass('selected');
+    };
+
+    MapSVG.DirectoryController.prototype.addFilter = function(field){
+      var schema = this.database.getSchema();
+    };
+    MapSVG.DirectoryController.prototype.loadItemsToDirectory = function(){
+        var items;
+        var _this = this;
+
+        // if(this.mapsvg.getData().options.menu.source == 'regions'){
+        //     var _items = [];
+        //     items = this.mapsvg.getData().regions;
+        //     items.forEach(function(item){
+        //         if(!item.disabled)
+        //             _items.push(item.forTemplate());
+        //     });
+        //     items = _items;
+        // }else{
+            items = this.database.getLoaded();
+
+            if(this.database.table == 'regions'){
+                items = items.filter(function(item){
+                    var status = _this.mapsvg.getData().options.regionStatuses;
+                   if(status[item.status]){
+                       return !status[item.status].disabled;
+                   }else{
+                       return true;
+                   }
+                });
+            }
+        // }
+        this.contentView.html( this.templates.main({'items': items}) );
+        if(items.length == 0){
+            this.contentView.html('<div class="mapsvg-no-results">'+this.mapsvg.getData().options.menu.noResultsText+'</div>');
+        }
+        this.setFilters();
+        if(this.scrollable)
+            this.updateScroll();
+    };
+    MapSVG.DirectoryController.prototype.getRegion = function(id){
+        var _this = this;
+        var region;
+        if(_this.mapsvg.getData().options.menu.source == 'regions'){
+            region = _this.mapsvg.getRegion(id);
+        }else{
+            var obj = _this.database.getLoadedObject(id);
+            if(obj.region_id)
+                region = _this.mapsvg.getRegion(obj.region_id);
+        }
+        return region;
+    };
+    MapSVG.DirectoryController.prototype.setFilters = function(){
+        var _this = this;
+        var filters = this.toolbarView.find('.mapsvg-directory-filter-wrap');
+        this.toolbarView.find('.mapsvg-filter-tag').remove();
+
+        if(!_this.formBuilder && _this.mapsvg.getData().options.filters && _this.mapsvg.getData().options.filters.on){
+            _this.formBuilder = new MapSVG.FormBuilder({
+                container: _this.view.find('.mapsvg-directory-filter-wrap'),
+                filtersMode: true,
+                schema: _this.mapsvg.filtersSchema.getSchema(),
+                editMode: false,
+                mapsvg: _this.mapsvg,
+                // mediaUploader: mediaUploader,
+                // data: _dataRecord,
+                admin: _this.admin,
+                events: {
+                    // save: function(data){_this.saveDataObject(data); },
+                    // update:  function(data){ _this.updateDataObject(data); },
+                    // close: function(){ _this.closeFormHandler(); },
+                    // load: function(){_this.updateScroll(); }
+                }
+            });
+            _this.formBuilder.view.on('change','select,input[type="radio"]',function(){
+                var filter = {};
+                var field = $(this).data('parameter-name');
+
+                // if($(this).data('type')){
+                //     filter[field] = {type: $(this).data('type'), value: $(this).val()};
+                // }else{
+                filter[field] = $(this).val();
+                // }
+
+
+                _this.database.query.setFilters(filter);
+
+                // _this.formBuilder.view.find('select,input[type="radio"]').each(function(index){
+                //     var field = $(this).data('parameter-name');
+                //     var val = $(this).val();
+                //     filters[field] = val;
+                // });
+                _this.database.getAll(filter);
+            });
+            setTimeout(
+                function(){
+                    _this.updateTopShift();
+                    if(this.scrollable)
+                        _this.updateScroll();
+
+                }, 200);
+        }
+
+        if(_this.mapsvg.getData().options.filters && _this.mapsvg.getData().options.filters.on || ( _this.database.query.filters && Object.keys(_this.database.query.filters).length > 0)){
+
+            for(var field_name in _this.database.query.filters){
+                var field_value = _this.database.query.filters[field_name];
+                var _field_name = field_name;
+                var filterField = _this.mapsvg.filtersSchema.getField(_field_name);
+
+                if(_this.mapsvg.getData().options.filters.on && filterField){
+                    filters.find('[data-parameter-name="'+_field_name+'"]').val(field_value);
+                }else{
+                    if(field_name == 'regions'){
+                        // check if there is such filter. If there is then change its value
+                        // if there isn't then add a tag with close button
+                        _field_name = 'region';
+                        field_value = _this.mapsvg.getRegion(field_value).title || field_value;
+                    }
+                    filters.append('<div class="mapsvg-filter-tag">'+_field_name+': '+field_value+' <span class="mapsvg-filter-delete" data-filter="'+field_name+'">×</span></div>');
+                }
+            }
+            this.view.addClass('mapsvg-with-filter');
+
+        }else{
+            this.view.removeClass('mapsvg-with-filter');
+        }
+        this.updateTopShift();
+    };
+
+    MapSVG.DirectoryController.prototype.toggle = function(on){
+        var _this = this;
+        if(on){
+            this.container.removeClass('closed');
+        }else{
+            this.container.toggleClass('closed');
+            if(this.container.hasClass('closed')){
+                if(MapSVG.isPhone){
+                    _this.mapsvg.getData().$wrap.css('height','auto');
+                    _this.updateScroll();
+                }
+            }else{
+                if(MapSVG.isPhone && this.container.height() < 600){
+                    _this.mapsvg.getData().$wrap.css('height','600px');
+                    _this.updateScroll();
+                }
+            }
+        }
+
+        this.updateTopShift();
+    };
+
+    MapSVG.DirectoryController.prototype.addPagination = function(pager){
+        this.contentView.append('<div class="mapsvg-pagination-container"></div>');
+        this.contentView.find('.mapsvg-pagination-container').html(pager);
+    };
+
+    /*
+     * Details View Controller
+     */
+    MapSVG.DetailsController = function(options){
+        MapSVG.Controller.call(this, options);
+    };
+    MapSVG.extend(MapSVG.DetailsController, MapSVG.Controller);
+
+    MapSVG.DetailsController.prototype.getToolbarTemplate = function(){
+        if(this.withToolbar)
+            return '<div class="mapsvg-details-close"></div>';
+        else
+            return '';
+    };
+
+    MapSVG.DetailsController.prototype.init = function(){
+    };
+
+    MapSVG.DetailsController.prototype.viewDidLoad = function(){
+        var _this = this;
+        this.events && this.events['shown'] && this.events['shown'].call(_this, _this.mapsvg);
+    };
+
+    MapSVG.DetailsController.prototype.setEventHandlers = function(){
+        var _this = this;
+        this.view.on('click','.mapsvg-details-close',function(){
+            _this.destroy();
+            _this.events && _this.events['closed'] && _this.events['closed'].call(_this, _this.mapsvg);
+        });
+    };
+
+    /*
+     * Popover View Controller
+     */
+    MapSVG.PopoverController = function(options){
+        MapSVG.Controller.call(this, options);
+        this.point = options.point;
+        this.yShift = options.yShift;
+        this.mapObject = options.mapObject;
+        this.id = this.mapObject.id+'_'+Math.random();
+        this.container.data('popover-id', this.id);
+        var _this = this;
+    };
+    MapSVG.extend(MapSVG.PopoverController, MapSVG.Controller);
+
+
+    MapSVG.PopoverController.prototype.setPoint = function(point){
+        this.point = point;
+    };
+
+    MapSVG.PopoverController.prototype.getToolbarTemplate = function(){
+        if(this.withToolbar)
+            return '<div class="mapsvg-popover-close"></div>';
+        else
+            return '';
+    };
+
+    MapSVG.PopoverController.prototype.init = function(){
+    };
+
+    MapSVG.PopoverController.prototype.viewReadyToFill = function(){
+        var _this = this;
+        this.resizeSensor = new MapSVG.ResizeSensor(this.contentSizer[0], function(){
+            _this.adjustHeight();
+            _this.updateScroll();
+            _this.events['resize'] && _this.events['resize'].call(_this, _this.mapsvg);
+        });
+    };
+
+    MapSVG.PopoverController.prototype.viewDidLoad = function(){
+        var _this = this;
+        this.adjustPosition();
+        this.container.toggleClass('mapsvg-popover-animate', true);
+        this.container.toggleClass('mapsvg-popover-visible', true);
+        _this.adjustHeight();
+        _this.updateScroll();
+        this.events && this.events['shown'] && this.events['shown'].call(_this, _this.mapsvg);
+    };
+    MapSVG.PopoverController.prototype.adjustHeight = function() {
+        var _this = this;
+        _this.container.height(_this.container.find('.mapsvg-auto-height').outerHeight()+_this.toolbarView.outerHeight());
+    };
+    MapSVG.PopoverController.prototype.adjustPosition = function() {
+        var _this = this;
+        var pos = _this.mapsvg.convertSVGToPixel([_this.point.x, _this.point.y]);
+        pos[1] -= _this.yShift;
+        _this.container.css({
+            'transform': 'translateX(-50%) translate(' + pos[0] + 'px,' + pos[1]+ 'px)'
+        });
+    };
+
+
+    MapSVG.PopoverController.prototype.setEventHandlers = function(){
+        var _this = this;
+        $('body').off('.popover.mapsvg');
+
+        this.view.on('click','.mapsvg-popover-close',function(){
+            _this.close();
+        });
+
+        $('body').one('mouseup.popover.mapsvg touchend.popover.mapsvg ', function(e){
+            setTimeout(function(){
+                if(_this.mapsvg.getData().isScrolling || $(e.target).closest('.mapsvg-popover').length || $(e.target).hasClass('mapsvg-btn-zoom'))
+                    return;
+                _this.close();
+            },50);
+        });
+    };
+    MapSVG.PopoverController.prototype.close = function(){
+        var _this = this;
+        if((this.container.data('popover-id')!= this.id) || !_this.container.is(':visible'))
+            return;
+        _this.destroy();
+        _this.events && _this.events['closed'] && _this.events['closed'].call(_this);
+    };
+    MapSVG.PopoverController.prototype.destroy = function() {
+        var _this = this;
+        _this.resizeSensor.destroy();
+        _this.container.toggleClass('mapsvg-popover-animate', false);
+        _this.container.toggleClass('mapsvg-popover-visible', false);
+        MapSVG.Controller.prototype.destroy.call(this);
+
+    };
+    MapSVG.PopoverController.prototype.show = function(){
+        var _this = this;
+        _this.container.toggleClass('mapsvg-popover-animate', true);
+        _this.container.toggleClass('mapsvg-popover-visible', true);
+    };
+
+
+})(jQuery, window, MapSVG, Math);
 
 
 
@@ -112,10 +1014,13 @@ MapSVG.urls = mapsvg_paths;
     //
     // REGION
     //
-    function MapObject(){
+    function MapObject(jQueryObject, mapsvg){
         this.id = "";
         this.objects = [];
         this.data = {};
+        this.node = jQueryObject;
+        this.mapsvg = mapsvg;
+        this.nodeType = jQueryObject[0].tagName;
     }
 
     MapObject.prototype.isMarker = function(){
@@ -140,9 +1045,60 @@ MapSVG.urls = mapsvg_paths;
         // var y = (this.node[0].getBoundingClientRect().top - yoffset + jQuery('body').scrollTop())/_data.scale   + _data.viewBox[1];
         // var w = this.node[0].getBoundingClientRect().width/_data.scale;
         // var h = this.node[0].getBoundingClientRect().height/_data.scale;
-        var bbox = this.node[0].getBBox();
-        return [bbox.x,bbox.y,bbox.width,bbox.height];
+        var bbox = this instanceof Marker ? {x: this.x, y: this.y, width: this.default.width, height: this.default.height} : this.node[0].getBBox();
+        bbox = $.extend(true, {}, bbox);
+        // var globalToLocal = this.node[0].getTransformToElement(this.mapsvg.getData().$svg[0]).inverse();
+        // var inObjectSpace = globalPoint.matrixTransform( globalToLocal );
 
+
+        if(!(this instanceof Marker)){
+            var matrix = this.node[0].getTransformToElement(this.mapsvg.getData().$svg[0]);
+            var x2 = bbox.x+bbox.width;
+            var y2 = bbox.y+bbox.height;
+
+
+            // transform a point using the transformed matrix
+            var position = this.mapsvg.getData().$svg[0].createSVGPoint();
+            position.x = bbox.x;
+            position.y = bbox.y;
+            position = position.matrixTransform(matrix);
+            bbox.x = position.x;
+            bbox.y = position.y;
+            // var position = this.mapsvg.getData().$svg[0].createSVGPoint();
+            position.x = x2;
+            position.y = y2;
+            position = position.matrixTransform(matrix);
+            bbox.width = position.x - bbox.x;
+            bbox.height = position.y - bbox.y;
+
+        }
+
+        // if(!(this instanceof Marker)){
+        //     var scale = this.mapsvg.getScale();
+        //     var r = this.node[0].getBoundingClientRect();
+        //     bbox = {x: r.x*scale, y: r.y*scale, width: r.width*scale, height: r.height*scale};
+        // }else{
+        //     bbox = {x: this.x, y: this.y, width: this.default.width, height: this.default.height}
+        // }
+
+        return [bbox.x,bbox.y,bbox.width,bbox.height];
+    };
+    MapObject.prototype.getGeoBounds = function(){
+        // var _data = this.mapsvg.getData();
+        // var xoffset = _data.$map.offset().left;
+        // var yoffset = _data.$map.offset().top;
+        //
+        //
+        // var x = (this.node[0].getBoundingClientRect().left - xoffset + jQuery('body').scrollLeft())/_data.scale  + _data.viewBox[0];
+        // var y = (this.node[0].getBoundingClientRect().top - yoffset + jQuery('body').scrollTop())/_data.scale   + _data.viewBox[1];
+        // var w = this.node[0].getBoundingClientRect().width/_data.scale;
+        // var h = this.node[0].getBoundingClientRect().height/_data.scale;
+        // var bbox = this.node[0].getBBox();
+        var bbox = this.getBBox();
+        var sw = this.mapsvg.convertSVGToGeo(bbox.x, (bbox.y + bbox.height));
+        var ne = this.mapsvg.convertSVGToGeo((bbox.x + bbox.width), bbox.y);
+
+        return {sw: sw,ne: ne};
     };
     MapObject.prototype.getComputedStyle = function(prop, node){
         node = node || this.node[0];
@@ -189,11 +1145,27 @@ MapSVG.urls = mapsvg_paths;
         return "";
     };
     MapObject.prototype.getCenter = function(){
+
+        // var c = this.getBBox();
+
         var x = this.node[0].getBoundingClientRect().left;
         var y = this.node[0].getBoundingClientRect().top;
         var w = this.node[0].getBoundingClientRect().width;
         var h = this.node[0].getBoundingClientRect().height;
         return [x+w/2,y+h/2];
+    };
+    MapObject.prototype.getCenterSVG = function(){
+        var _this = this;
+        var c = _this.getBBox();
+        return {x: c[0]+c[2]/2, y: c[1]+c[3]/2};
+    };
+    MapObject.prototype.getCenterLatLng = function(yShift){
+        yShift = yShift ? yShift : 0;
+        var bbox = this.node[0].getBBox();
+        var x = bbox.x + bbox.width/2;
+        var y = bbox.y + bbox.height/2 - yShift;
+        var latlng = this.mapsvg.convertSVGToGeo(x,y);
+        return {lat: latlng[0], lng: latlng[1]};
     };
     MapObject.prototype.setTooltip = function(text){
         this.tooltip = text ? text :  undefined;
@@ -250,15 +1222,12 @@ MapSVG.urls = mapsvg_paths;
 
 
 
-
     //
     // REGION
     //
     function Region(jQueryObject, globalOptions, regionID, mapsvg){
-        MapObject.call(this);
+        MapObject.call(this, jQueryObject);
 
-        this.node = jQueryObject;
-        this.nodeType = jQueryObject[0].tagName;
         this.globalOptions = globalOptions;
         this.mapsvg = mapsvg;
 
@@ -281,19 +1250,25 @@ MapSVG.urls = mapsvg_paths;
 
         this.title = this.node.attr('title');
 
-        this.node[0].setAttribute('class',this.node.attr('class')+' mapsvg-region');
-        this.svg_style = {fill: this.getComputedStyle('fill')};
+        this.node[0].setAttribute('class',(this.node.attr('class')||'')+' mapsvg-region');
+        this.style = {fill: this.getComputedStyle('fill')};
 
-        this.svg_style.stroke = this.getComputedStyle('stroke');
+        this.style.stroke = this.getComputedStyle('stroke') || '';
         // Make stroke-width always the same:
-        if(!_browser.ie)// && !_browser.firefox)
-            this.node.css({'vector-effect' : 'non-scaling-stroke'});
-        else{
-            var w = this.getComputedStyle('stroke-width');
-            w = w ? w.replace('px','') : '1';
-            w = w == "1" ? 1.2 : parseFloat(w);
-            this.svg_style['stroke-width'] = w;
-        }
+        // if(!MapSVG.browser.ie)// && !MapSVG.browser.firefox)
+        //     this.node.css({'vector-effect' : 'non-scaling-stroke'});
+        // else{
+            var w;
+            if(this.node.data('stroke-width')){
+                w = this.node.data('stroke-width');
+            }else{
+                w = this.getComputedStyle('stroke-width');
+                w = w ? w.replace('px','') : '1';
+                w = w == "1" ? 1.2 : parseFloat(w);
+            }
+            this.style['stroke-width'] = w;
+            this.node.data('stroke-width', w);
+        // }
 
         var regionOptions  = globalOptions.regions && globalOptions.regions[this.id] ? globalOptions.regions[this.id] : null;
 
@@ -323,6 +1298,19 @@ MapSVG.urls = mapsvg_paths;
     Region.prototype.changed = function(){
         return JSON.stringify(this.getOptions()) != this.initialState;
     };
+    Region.prototype.edit = function(id){
+        this.nodeOriginal = this.node.clone();
+    };
+    Region.prototype.editCommit = function(){
+        this.nodeOriginal = null;
+    };
+    Region.prototype.editCancel = function(){
+        // this.node[0].setAttribute('d', )
+        this.nodeOriginal.appendTo(_this.mapsvg.getData().$svg);
+        this.node = this.nodeOriginal;
+        this.nodeOriginal = null;
+    };
+
     Region.prototype.getOptions = function(forTemplate){
         var globals = this.globalOptions.regions[this.id];
         var o = {
@@ -364,7 +1352,8 @@ MapSVG.urls = mapsvg_paths;
             data: this.data
         };
         for(var key in this.data){
-            data[key] = this.data[key];
+            if(key!='title' && key!='id')
+                data[key] = this.data[key];
         }
 
         return data;
@@ -383,8 +1372,38 @@ MapSVG.urls = mapsvg_paths;
             }
         }
     };
+    Region.prototype.setId = function(id){
+        this.id = id;
+        this.node.prop('id', id);
+    };
+    Region.prototype.setTitle = function(title){
+        this.title = title;
+    };
+    Region.prototype.setStyle = function(style){
+        $.extend(true, this.style, style);
+        this.setFill();
+    };
+    Region.prototype.getChoroplethColor = function(){
+        var o = this.globalOptions.gauge;
+        var w = (parseFloat(this.data[this.globalOptions.regionChoroplethField]) - o.min) / o.maxAdjusted;
+
+        return {
+            r: Math.round(o.colors.diffRGB.r * w + o.colors.lowRGB.r),
+            g: Math.round(o.colors.diffRGB.g * w + o.colors.lowRGB.g),
+            b: Math.round(o.colors.diffRGB.b * w + o.colors.lowRGB.b),
+            a: Math.round(o.colors.diffRGB.a * w + o.colors.lowRGB.a)
+        };
+    };
 
     Region.prototype.setFill = function(fill){
+
+        var _this = this;
+
+
+        if(this.globalOptions.colorsIgnore){
+            this.node.css(this.style);
+            return;
+        }
 
         if(fill){
             var regions = {};
@@ -396,15 +1415,16 @@ MapSVG.urls = mapsvg_paths;
 
         // Priority: gauge > status > options.fill > disabled > base > svg
         if(this.globalOptions.gauge.on && this.data && this.data[this.globalOptions.regionChoroplethField]){
-            var o = this.globalOptions.gauge;
-            var w = (parseFloat(this.data[this.globalOptions.regionChoroplethField]) - o.min) / o.maxAdjusted;
-
-            var rgb = {
-                r: Math.round(o.colors.diffRGB.r * w + o.colors.lowRGB.r),
-                g: Math.round(o.colors.diffRGB.g * w + o.colors.lowRGB.g),
-                b: Math.round(o.colors.diffRGB.b * w + o.colors.lowRGB.b),
-                a: Math.round(o.colors.diffRGB.a * w + o.colors.lowRGB.a)
-            };
+            var rgb = this.getChoroplethColor();
+            // var o = this.globalOptions.gauge;
+            // var w = (parseFloat(this.data[this.globalOptions.regionChoroplethField]) - o.min) / o.maxAdjusted;
+            //
+            // var rgb = {
+            //     r: Math.round(o.colors.diffRGB.r * w + o.colors.lowRGB.r),
+            //     g: Math.round(o.colors.diffRGB.g * w + o.colors.lowRGB.g),
+            //     b: Math.round(o.colors.diffRGB.b * w + o.colors.lowRGB.b),
+            //     a: Math.round(o.colors.diffRGB.a * w + o.colors.lowRGB.a)
+            // };
             this.default_attr['fill'] = 'rgba(' + rgb.r + ',' + rgb.g + ',' + rgb.b + ',' + rgb.a+')';
 
         }else if(this.status!==undefined && this.mapsvg.regionsDatabase && this.mapsvg.regionsDatabase.getSchemaFieldByType('status') && this.mapsvg.regionsDatabase.getSchemaFieldByType('status').optionsDict && this.mapsvg.regionsDatabase.getSchemaFieldByType('status').optionsDict[this.status] && this.mapsvg.regionsDatabase.getSchemaFieldByType('status').optionsDict[this.status].color){
@@ -419,8 +1439,8 @@ MapSVG.urls = mapsvg_paths;
         }else if(this.globalOptions.colors.base){
             this.default_attr['fill'] = this.globalOptions.colors.base;
 
-        }else if(this.svg_style.fill!='none'){
-            this.default_attr['fill'] = this.svg_style.fill ? this.svg_style.fill : this.globalOptions.colors.baseDefault;
+        }else if(this.style.fill!='none'){
+            this.default_attr['fill'] = this.style.fill ? this.style.fill : this.globalOptions.colors.baseDefault;
 
         }else{
             this.default_attr['fill'] = 'none';
@@ -428,12 +1448,12 @@ MapSVG.urls = mapsvg_paths;
 
 
         if(MapSVG.isNumber(this.globalOptions.colors.selected))
-            this.selected_attr['fill'] = tinycolor(this.default_attr.fill).lighten(parseFloat(this.globalOptions.colors.selected)).toRgbString();
+            this.selected_attr['fill'] = MapSVG.tinycolor(this.default_attr.fill).lighten(parseFloat(this.globalOptions.colors.selected)).toRgbString();
         else
             this.selected_attr['fill'] = this.globalOptions.colors.selected;
 
         if(MapSVG.isNumber(this.globalOptions.colors.hover))
-            this.hover_attr['fill'] = tinycolor(this.default_attr.fill).lighten(parseFloat(this.globalOptions.colors.hover)).toRgbString();
+            this.hover_attr['fill'] = MapSVG.tinycolor(this.default_attr.fill).lighten(parseFloat(this.globalOptions.colors.hover)).toRgbString();
         else
             this.hover_attr['fill'] = this.globalOptions.colors.hover;
 
@@ -441,10 +1461,10 @@ MapSVG.urls = mapsvg_paths;
         this.node.css('fill',this.default_attr['fill']);
         this.fill = this.default_attr['fill'];
 
-        if(this.svg_style.stroke!='none' && this.globalOptions.colors.stroke != undefined){
+        if(this.style.stroke!='none' && this.globalOptions.colors.stroke != undefined){
             this.node.css('stroke',this.globalOptions.colors.stroke);
         }else{
-            var s = this.svg_style.stroke == undefined ? '' : this.svg_style.stroke;
+            var s = this.style.stroke == undefined ? '' : this.style.stroke;
             this.node.css('stroke', s);
         }
 
@@ -465,9 +1485,11 @@ MapSVG.urls = mapsvg_paths;
         var statusOptions;
         if(statusOptions = this.globalOptions.regionStatuses && this.globalOptions.regionStatuses[status]){
             this.status = status;
+            this.data.status = status;
             this.setDisabled(statusOptions.disabled, true);
         }else{
             this.status = undefined;
+            this.data.status = undefined;
             this.setDisabled(false, true);
         }
         this.setFill();
@@ -484,7 +1506,7 @@ MapSVG.urls = mapsvg_paths;
         if(!asDefault && opts && opts.disabled !== undefined){
             return opts.disabled;
         }else if(
-            this.globalOptions.disableAll || this.svg_style.fill == 'none' || this.id == 'labels' || this.id == 'Labels'
+            this.globalOptions.disableAll || this.style.fill == 'none' || this.id == 'labels' || this.id == 'Labels'
         ){
             return true;
         }else{
@@ -513,25 +1535,24 @@ MapSVG.urls = mapsvg_paths;
 
         if(!options.id || !options.src) return false;
 
-        MapObject.call(this);
+        var img = $('<img id="'+options.id+'" src="'+options.src+'"/>').css({
+            width: options.width+'px',
+            height: options.height+'px'
+            // ,
+            // left: -options.width/2+'px',
+            // 'margin-top': -options.height+'px'
+        }).addClass('mapsvg-marker');
+
+        MapObject.call(this, img);
 
         this.mapsvg = mapsvg;
-
-        var img = document.createElementNS('http://www.w3.org/2000/svg','image');
-        img.setAttributeNS(null,'height', options.height);
-        img.setAttributeNS(null,'width',  options.width);
-        img.setAttributeNS('http://www.w3.org/1999/xlink','href',  options.src);
-        img.setAttributeNS(null,'x',  options.x);
-        img.setAttributeNS(null,'y',  options.y);
-        img.setAttributeNS(null, 'visibility', 'visible');
-        img.setAttribute('class','mapsvg-marker');
-        this.node = $(img);
 
         this.src = options.src;
         this.setId(options.id);
         this.mapsvg_type = 'marker';
         this.x = parseFloat(options.x);
         this.y = parseFloat( options.y);
+        this.xy = [this.x,this.y];
         this.width = parseFloat( options.width);
         this.height = parseFloat( options.height);
         this.tooltip =  options.tooltip;
@@ -544,6 +1565,9 @@ MapSVG.urls = mapsvg_paths;
         this.isLink = options.isLink == undefined ? false : MapSVG.parseBoolean(options.isLink);
         this.urlField = options.urlField;
         this.dataId = options.dataId == undefined ? null : parseInt(options.dataId);
+
+        this.adjustPosition();
+
         // this.data = options.data;
     }
     MapSVG.extend(Marker, MapObject);
@@ -594,18 +1618,11 @@ MapSVG.urls = mapsvg_paths;
         img.onload = function(){
             marker.default.width = this.width;
             marker.default.height = this.height;
-
-            marker.x = marker.x - (this.width - marker.width)/2; // + marker.x + marker.width/2
-            marker.y = marker.y - (this.height - marker.height); // marker.y + marker.height
-
             marker.attr({x: marker.x, y: marker.y, width: this.width, height: this.height});
             marker.width = this.width;
             marker.height = this.height;
-
-            marker.node[0].setAttributeNS('http://www.w3.org/1999/xlink','href', src);
+            marker.node[0].setAttribute('src', src);
             marker.adjustPosition(mapScale);
-
-            marker.src = src;
         };
         img.src  = src;
     };
@@ -613,38 +1630,56 @@ MapSVG.urls = mapsvg_paths;
     Marker.prototype.setXy = function(xy){
         this.x = xy[0];
         this.y = xy[1];
-        this.node[0].setAttribute('x',  this.x);
-        this.node[0].setAttribute('y',  this.y);
-        this.adjustPosition(this.mapScale);
+        this.xy = [this.x, this.y];
+        // this.node[0].setAttribute('x',  this.x);
+        // this.node[0].setAttribute('y',  this.y);
+        // this.adjustPosition(this.mapScale);
+        // this.node.css({
+        //     left:xy[0],
+        //     bottom: xy[1]
+        // });
+        if(this.mapsvg.getData().mapIsGeo)
+            this.geoCoords = this.mapsvg.convertSVGToGeo(xy[0], xy[1]);
+
+        this.adjustPosition();
         if(this.onChange)
             this.onChange.call(this);
     };
     Marker.prototype.moveToClick = function(xy){
 
         var _data = this.mapsvg.getData();
-        var options = this.mapsvg.getOptions();
         var markerOptions = {};
 
-        xy[0] = xy[0]/_data.scale - this.width/2 + _data.viewBox[0];
-        xy[1] = xy[1]/_data.scale - this.height  + _data.viewBox[1];
+        xy[0] = xy[0] + _data.viewBox[0];
+        xy[1] = xy[1] + _data.viewBox[1];
 
 
         if(_data.mapIsGeo)
-            this.geoCoords = this.mapsvg.convertPixelToGeo(this.x + this.width/2, this.y + (this.height-1));
+            this.geoCoords = this.mapsvg.convertSVGToGeo(xy[0], xy[1]);
 
         markerOptions.xy = xy;
         this.update(markerOptions);
     };
 
     Marker.prototype.adjustPosition = function(mapScale){
-        var w = this.default.cx !== undefined ? this.default.cx : this.default.width/2;
-        var h = this.default.cy !== undefined ? this.default.cy : this.default.height;
-        var dx = w - w/mapScale;
-        var dy = h - h/mapScale;
-        this.attr('width',this.default.width/(mapScale));
-        this.attr('height',this.default.height/(mapScale));
-        this.attr('transform','translate('+dx+','+dy+')');
-        this.mapScale = mapScale;
+        // var w = this.default.cx !== undefined ? this.default.cx : this.default.width/2;
+        // var h = this.default.cy !== undefined ? this.default.cy : this.default.height;
+        // var dx = w - w/mapScale;
+        // var dy = h - h/mapScale;
+        // this.attr('width',this.default.width/(mapScale));
+        // this.attr('height',this.default.height/(mapScale));
+        // this.attr('transform','translate('+dx+','+dy+')');
+        // this.mapScale = mapScale;
+        var _this = this;
+        var pos = _this.mapsvg.convertSVGToPixel([this.x, this.y]);
+
+        // pos[0] = pos[0] - (_data.layers.popovers.offset().left - _data.$map.offset().left);
+        // pos[1] = pos[1] - (_data.layers.popovers.offset().top - _data.$map.offset().top);
+
+        this.node.css({
+            'transform': 'translate(-50%,-100%) translate('+pos[0]+'px,'+pos[1]+'px)'
+        });
+
     };
     Marker.prototype.setGeoCoords = function(coords){
         if(typeof coords == "string"){
@@ -653,9 +1688,7 @@ MapSVG.urls = mapsvg_paths;
         }
         if(typeof coords == 'object' && coords.length==2){
             if($.isNumeric(coords[0]) && $.isNumeric(coords[1])){
-                var xy = this.mapsvg.convertGeoToPixel(coords);
-                xy[0] = xy[0] - this.width / 2 + .3;
-                xy[1] = (xy[1] - this.height) + 1.5;
+                var xy = this.mapsvg.convertGeoToSVG(coords);
                 this.setXy(xy);
             }
         }
@@ -666,8 +1699,10 @@ MapSVG.urls = mapsvg_paths;
         markerY       = parseFloat(markerY);
         markerWidth   = parseFloat(markerWidth);
         markerHeight  = parseFloat(markerHeight);
-        markerX       = markerX + markerWidth/(2*mapScale) - markerWidth/2;
-        markerY       = markerY + markerHeight/mapScale - markerHeight;
+        // markerX       = markerX + markerWidth/(2*mapScale) - markerWidth/2;
+        // markerY       = markerY + markerHeight/mapScale - markerHeight;
+
+
         return [markerX, markerY];
     };
     Marker.prototype.drag = function(startCoords, scale, endCallback, clickCallback){
@@ -677,24 +1712,29 @@ MapSVG.urls = mapsvg_paths;
 
         $('body').on('mousemove.drag.mapsvg',function(e){
             e.preventDefault();
+            _this.mapsvg.getData().$map.addClass('no-transitions');
             //$('body').css('cursor','move');
-            var mouseNew = mouseCoords(e);
+            var mouseNew = MapSVG.mouseCoords(e);
             var dx = mouseNew.x - startCoords.x;
             var dy = mouseNew.y - startCoords.y;
-            _this.x = _this.ox + dx/scale;
-            _this.y = _this.oy + dy/scale;
-            _this.attr({x:_this.x, y:_this.y});
+            _this.setXy([_this.ox + dx/scale, _this.oy + dy/scale])
+            // _this.x = ;
+            // _this.y = ;
+
+            // _this.attr({x:_this.x, y:_this.y});
             //_this.attr('transform','translate('+dx/scale+','+dy/scale+')');
         });
         $('body').on('mouseup.drag.mapsvg',function(e){
             e.preventDefault();
             _this.undrag();
-            var mouseNew = mouseCoords(e);
+            var mouseNew = MapSVG.mouseCoords(e);
             var dx = mouseNew.x - startCoords.x;
             var dy = mouseNew.y - startCoords.y;
-            _this.x = _this.ox + dx/scale;
-            _this.y = _this.oy + dy/scale;
-            _this.attr({x:_this.x, y:_this.y});
+            _this.setXy([_this.ox + dx/scale, _this.oy + dy/scale])
+
+            // _this.x = _this.ox + dx/scale;
+            // _this.y = _this.oy + dy/scale;
+            // _this.attr({x:_this.x, y:_this.y});
             endCallback.call(_this);
             if(_this.ox == _this.x && _this.oy == _this.y)
                 clickCallback.call(_this);
@@ -704,6 +1744,7 @@ MapSVG.urls = mapsvg_paths;
         //this.node.closest('svg').css('pointer-events','auto');
         //$('body').css('cursor','default');
         $('body').off('.drag.mapsvg');
+        this.mapsvg.getData().$map.removeClass('no-transitions');
     };
     Marker.prototype.delete = function(){
         if(this.href)
@@ -716,58 +1757,14 @@ MapSVG.urls = mapsvg_paths;
         this.objects = [obj];
     };
 
+    MapSVG.MapObject = MapObject;
+    MapSVG.Region = Region;
+    MapSVG.Marker = Marker;
+
+
 
     var instances = {};
     var globalID  = 0;
-    var userAgent = navigator.userAgent.toLowerCase();
-
-    // // Get plugin's path
-    // var scripts       = document.getElementsByTagName('script');
-    // var myScript      = scripts[scripts.length - 1].src.split('/');
-    // myScript.pop();
-    // var pluginJSURL   =  myScript.join('/')+'/';
-    // myScript.pop();
-    // var pluginRootURL =  myScript.join('/')+'/';
-    // var pluginCSSURL   =  pluginRootURL+'css/';
-    //
-    // MapSVG.urls = {
-    //     js: pluginJSURL,
-    //     css: pluginCSSURL,
-    //     root: pluginRootURL
-    // };
-
-
-
-    // Check for iPad/Iphone/Andriod
-    var touchDevice =
-        (userAgent.indexOf("ipad") > -1) ||
-        (userAgent.indexOf("iphone") > -1) ||
-        (userAgent.indexOf("ipod") > -1) ||
-        (userAgent.indexOf("android") > -1);
-
-    var _browser = {};
-
-    _browser.ie = userAgent.indexOf("msie") > -1 || userAgent.indexOf("trident") > -1 || userAgent.indexOf("edge") > -1 ? {} : false;
-    _browser.firefox = userAgent.indexOf("firefox") > -1;
-
-    if (!String.prototype.trim) {
-        String.prototype.trim=function(){return this.replace(/^\s+|\s+$/g, '');};
-    }
-
-
-    // Create function for retrieving mouse coordinates
-    var mouseCoords = function(e){
-        if(e.clientX){
-            return {'x':e.clientX + $(document).scrollLeft(), 'y':e.clientY + $(document).scrollTop()};
-        }if(e.pageX){
-            return {'x':e.pageX, 'y':e.pageY};
-        }else if(touchDevice){
-            e = e.originalEvent;
-            return e.touches && e.touches[0] ?
-            {'x':e.touches[0].pageX, 'y':e.touches[0].pageY} :
-            {'x':e.changedTouches[0].pageX, 'y':e.changedTouches[0].pageY};
-        }
-    };
 
     // Default options
     var defaults = {
@@ -785,7 +1782,13 @@ MapSVG.urls = mapsvg_paths;
         minHeight           : null,
         loadingText         : 'Loading map...',
         //colors              : {base: "#E1F1F1", background: "#eeeeee", hover: "#548eac", selected: "#065A85", stroke: "#7eadc0"},
-        colors              : {baseDefault: "#000000", background: "#eeeeee", selected: 40, hover: 20, directory: '#fafafa', status: {}},
+        colorsIgnore              : false,
+        colors              : {baseDefault: "#000000",
+                               background: "#eeeeee",
+                               selected: 40,
+                               hover: 20,
+                               directory: '#fafafa',
+                               status: {}},
         regions             : {},
         markers             : [],
         //markerGroups        : {}, // {group_id: [marker_id, marker_id2], group_id2: [...]}
@@ -798,11 +1801,11 @@ MapSVG.urls = mapsvg_paths;
         menuOnClick         : null,
         beforeLoad          : null,
         afterLoad           : null,
-        zoom                : {on: false, limit: [0,10], delta: 1.15, buttons: {on: true, location: 'right'}, mousewheel: true},
-        scroll              : {on: false, limit: false, background: false},
+        zoom                : {on: false, limit: [0,10], delta: 2, buttons: {on: true, location: 'right'}, mousewheel: true},
+        scroll              : {on: false, limit: false, background: false, spacebar: false},
         responsive          : true,
         tooltips            : {on: false, position: 'bottom-right', template: ''},
-        popovers            : {on: false, position: 'top', template: '', centerOn: false},
+        popovers            : {on: false, position: 'top', template: '', centerOn: true, width: 300, maxWidth: 50, maxHeight: 50},
         multiSelect         : false,
         regionStatuses      : {
             '1': {"label": "Enabled", "value": '1', "color": "", "disabled": false},
@@ -822,7 +1825,9 @@ MapSVG.urls = mapsvg_paths;
             'mouseover.directoryItem' : null,
             'mouseout.directoryItem' : null,
             'shown.popover' : null,
-            'shown.detailsView' : null
+            'shown.detailsView' : null,
+            'closed.popover' : null,
+            'closed.detailsView' : null
         },
         templates           : {
             popoverRegion: '',
@@ -857,12 +1862,15 @@ MapSVG.urls = mapsvg_paths;
                     showDetails: true
                 }
             },
-            detailsViewLocation: 'overDirectory'
+            detailsViewLocation: 'overDirectory',
+            noResultsText: 'No results found'
         },
         database: {
             pagination: {
                 on: true,
-                perpage: 30
+                perpage: 30,
+                next: "Next",
+                prev: "Prev."
             },
             table: ''
         },
@@ -903,7 +1911,32 @@ MapSVG.urls = mapsvg_paths;
         mobileView: {
             labelMap: 'Map',
             labelList: 'List'
-        }
+        },
+        googleMaps: {
+            on: false,
+            apiKey: '',
+            loaded: false,
+            center: 'auto', // or {lat: 12, lon: 13}
+            type: 'roadmap',
+            minZoom: 1
+        },
+        groups: [],
+        floors: [],
+        layersControl: {
+            on: false,
+            position: 'top-left',
+            label: 'Show on map',
+            expanded: true,
+            maxHeight: '100%'
+        },
+        floorsControl: {
+            on: false,
+            position: 'top-left',
+            label: 'Floors',
+            expanded: false,
+            maxHeight: '100%'
+        },
+        svgFileVersion: 1
     };
 
     // Default marker style
@@ -929,6 +1962,148 @@ MapSVG.urls = mapsvg_paths;
                     }
                 });
             },
+            setGroups: function(){
+                _data.groups = _data.options.groups;
+                _data.groups.forEach(function(g){
+                    g.objects.forEach(function(obj){
+                        _data.$svg.find('#'+obj.value).toggle(g.visible);
+                    });
+                });
+            },
+            setLayersControl : function(options){
+                if(options)
+                    $.extend(true, _data.options.layersControl, options);
+                if(_data.options.layersControl.on){
+                    if(!_data.$layersControl){
+                        _data.$layersControl = $('<div class="mapsvg-layers-control"></div>');
+                        _data.$layersControlLabel = $('<div class="mapsvg-layers-label"></div>').appendTo(_data.$layersControl);
+                        _data.$layersControlListWrap = $('<div class="mapsvg-layers-list-wrap"></div>').appendTo(_data.$layersControl);
+                        _data.$layersControlListNano = $('<div class="nano"></div>').appendTo(_data.$layersControlListWrap);
+                        _data.$layersControlList = $('<div class="mapsvg-layers-list nano-content"></div>').appendTo(_data.$layersControlListNano);
+                        _data.$layersControl.appendTo(_data.$map);
+                    }
+                    _data.$layersControlLabel.html(_data.options.layersControl.label);
+                    _data.$layersControlList.empty();
+                    _data.$layersControl.removeClass('mapsvg-top-left mapsvg-top-right mapsvg-bottom-left mapsvg-bottom-right')
+                    _data.$layersControl.addClass('mapsvg-'+_data.options.layersControl.position);
+                    // if(!_data.options.layersControl.expanded && !_data.$layersControl.hasClass('closed')){
+                    //     _data.$layersControl.addClass('closed')
+                    // }
+                    _data.$layersControl.css({'max-height': _data.options.layersControl.maxHeight});
+
+                    _data.options.groups.forEach(function(g){
+                        var item = $('<div class="mapsvg-layers-item" data-group-id="'+g.id+'">' +
+                            '<input type="checkbox" class="ios8-switch ios8-switch-sm" '+(g.visible?'checked':'')+' />' +
+                            '<label>'+g.title+'</label> ' +
+                            '</div>').appendTo(_data.$layersControlList);
+                    });
+                    _data.$layersControlListNano.nanoScroller({preventPageScrolling: true, iOSNativeScrolling: true});
+                    _data.$layersControl.off();
+                    _data.$layersControl.on('click','.mapsvg-layers-item', function() {
+                        var id = $(this).data('group-id');
+                        var input = $(this).find('input');
+                        input.prop('checked', !input.prop('checked'));
+                        _data.options.groups.forEach(function(g){
+                           if(g.id == id) g.visible = !g.visible;
+                        });
+                        _this.setGroups();
+                    });
+                    _data.$layersControlLabel.on('click',function(){
+                        _data.$layersControl.toggleClass('closed');
+                    });
+
+                    _data.$layersControl.toggleClass('closed',!_data.options.layersControl.expanded);
+
+                }else{
+                    _data.$layersControl && _data.$layersControl.hide();
+                }
+
+            },
+            setFloorsControl : function(options){
+                if(options)
+                    $.extend(true, _data.options.floorsControl, options);
+                if(_data.options.floorsControl.on){
+                    if(!_data.$floorsControl){
+                        _data.$floorsControl = $('<div class="mapsvg-floors-control"></div>');
+                        _data.$floorsControlLabel = $('<div class="mapsvg-floors-label"></div>').appendTo(_data.$floorsControl);
+                        _data.$floorsControlListWrap = $('<div class="mapsvg-floors-list-wrap"></div>').appendTo(_data.$floorsControl);
+                        _data.$floorsControlListNano = $('<div class="nano"></div>').appendTo(_data.$floorsControlListWrap);
+                        _data.$floorsControlList = $('<div class="mapsvg-floors-list nano-content"></div>').appendTo(_data.$floorsControlListNano);
+                        _data.$floorsControl.appendTo(_data.$map);
+                    }
+                    _data.$floorsControlLabel.html(_data.options.floorsControl.label);
+                    _data.$floorsControlList.empty();
+                    _data.$floorsControl.removeClass('mapsvg-top-left mapsvg-top-right mapsvg-bottom-left mapsvg-bottom-right')
+                    _data.$floorsControl.addClass('mapsvg-'+_data.options.floorsControl.position);
+                    // if(!_data.options.floorsControl.expanded && !_data.$floorsControl.hasClass('closed')){
+                    //     _data.$floorsControl.addClass('closed')
+                    // }
+                    _data.$floorsControl.css({'max-height': _data.options.floorsControl.maxHeight});
+
+                    _data.options.floors.forEach(function(f){
+                        var item = $('<div class="mapsvg-floors-item" data-floor-id="'+f.object_id+'">' +
+                            '<label>'+f.title+'</label> ' +
+                            '</div>').appendTo(_data.$floorsControlList);
+                    });
+                    _data.$floorsControlListNano.nanoScroller({preventPageScrolling: true, iOSNativeScrolling: true});
+                    _data.$floorsControl.off();
+                    _data.$floorsControl.on('click','.mapsvg-floors-item', function() {
+                        var id = $(this).data('floor-id');
+                        _this.setFloor(id);
+                    });
+                    _data.$floorsControlLabel.on('click',function(){
+                        _data.$floorsControl.toggleClass('closed');
+                    });
+
+                    _data.$floorsControl.toggleClass('closed',!_data.options.floorsControl.expanded);
+
+                }else{
+                    _data.$floorsControl && _data.$floorsControl.hide();
+                }
+
+            },
+            setFloor: function(id){
+                _data.$floorsControl.find('.mapsvg-floors-item').toggleClass('active',false);
+                _data.$floorsControl.find('[data-floor-id="'+id+'"]').toggleClass('active',true);
+                _data.options.floors.forEach(function(floor){
+                   _data.$svg.find('#'+floor.object_id).hide();
+                });
+                var floor = _data.$svg.find('#'+id);
+                floor.show();
+                floor = new MapObject(floor, _this);
+                var bbox = floor.getBBox();
+                _data._viewBox = bbox;
+                _this.setViewBox(_data._viewBox);
+                _data.zoomLevels = null;
+                _data.zoomLevel = 1;
+                _this.setZoom();
+                floor = null;
+            },
+            getGroupSelectOptions: function(){
+                var id;
+                var optionGroups = [];
+                var options = [];
+                var options2 = [];
+
+                _data.$svg.find('g').each(function(index){
+                    if(id = $(this)[0].getAttribute('id')){
+                        // _data.groups.push(id);
+                        options.push({label: id, value: id});
+                    }
+                });
+                optionGroups.push({title: "SVG Layers / Groups", options: options});
+
+                _data.$svg.find('path,ellipse,circle,polyline,polygon,rectangle,img,text').each(function(index){
+                    if(id = $(this)[0].getAttribute('id')){
+                        // _data.groups.push(id);
+                        options2.push({label: id, value: id});
+                    }
+                });
+                optionGroups.push({title: "Other SVG objects", options: options2});
+
+
+                return optionGroups;
+            },
             loadDataObjects: function(params){
                 var _this = this;
                 return _this.database.getAll(params);
@@ -936,6 +2111,10 @@ MapSVG.urls = mapsvg_paths;
             loadDirectory: function(){
                 var _this = this;
                 if(!_data.editMode){
+                    if(_data.options.menu.on){
+                        _data.controllers.directory.loadItemsToDirectory();
+                        // _data.controllers.directory.toggle(true);
+                    }
                     if( _data.options.database.pagination.on){
                         var pager = _this.getPagination();
                         if(_data.options.menu.on){
@@ -949,9 +2128,9 @@ MapSVG.urls = mapsvg_paths;
             getPagination : function(callback){
 
                 _data.pager && (_data.pager.empty().remove());
-                _data.pager = $('<nav class="mapsvg-pagination"><ul class="pager"><!--<li class="mapsvg-first"><a href="#">First</a></li>--><li class="mapsvg-prev"><a href="#">&larr; Prev. '+_data.options.database.pagination.perpage+'</a></li><li class="mapsvg-next"><a href="#">Next '+_data.options.database.pagination.perpage+' &rarr;</a></li><!--<li class="mapsvg-last"><a href="#">Last</a></li>--></ul></nav>');
+                _data.pager = $('<nav class="mapsvg-pagination"><ul class="pager"><!--<li class="mapsvg-first"><a href="#">First</a></li>--><li class="mapsvg-prev"><a href="#">&larr; '+_data.options.database.pagination.prev+' '+_data.options.database.pagination.perpage+'</a></li><li class="mapsvg-next"><a href="#">'+_data.options.database.pagination.next+' '+_data.options.database.pagination.perpage+' &rarr;</a></li><!--<li class="mapsvg-last"><a href="#">Last</a></li>--></ul></nav>');
 
-                if(_this.database.onFirstPage() && !_this.database.hasMoreRecords){
+                if(_this.database.onFirstPage() && _this.database.onLastPage()){
                     _data.pager.hide();
                 }else{
                     _data.pager.find('.mapsvg-prev').removeClass('disabled');
@@ -968,7 +2147,7 @@ MapSVG.urls = mapsvg_paths;
 
                 _data.pager.on('click','.mapsvg-next:not(.disabled)',function(e){
                     e.preventDefault();
-                    if(!_this.database.hasMoreRecords)
+                    if(_this.database.onLastPage())
                         return;
                     _this.database.getAll({page: _this.database.page+1}).done(function(){
                         callback && callback();
@@ -1023,7 +2202,6 @@ MapSVG.urls = mapsvg_paths;
             getCssUrl: function(){
                 return MapSVG.urls.root+'css/mapsvg.css';
             },
-            mouseCoords : mouseCoords,
             isGeo: function(){
                 return _data.mapIsGeo;
             },
@@ -1055,6 +2233,7 @@ MapSVG.urls = mapsvg_paths;
                 $.extend(true, options, optionsDelta);
 
                 options.viewBox = _data._viewBox;
+                options.filtersSchema = _this.filtersSchema.getSchema();
 
                 delete options.markers;
                 //var region = {id: "", title: "", disabled: false, selected: false,
@@ -1065,6 +2244,7 @@ MapSVG.urls = mapsvg_paths;
                     });
                     options.markers = _data.options.markers;
                     options.svgFilename = options.source.split('/').pop();
+                    options.svgFiles = MapSVG.svgFiles;
                 }else{
                     _data.regions.forEach(function(r){
                         r.changed() && (options.regions[r.id] = r.getOptions());
@@ -1088,8 +2268,40 @@ MapSVG.urls = mapsvg_paths;
                 return options;
             },
             // SETTERS
-            setEvents: function(options){
-                $.extend(true, _data.options.events, options);
+            on : function(event, callback) {
+                this.lastChangeTime = Date.now();
+                if (!_data.events[event])
+                    _data.events[event] = [];
+                _data.events[event].push(callback);
+            },
+            off : function(event, callback) {
+                _data.events[event] = [];
+            },
+            trigger : function(event){
+                var _this = this;
+                if(_data.events[event] && _data.events[event].length)
+                    _data.events[event].forEach(function(callback){
+                        callback && callback.call(_this);
+                    });
+                $(window).trigger(event, _this);
+            },
+            setEvents: function(functions){
+                _data.events = _data.events || {};
+
+                for (var i in functions) {
+                    if (typeof functions[i] === 'string') {
+                        var func = functions[i] != "" ? this.functionFromString(functions[i]) : null;
+
+                        if (func && !func.error && !(func instanceof TypeError || func instanceof SyntaxError) )
+                            _data.events[i] = func;
+                        else
+                            _data.events[i] = null;
+                    } else if(typeof functions[i] === 'function') {
+                        _data.events[i] = functions[i];
+                    }
+                }
+
+                $.extend(true, _data.options.events, functions);
             },
             setActions : function(options){
                 $.extend(true, _data.options.actions, options);
@@ -1180,8 +2392,9 @@ MapSVG.urls = mapsvg_paths;
                         var setter = 'set'+MapSVG.ucfirst(key);
                         if (_this.hasOwnProperty(setter))
                             this[setter](options[key]);
-                        else
+                        else{
                             _data.options[key] = options[key];
+                        }
                     }
                 }
             },
@@ -1231,9 +2444,7 @@ MapSVG.urls = mapsvg_paths;
             setDisableAll: function(on){
                 on = MapSVG.parseBoolean(on);
                 $.extend(true, _data.options, {disableAll:on});
-                _data.regions.forEach(function(r){
-                    r.setDisabled();
-                });
+                _data.$map.toggleClass('mapsvg-disabled-regions', on);
             },
             setRegionStatuses : function(_statuses){
                 _data.options.regionStatuses = _statuses;
@@ -1243,11 +2454,16 @@ MapSVG.urls = mapsvg_paths;
                 }
                 _this.setColors({status: colors});
             },
+            setColorsIgnore : function(val){
+                _data.options.colorsIgnore = MapSVG.parseBoolean(val);
+                _this.regionsRedrawColors();
+            },
             setColors : function(colors){
+                $.extend(true, _data.options, {colors:colors});
+
                 if(colors.status)
                     _data.options.colors.status = colors.status;
-                else
-                    $.extend(true, _data.options, {colors:colors});
+
                 //_data.$map.css({'background': _data.options.colors.background});
                 //if(colors.stroke)
                 //    _data.regions.forEach(function(r){
@@ -1274,76 +2490,121 @@ MapSVG.urls = mapsvg_paths;
 
                 $.extend(true, _data.options, {tooltips: options});
 
-                if(!_data.mapTip){
-                    _data.mapTip = $('<div />').addClass('mapsvg-tooltip');
-                    _data.layers.popovers.append(_data.mapTip);
+                _data.tooltip = _data.tooltip || {posOriginal: {}, posShifted: {}, posShiftedPrev: {}, mirror: {}};
+                _data.tooltip.posOriginal    = {};
+                _data.tooltip.posShifted     = {};
+                _data.tooltip.posShiftedPrev = {};
+                _data.tooltip.mirror         = {};
+
+
+                if(_data.tooltip.container){
+                    _data.tooltip.container[0].className = _data.tooltip.container[0].className.replace(/(^|\s)mapsvg-tt-\S+/g, '');
+                }else{
+                    _data.tooltip.container = $('<div />').addClass('mapsvg-tooltip');
+                    _data.$map.append(_data.tooltip.container);
+                }
+
+
+                var ex = _data.options.tooltips.position.split('-');
+                if(ex[0].indexOf('top')!=-1 || ex[0].indexOf('bottom')!=-1){
+                    _data.tooltip.posOriginal.topbottom = ex[0];
+                }
+                if(ex[0].indexOf('left')!=-1 || ex[0].indexOf('right')!=-1){
+                    _data.tooltip.posOriginal.leftright = ex[0];
+                }
+                if(ex[1]){
+                    _data.tooltip.posOriginal.leftright = ex[1];
                 }
 
                 var event = 'mousemove.tooltip.mapsvg-'+_data.$map.attr('id');
-                $('body').off(event);
-                var tip = _data.mapTip[0];
-                switch (_data.options.tooltips.position){
-                    case 'bottom-right':
-                        $('body').on(event, function(e) {
-                            window.m = mouseCoords(e);
-                            // var nx = pos[0] - _data.layers.popovers.offset().left;
-                            // var ny = _data.$map.height() - (pos[1] - _data.$map.offset().top - 12);
+                _data.tooltip.container.addClass('mapsvg-tt-'+_data.options.tooltips.position);
 
-                            tip.style.left = (e.clientX + $(window).scrollLeft() - _data.layers.popovers.offset().left) +'px';
-                            tip.style.top = (e.clientY + $(window).scrollTop() + 25 - _data.$map.offset().top) +'px';
-                        });
-                        break;
-                    case 'bottom-left':
-                        $('body').on(event, function(e) {
-                            window.m = mouseCoords(e);
-                            tip.style.left = (e.clientX + $(window).scrollLeft() - tip.offsetWidth + 10 - _data.layers.popovers.offset().left) +'px';
-                            tip.style.top = (e.clientY + $(window).scrollTop() + 25 - _data.$map.offset().top) +'px';
-                        });
-                        break;
-                    case 'bottom':
-                        $('body').on(event, function(e) {
-                            window.m = mouseCoords(e);
-                            tip.style.left = (e.clientX + $(window).scrollLeft() - tip.offsetWidth/2  - _data.layers.popovers.offset().left) + 'px';
-                            tip.style.top = (e.clientY + $(window).scrollTop() + 25  - _data.$map.offset().top) + 'px';
-                        });
-                        break;
-                    case 'top':
-                        //_data.mapTip.css('transform','translateX(-50%)');
-                        $('body').on(event, function(e) {
-                            window.m = mouseCoords(e);
-                            tip.style.left = (e.clientX + $(window).scrollLeft() - tip.offsetWidth/2 - _data.layers.popovers.offset().left) + 'px';
-                            tip.style.top = (e.clientY + $(window).scrollTop() - tip.offsetHeight - 10  - _data.$map.offset().top) + 'px';
-                        });
-                        break;
-                    case 'top-right':
-                        $('body').on(event, function(e) {
-                            window.m = mouseCoords(e);
-                            tip.style.left = (e.clientX + $(window).scrollLeft() - _data.layers.popovers.offset().left) + 'px';
-                            tip.style.top = (e.clientY + $(window).scrollTop() - tip.offsetHeight - 10  - _data.$map.offset().top) + 'px';
-                        });
-                        break;
-                    case 'top-left':
-                        $('body').on(event, function(e) {
-                            window.m = mouseCoords(e);
-                            tip.style.left = (e.clientX + $(window).scrollLeft() - tip.offsetWidth + 10 - _data.layers.popovers.offset().left) + 'px';
-                            tip.style.top = (e.clientY + $(window).scrollTop() - tip.offsetHeight - 10  - _data.$map.offset().top) + 'px';
-                        });
-                        break;
-                    case 'left':
-                        $('body').on(event, function(e) {
-                            window.m = mouseCoords(e);
-                            tip.style.left = (e.clientX + $(window).scrollLeft() - tip.offsetWidth - 10 - _data.layers.popovers.offset().left) + 'px';
-                            tip.style.top = (e.clientY + $(window).scrollTop() - tip.offsetHeight/2  - _data.$map.offset().top) + 'px';
-                        });
-                        break;
-                    case 'right':
-                        $('body').on(event, function(e) {
-                            window.m = mouseCoords(e);
-                            tip.style.left = (e.clientX + $(window).scrollLeft() + 15 - _data.layers.popovers.offset().left) + 'px';
-                            tip.style.top = (e.clientY + $(window).scrollTop() - tip.offsetHeight/2 - _data.$map.offset().top) + 'px';
-                        });
-                        break;
-                }
+                $('body').off(event).on(event, function(e) {
+
+                    MapSVG.mouse = MapSVG.mouseCoords(e);
+
+                    _data.tooltip.container[0].style.left = (e.clientX + $(window).scrollLeft() - _data.$map.offset().left) +'px';
+                    _data.tooltip.container[0].style.top  = (e.clientY + $(window).scrollTop()  - _data.$map.offset().top)  +'px';
+
+                    var m = {x: e.clientX + $(window).scrollLeft(), y: e.clientY + $(window).scrollTop()};
+
+                    var tbbox = _data.tooltip.container[0].getBoundingClientRect();
+                    var mbbox = _data.$wrap[0].getBoundingClientRect();
+                    tbbox = {
+                        top: tbbox.top + $(window).scrollTop(),
+                        bottom: tbbox.bottom + $(window).scrollTop(),
+                        left: tbbox.left + $(window).scrollLeft(),
+                        right: tbbox.right + $(window).scrollLeft(),
+                        width: tbbox.width,
+                        height: tbbox.height
+                    };
+                    mbbox = {
+                        top: mbbox.top + $(window).scrollTop(),
+                        bottom: mbbox.bottom + $(window).scrollTop(),
+                        left: mbbox.left + $(window).scrollLeft(),
+                        right: mbbox.right + $(window).scrollLeft(),
+                        width: mbbox.width,
+                        height: mbbox.height
+                    };
+
+                    if(m.x > mbbox.right || m.y > mbbox.bottom || m.x < mbbox.left || m.y < mbbox.top){
+                        return;
+                    }
+
+                    if(_data.tooltip.mirror.top || _data.tooltip.mirror.bottom){
+                    // may be cancel mirroring
+                        if(_data.tooltip.mirror.top && m.y > _data.tooltip.mirror.top){
+                            _data.tooltip.mirror.top    = false;
+                            delete _data.tooltip.posShifted.topbottom;
+                        }else if(_data.tooltip.mirror.bottom && m.y < _data.tooltip.mirror.bottom){
+                            _data.tooltip.mirror.bottom = false;
+                            delete _data.tooltip.posShifted.topbottom;
+                        }
+                    }else{
+                    // may be need mirroring
+
+                        if(tbbox.bottom < mbbox.top + tbbox.height){
+                            _data.tooltip.posShifted.topbottom = 'bottom';
+                            _data.tooltip.mirror.top    = m.y;
+                        }else if(tbbox.top > mbbox.bottom - tbbox.height){
+                            _data.tooltip.posShifted.topbottom = 'top';
+                            _data.tooltip.mirror.bottom = m.y;
+                        }
+                    }
+
+                    if(_data.tooltip.mirror.right || _data.tooltip.mirror.left){
+                    // may be cancel mirroring
+
+                        if(_data.tooltip.mirror.left && m.x > _data.tooltip.mirror.left){
+                            _data.tooltip.mirror.left  = false;
+                            delete _data.tooltip.posShifted.leftright;
+                        }else if(_data.tooltip.mirror.right && m.x < _data.tooltip.mirror.right){
+                            _data.tooltip.mirror.right = false;
+                            delete _data.tooltip.posShifted.leftright;
+                        }
+                    }else{
+                    // may be need mirroring
+                        if(tbbox.right < mbbox.left + tbbox.width){
+                            _data.tooltip.posShifted.leftright = 'right';
+                            _data.tooltip.mirror.left = m.x;
+                        }else if(tbbox.left > mbbox.right - tbbox.width){
+                            _data.tooltip.posShifted.leftright = 'left';
+                            _data.tooltip.mirror.right = m.x;
+                        }
+                    }
+
+                    var pos  = $.extend({}, _data.tooltip.posOriginal, _data.tooltip.posShifted);
+                    var _pos = [];
+                    pos.topbottom && _pos.push(pos.topbottom);
+                    pos.leftright && _pos.push(pos.leftright);
+                    pos = _pos.join('-');
+
+                    if(_data.tooltip.posShifted.topbottom!=_data.tooltip.posOriginal.topbottom  || _data.tooltip.posShifted.leftright!=_data.tooltip.posOriginal.leftright){
+                        _data.tooltip.container[0].className = _data.tooltip.container[0].className.replace(/(^|\s)mapsvg-tt-\S+/g, '');
+                        _data.tooltip.container.addClass('mapsvg-tt-'+pos);
+                        _data.tooltip.posShiftedPrev = pos;
+                    }
+                });
             },
             setPopovers : function (options){
                 if(options.on !== undefined)
@@ -1351,31 +2612,41 @@ MapSVG.urls = mapsvg_paths;
 
                 $.extend(_data.options.popovers, options);
 
-                if(!_data.mapPopover) {
-                    _data.mapPopover = $('<div />').addClass('mapsvg-popover');
-                    _data.mapPopover.closeButton = $('<div class="mapsvg-popover-close">&#10005;</div>');
-                    _data.mapPopover.contentDiv = $('<div class="mapsvg-popover-content"></div>');
-                    _data.mapPopover.append(_data.mapPopover.contentDiv);
-                    _data.mapPopover.append(_data.mapPopover.closeButton);
-                    _data.mapPopover.css({
-                        width: _data.options.popovers.width + (_data.options.popovers.width == 'auto' ? '' : 'px'),
-                        height: _data.options.popovers.height + (_data.options.popovers.height == 'auto' ? '' : 'px')
-                    });
-                    _data.mapPopover.closeButton.on('click', function(){
-                        _this.hidePopover();
-                        _this.deselectRegion();
-                    });
-                    _data.layers.popovers.append(_data.mapPopover);
+                if(!_data.$popover) {
+                    _data.$popover = $('<div />').addClass('mapsvg-popover');
+                    // _data.$popover.closeButton = $('<div class="mapsvg-popover-close"></div>');
+                    // _data.$popover.contentDiv = $('<div class="mapsvg-popover-content"></div>');
+                    // _data.$popover.append(_data.$popover.contentDiv);
+                    // _data.$popover.append(_data.$popover.closeButton);
+                    _data.layers.popovers.append(_data.$popover);
                 }
-
-                if(_data.options.popovers.mobileFullscreen && !_data.mapPopover.hasClass('mapsvg-popover-fullscreen'))
-                    _data.mapPopover.addClass('mapsvg-popover-fullscreen')
-
-                $('body').off('.popover.mapsvg', _this.popoverOffHandler);
-                if(!touchDevice)
-                    $('body').on('mousedown.popover.mapsvg', _this.popoverOffHandler);
+                _data.$popover.css({
+                    width: _data.options.popovers.width + (_data.options.popovers.width == 'auto' ? '' : 'px'),
+                    'max-width': _data.options.popovers.maxWidth + '%',
+                    'max-height': _data.options.popovers.maxHeight*_data.$map.outerHeight()/100+'px'
+                });
 
 
+                // if(_data.options.popovers.centerOn && !_data.popoverResizeSensor){
+                //     _data.popoverResizeSensor = new MapSVG.ResizeSensor(_data.$popover[0], function(){
+                //         if(_data.options.popovers.centerOn){
+                //             _this.centerOn();
+                //         }
+                //     });
+                // }
+
+                if(_data.options.popovers.mobileFullscreen && MapSVG.isPhone){
+                    $('body').toggleClass('mapsvg-fullscreen-popovers', true);
+                    _data.$popover.appendTo('body');
+                }
+                // _data.$popover.closeButton.off();
+                // _data.$popover.closeButton.on('click touchend', function(e){
+                //     _this.hidePopover();
+                //     _this.deselectRegion();
+                //     if(_data.events['closed.popover']){
+                //         _data.events['closed.popover'].call(_data.$popover, _this);
+                //     }
+                // });
             },
             setRegionPrefix : function(prefix){
                 _data.options.regionPrefix = prefix;
@@ -1384,26 +2655,35 @@ MapSVG.urls = mapsvg_paths;
                 if(typeof v == 'string')
                     v = v.trim().split(' ');
                 _data._viewBox = [parseFloat(v[0]), parseFloat(v[1]), parseFloat(v[2]), parseFloat(v[3])];
+                if(_data.options.googleMaps.on){
+                    _data.options.googleMaps.center = _data.googleMaps.map.getCenter().toJSON();
+                    _data.options.googleMaps.zoom = _data.googleMaps.map.getZoom();
+                }
                 _data.zoomLevel = 0;
+            },
+            setViewBoxOnStart : function(){
+                _data.viewBoxFull = _data.svgDefault.viewBox;
+                _data.viewBoxFake = _data.viewBox;
+                _data.whRatioFull = _data.viewBoxFull[2] / _data.viewBox[2];
+                _data.$svg[0].setAttribute('viewBox',_data.viewBoxFull.join(' '));
+                _data.vbstart = 1;
             },
             setViewBox : function(v,skipAdjustments){
 
                 if(typeof v == 'string'){
                     v = v.trim().split(' ');
-                    //var coords = _this.getRegion(v).getBBox();
-                    //_data.viewBox = [coords.x-5, coords.y-5, coords.width+10, coords.height+10];
-                    //var isZooming = true;
                 }
                 var d = (v && v.length==4) ? v : _data.svgDefault.viewBox;
-                var isZooming = parseInt(d[2]) != _data.viewBox[2] || parseInt(d[3]) != _data.viewBox[3];
+                var isZooming = parseFloat(d[2]) != _data.viewBox[2] || parseFloat(d[3]) != _data.viewBox[3];
                 _data.viewBox = [parseFloat(d[0]), parseFloat(d[1]), parseFloat(d[2]), parseFloat(d[3])];
                 _data.whRatio = _data.viewBox[2] / _data.viewBox[3];
+
+                !_data.vbstart && _this.setViewBoxOnStart();
 
                 if(!v){
                     _data._viewBox = _data.viewBox;
                     _data._scale = 1;
                 }
-
 
                 var p = _data.options.padding;
 
@@ -1422,36 +2702,92 @@ MapSVG.urls = mapsvg_paths;
                     _data.viewBox[2] += p.left;
                 }
 
-                _data.$svg[0].setAttribute('viewBox',_data.viewBox.join(' '));
+                _data.scale = _this.getScale();
+                _data.superScale = _data.whRatioFull*_data.svgDefault.viewBox[2]/_data.viewBox[2];
 
-                _this.setResponsive(_data.options.responsive,true);
+                _data.scroll = _data.scroll || {};
+                _data.scroll.tx = (_data.svgDefault.viewBox[0]-_data.viewBox[0])*_data.scale;
+                _data.scroll.ty = (_data.svgDefault.viewBox[1]-_data.viewBox[1])*_data.scale;
+
+
+                _data.$scrollpane.css({
+                    'transform': 'translate('+_data.scroll.tx+'px,'+_data.scroll.ty+'px)'
+                });
+                _data.$svg.css({
+                    'transform': 'scale('+_data.superScale+')'
+                });
                 if(isZooming && !skipAdjustments){
-                    _data.scale = _this.getScale();
-                    _this.markersAdjustPosition();
-                    if(_browser.ie){// || _browser.firefox){
-                        _this.mapAdjustStrokes();
-                    }
+                    _this.updateSize();
                 }
+
+                isZooming && _this.trigger('zoom');
 
                 return true;
             },
-            redraw: function(){
-                _data.$map.css({
-                    width: _data.$map.width(),
-                    height: _data.$map.width() / _data.whRatio
+            setViewBoxReal : function(bbox){
+                _data.viewBoxFull = bbox;
+                _data.viewBoxFake = bbox;
+                _data.whRatioFull = _data.viewBoxFull[2] / _data.viewBox[2];
+
+                _data.viewBox = bbox;
+                _data.svgDefault.viewBox = _data.viewBox;
+                _data.viewBoxFull = bbox;
+                _data.viewBoxFake = _data.viewBox;
+                _data.whRatioFull = _data.viewBoxFull[2] / _data.viewBox[2];
+                _data.$svg[0].setAttribute('viewBox',_data.viewBoxFull.join(' '));
+
+                _data.scale   = _this.getScale();
+
+                var tx = (-bbox[0])*_data.scale;
+                var ty = (-bbox[1])*_data.scale;
+                _data.$layers.css({
+                    'transform': 'translate('+tx+'px,'+ty+'px)'
                 });
-                if(!_browser.ie) {
-                    _data.$map.css({
-                        width: 'auto',
-                        height: 'auto'
-                    });
-                }else{
-                    _data.$map.css({
-                        width: 'auto'
-                    });
-                }
-                _this.updateSize();
+                _data.zoomLevel = 0;
+                _this.setViewBox(bbox);
             },
+            setViewBoxByGoogleMapBounds : function(){
+
+                var googleMapBounds = _data.googleMaps.map.getBounds();
+                if(!googleMapBounds) return;
+                var googleMapBoundsJSON = googleMapBounds.toJSON();
+
+                if(googleMapBoundsJSON.west==-180 && googleMapBoundsJSON.east==180){
+                    var center = _data.googleMaps.map.getCenter().toJSON();
+                }
+                    var ne = [googleMapBounds.getNorthEast().lat(), googleMapBounds.getNorthEast().lng()];
+                    var sw = [googleMapBounds.getSouthWest().lat(), googleMapBounds.getSouthWest().lng()];
+                    var xyNE = _this.convertGeoToSVG(ne);
+                    var xySW = _this.convertGeoToSVG(sw);
+
+                    // check if map on border between 180/-180 longitude
+                    if(xyNE[0] < xySW[0]){
+                        var mapPointsWidth = (_data.svgDefault.viewBox[2] / _data.mapLonDelta) * 360;
+                        xySW[0] = -(mapPointsWidth - xySW[0]);
+                    }
+
+                    var width  = xyNE[0] - xySW[0];
+                    var height = xySW[1] - xyNE[1];
+                    _this.setViewBox([xySW[0], xyNE[1], width, height]);
+
+            },
+            // redraw: function(){
+            //     _data.$map.css({
+            //         width: _data.$map.width(),
+            //         height: _data.$map.width() / _data.whRatio
+            //     });
+            //     // if(!MapSVG.browser.ie) {
+            //     //     _data.$map.css({
+            //     //         width: 'auto',
+            //     //         height: 'auto'
+            //     //     });
+            //     // }else{
+            //         _data.$map.css({
+            //             width: 'auto'
+            //         });
+            //     // }
+            //     _this.updateSize();
+            // },
             setPadding: function(options){
                 options = options || _data.options.padding;
                 for(var i in options){
@@ -1481,15 +2817,15 @@ MapSVG.urls = mapsvg_paths;
                 _this.setViewBox();
                 _this.trigger('sizeChange');
             },
-            trigger: function(event){
-                _data.eventHandlers && _data.eventHandlers[event] && _data.eventHandlers[event]();
-            },
+            // trigger: function(event){
+            //     _data.eventHandlers && _data.eventHandlers[event] && _data.eventHandlers[event]();
+            // },
             setSize : function( width, height, responsive ){
 
                 // Convert strings to numbers
                 _data.options.width      = parseFloat(width);
                 _data.options.height     = parseFloat(height);
-                _data.options.responsive = responsive!=null ? MapSVG.parseBoolean(responsive) : _data.options.responsive;
+                _data.options.responsive = responsive!=null && responsive!=undefined  ? MapSVG.parseBoolean(responsive) : _data.options.responsive;
 
                 // Calculate width and height
                 if ((!_data.options.width && !_data.options.height)){
@@ -1524,31 +2860,57 @@ MapSVG.urls = mapsvg_paths;
                 on = on!=undefined ? MapSVG.parseBoolean(on) : _data.options.responsive;
                 $(window).off('resize.mapsvg');
 
-                if(on){
-                    $(window).on('resize.mapsvg', _this.updateSize);
-                    if(!_data.$map.hasClass('mapsvg-responsive')){
-                        _data.$map.addClass('mapsvg-responsive');
-                        _data.$map.css({
-                            'width': 'auto',
-                            'height': 'auto'
-                        });
-                    }
+                _data.$map.css({
+                    'width': '100%',
+                    // 'height': 'auto'
+                    'height': '0',
+                    'padding-bottom': (_data.viewBox[3]*100/_data.viewBox[2])+'%'
+                });
+                if(MapSVG.browser.ie){
+                    _data.whRatio2 = _data.svgDefault.viewBox[2] / _data.svgDefault.viewBox[3];
+                    _data.$svg.height(_data.$map.outerWidth() / _data.whRatio2);
+                }
+                if(!_data.resizeSensor){
+                    _data.resizeSensor = new MapSVG.ResizeSensor(_data.$map[0], function(){
 
-                    _data.$map.height(_data.$map.width()  / _data.whRatio);
-                    $(window).on('resize.mapsvg', function(){
-                        _data.$map.height(_data.$map.width() / _data.whRatio);
+                        if(MapSVG.browser.ie){
+                            _data.whRatio2 = _data.svgDefault.viewBox[2] / _data.svgDefault.viewBox[3];
+                            _data.$svg.height(_data.$map.outerWidth() / _data.whRatio2);
+                        }
+
+                        if(_data.options.googleMaps.on && _data.googleMaps.map){
+                            var center = _data.googleMaps.map.getCenter();
+                            google.maps.event.trigger(_data.googleMaps.map, 'resize');
+                            _data.googleMaps.map.setCenter(center);
+                            _this.setViewBoxByGoogleMapBounds();
+                        }else{
+                            _this.setViewBox(_data.viewBox);
+                        }
+                        _data.$popover && _data.$popover.css({
+                            'max-height': _data.options.popovers.maxHeight*_data.$map.outerHeight()/100+'px'
+                        });
                         _this.updateSize();
                     });
+                }
+
+                if(on){
+
+                    _data.$wrap.css({
+                        'width': '100%',
+                        'height': 'auto'
+                    });
+
 
                 }else{
-                    _data.$map.removeClass('mapsvg-responsive');
-                    _data.$map.css({
+                    _data.$wrap.css({
                         'width': _data.options.width+'px',
                         'height': _data.options.height+'px'
                     });
                 }
                 $.extend(true, _data.options, {responsive: on});
+                _this.setViewBox(_data.viewBox);
                 _this.updateSize();
+
             },
             setScroll : function(options, skipEvents){
                 options.on != undefined && (options.on = MapSVG.parseBoolean(options.on));
@@ -1560,7 +2922,12 @@ MapSVG.urls = mapsvg_paths;
                 options = options || {};
                 options.on != undefined && (options.on = MapSVG.parseBoolean(options.on));
                 options.mousewheel != undefined && (options.mousewheel = MapSVG.parseBoolean(options.mousewheel));
-                options.delta && (options.delta = parseFloat(options.delta));
+
+                // delta = 1.2 changed to delta = 2 since introducing Google Maps + smooth zoom
+                options.delta = 2;
+
+                // options.delta && (options.delta = parseFloat(options.delta));
+
                 if(options.limit){
                     if(typeof options.limit == 'string')
                         options.limit = options.limit.split(';');
@@ -1570,7 +2937,7 @@ MapSVG.urls = mapsvg_paths;
                     _data.zoomLevels = {};
 
                     var _scale = 1;
-                    for(var i = 0; i <= 100; i++){
+                    for(var i = 0; i <= 20; i++){
                         _data.zoomLevels[i+''] = {
                             _scale: _scale,
                             viewBox: [0,0,_data._viewBox[2] /_scale, _data._viewBox[3] /_scale]
@@ -1579,7 +2946,7 @@ MapSVG.urls = mapsvg_paths;
 
                     }
                     _scale = 1;
-                    for(var i = 0; i >= -100; i--){
+                    for(var i = 0; i >= -20; i--){
                         _data.zoomLevels[i+''] = {
                             _scale: _scale,
                             viewBox: [0,0,_data._viewBox[2] /_scale, _data._viewBox[3] /_scale]
@@ -1597,15 +2964,44 @@ MapSVG.urls = mapsvg_paths;
                 if(_data.options.zoom.on && _data.options.zoom.mousewheel){
                     // var lastZoomTime = 0;
                     // var zoomTimeDelta = 0;
+
+
+                    if(MapSVG.browser.firefox){
+                        _data.firefoxScroll = { insideIframe: false };
+
+                        _data.$map.on('mouseenter', function() {
+                            _data.firefoxScroll.insideIframe = true;
+                            _data.firefoxScroll.scrollX = window.scrollX;
+                            _data.firefoxScroll.scrollY = window.scrollY;
+                        }).on('mouseleave', function() {
+                            _data.firefoxScroll.insideIframe = false;
+                        });
+
+                        $(document).scroll(function() {
+                            if (_data.firefoxScroll.insideIframe)
+                                window.scrollTo(_data.firefoxScroll.scrollX, _data.firefoxScroll.scrollY);
+                        });
+                    }
+
                     _data.$map.on('mousewheel.mapsvg',function(event, delta, deltaX, deltaY) {
+                        if($(event.target).hasClass('mapsvg-popover') || $(event.target).closest('.mapsvg-popover').length)
+                            return;
                         // zoomTimeDelta = Date.now() - lastZoomTime;
                         // lastZoomTime = Date.now();
+                        event.preventDefault();
                         var d = delta > 0 ? 1 : -1;
-                        _this.zoom(d);
+                        var m = MapSVG.mouseCoords(event);
+                        m.x = m.x - _data.$svg.offset().left;
+                        m.y = m.y - _data.$svg.offset().top;
+
+                        var center = _this.convertPixelToSVG([m.x, m.y]);
+                        d > 0 ? _this.zoomIn(center) : _this.zoomOut(center);
+                        // _this.zoom(d);
                         return false;
                     });
                 }
                 _this.setZoomButtons();
+                _data.canZoom = true;
             },
             setZoomButtons : function(){
                 var loc = _data.options.zoom.buttons.location || 'hide';
@@ -1614,7 +3010,7 @@ MapSVG.urls = mapsvg_paths;
                     var buttons = $('<div />').addClass('mapsvg-buttons');
 
                     buttons.zoomIn = $('<div />').addClass('mapsvg-btn-zoom in');
-                    var event = touchDevice? 'touchstart' : 'click';
+                    var event = MapSVG.touchDevice? 'touchend' : 'click';
                     buttons.zoomIn.on(event,function(e){
                         e.stopPropagation();
                         _this.zoomIn();
@@ -1690,8 +3086,8 @@ MapSVG.urls = mapsvg_paths;
                 }
 
                 if(options.colors){
-                    _data.options.gauge.colors.lowRGB = tinycolor(_data.options.gauge.colors.low).toRgb();
-                    _data.options.gauge.colors.highRGB = tinycolor(_data.options.gauge.colors.high).toRgb();
+                    _data.options.gauge.colors.lowRGB = MapSVG.tinycolor(_data.options.gauge.colors.low).toRgb();
+                    _data.options.gauge.colors.highRGB = MapSVG.tinycolor(_data.options.gauge.colors.high).toRgb();
                     _data.options.gauge.colors.diffRGB = {
                         r: _data.options.gauge.colors.highRGB.r - _data.options.gauge.colors.lowRGB.r,
                         g: _data.options.gauge.colors.highRGB.g - _data.options.gauge.colors.lowRGB.g,
@@ -1721,7 +3117,7 @@ MapSVG.urls = mapsvg_paths;
                     var gauge = r.data && r.data[_data.options.regionChoroplethField];
                     gauge != undefined && parseFloat(values.push(gauge));
                 });
-                if(values.length>0){
+                if(values.length > 0){
                     _data.options.gauge.min = values.length == 1 ? 0 : Math.min.apply(null,values);
                     _data.options.gauge.max = Math.max.apply(null,values);
                     _data.options.gauge.maxAdjusted = _data.options.gauge.max - _data.options.gauge.min;
@@ -1742,15 +3138,338 @@ MapSVG.urls = mapsvg_paths;
             setCss : function(css){
                 _data.options.css = css;
             },
+            setMenu : function(options){
 
+                var _this = this;
+
+                options                               = options || _data.options.menu;
+                options.on != undefined              && (options.on = MapSVG.parseBoolean(options.on));
+                options.search != undefined          && (options.search = MapSVG.parseBoolean(options.search));
+                options.searchFallback != undefined          && (options.searchFallback = MapSVG.parseBoolean(options.searchFallback));
+                options.customContainer != undefined && (options.customContainer = MapSVG.parseBoolean(options.customContainer));
+
+                $.extend(true, _data.options, {menu: options});
+
+                if(_data.options.menu.on && !_data.editMode){
+
+                    if(!_data.options.menu.customContainer) {
+                        if(!_data.$directory){
+                            _data.$directory = $('<div class="mapsvg-directory"></div>');
+
+                            if(_data.options.menu.position == 'left')
+                                _data.$wrap.css({'padding-left': _data.options.menu.width});
+                            else{
+                                _data.$wrap.css({'padding-right': _data.options.menu.width});
+                                _data.$directory.addClass('mapsvg-directory-right');
+                            }
+                            _data.$wrap.append(_data.$directory);
+                        }
+                    } else {
+                        _data.$directory = $('#' + _data.options.menu.containerId);
+                    }
+
+                    if(_data.options.colors.directory){
+                        _data.$directory.css({
+                            'background-color': _data.options.colors.directory
+                        });
+                    }
+
+                    _data.controllers = {};
+                    !options.customContainer && _data.$directory.css({width: _data.options.menu.width});
+                    _data.controllers.directory = new MapSVG.DirectoryController({
+                        container: _data.$directory,
+                        data: _this.getData(),
+                        template: _data.templates.directory,
+                        mapsvg: _this,
+                        filters: _this.filters,
+                        database: _data.options.menu.source == 'regions' ? _this.regionsDatabase : _this.database,
+                        scrollable: !_data.options.menu.customContainer,
+                        position: _data.options.menu.position,
+                        search: _data.options.menu.search,
+                        events : {
+                            'click': _data.events['click.directoryItem'],
+                            'mouseover': _data.events['mouseover.directoryItem'],
+                            'mouseout': _data.events['mouseout.directoryItem']
+                        }
+                    });
+                }
+            },
             setDatabase : function(options){
                 options = options || _data.options.database;
                 if(options.pagination && options.pagination.on != undefined)
                     options.pagination.on = MapSVG.parseBoolean(options.pagination.on);
                 $.extend(true, _data.options, {database: options});
             },
+            setGoogleMaps : function(options){
+                var _this = this;
+
+                options    = options || _data.options.googleMaps;
+                options.on != undefined && (options.on = MapSVG.parseBoolean(options.on));
+
+                if(!_data.googleMaps){
+                    _data.googleMaps = {loaded: false, initialized: false, map: null};
+                }
+
+                $.extend(true, _data.options, {googleMaps: options});
+
+                if(_data.options.googleMaps.on){
+                    _data.$map.toggleClass('mapsvg-with-google-map', true);
+                    // _this.setResponsive(false);
+                    // if(!_data.googleMaps.loaded){
+                    if(!MapSVG.googleMapsApiLoaded){
+                        _this.loadGoogleMapsAPI(
+                            function(){
+                            _this.setGoogleMaps();
+                            },
+                            function(){
+                              _this.setGoogleMaps({on:false});
+                            }
+                            );
+                    } else {
+                        if(!_data.googleMaps.map){
+                            _data.$googleMaps = $('<div class="mapsvg-layer mapsvg-layer-gm" id="mapsvg-google-maps-'+_this.id+'"></div>').prependTo(_data.$map);
+                            _data.$googleMaps.css({
+                                position: 'absolute',
+                                top:0,
+                                left: 0,
+                                bottom: 0,
+                                right: 0,
+                                'z-index': '0'
+                            });
+                            _data.googleMaps.map = new google.maps.Map(_data.$googleMaps[0], {
+                                mapTypeId: options.type,
+                                fullscreenControl: false,
+                                keyboardShortcuts: false,
+                                mapTypeControl: false,
+                                scaleControl: false,
+                                scrollwheel: false,
+                                streetViewControl: false,
+                                zoomControl: false
+
+                            });
+                            var overlay;
+                            USGSOverlay.prototype = new google.maps.OverlayView();
 
 
+                            /** @constructor */
+                            function USGSOverlay(bounds, map) {
+                                // Initialize all properties.
+                                this.bounds_ = bounds;
+                                this.map_ = map;
+                                this.setMap(map);
+                            }
+                            USGSOverlay.prototype.onAdd = function() {
+
+                                // var div = document.createElement('div');
+                                // div.style.borderStyle = 'none';
+                                // div.style.borderWidth = '0px';
+                                // div.style.position = 'absolute';
+                                // div.style.background = 'rgba(255,0,0,.5)';
+                                //
+                                // this.div_ = div;
+                                // Add the element to the "overlayLayer" pane.
+                                // var panes = this.getPanes();
+                                // panes.overlayLayer.appendChild(div);
+                            };
+
+                            USGSOverlay.prototype.draw = function() {
+                                var overlayProjection = this.getProjection();
+                                var sw  = overlayProjection.fromLatLngToDivPixel(this.bounds_.getSouthWest());
+                                var ne  = overlayProjection.fromLatLngToDivPixel(this.bounds_.getNorthEast());
+                                var sw2 = overlayProjection.fromLatLngToContainerPixel(this.bounds_.getSouthWest());
+                                var ne2 = overlayProjection.fromLatLngToContainerPixel(this.bounds_.getNorthEast());
+                                var scale = (ne2.x - sw2.x)/_data.svgDefault.viewBox[2];
+                                var vb = [
+                                    _data.svgDefault.viewBox[0] - sw2.x/scale,
+                                    _data.svgDefault.viewBox[1] - ne2.y/scale,
+                                    _data.$map.width()/scale,
+                                    _data.$map.outerHeight()/scale
+                                ];
+                                _this.setViewBox(vb);
+                                // var div = this.div_;
+                                // div.style.left   = sw.x + 'px';
+                                // div.style.top    = ne.y + 'px';
+                                // div.style.width  = (ne.x - sw.x) + 'px';
+                                // div.style.height = (sw.y - ne.y) + 'px';
+                            };
+
+                            var southWest = new google.maps.LatLng(_data.geoViewBox.bottomLat, _data.geoViewBox.leftLon);
+                            var northEast = new google.maps.LatLng(_data.geoViewBox.topLat, _data.geoViewBox.rightLon);
+                            var bounds = new google.maps.LatLngBounds(southWest,northEast);
+
+                            _data.googleMaps.overlay = new USGSOverlay(bounds, _data.googleMaps.map);
+
+                            if(!_data.options.googleMaps.center || !_data.options.googleMaps.zoom){
+                                var southWest = new google.maps.LatLng(_data.geoViewBox.bottomLat, _data.geoViewBox.leftLon);
+                                var northEast = new google.maps.LatLng(_data.geoViewBox.topLat, _data.geoViewBox.rightLon);
+                                var bounds = new google.maps.LatLngBounds(southWest,northEast);
+                                _data.googleMaps.map.fitBounds(bounds);
+                            }else{
+                                _data.googleMaps.map.setZoom(_data.options.googleMaps.zoom);
+                                _data.googleMaps.map.setCenter(_data.options.googleMaps.center);
+                            }
+                            _data.options.googleMaps.initialized = true;
+                            _data.googleMaps.map.addListener('idle',function(){
+                                _data.isZooming = false;
+                            });
+                            google.maps.event.addListenerOnce(_data.googleMaps.map, 'idle', function(){
+                                setTimeout(function() {
+                                    _data.$map.addClass('mapsvg-fade-in');
+                                    setTimeout(function() {
+                                        _data.$map.removeClass('mapsvg-google-map-loading');
+                                        _data.$map.removeClass('mapsvg-fade-in');
+                                        _data.googleMaps.overlay.draw();
+                                        if(!_data.options.googleMaps.center || !_data.options.googleMaps.zoom) {
+                                            _data.options.googleMaps.center = _data.googleMaps.map.getCenter().toJSON();
+                                            _data.options.googleMaps.zoom = _data.googleMaps.map.getZoom();
+                                        }
+                                    }, 300);
+                                }, 1);
+                            });
+                            setTimeout(function(){
+                                _data.googleMaps.map.addListener('bounds_changed',function(){
+                                    // _data.googleMaps.overlay.draw();
+                                    setTimeout(function(){
+                                        if (!_data.isScrolling)
+                                            _data.googleMaps.overlay.draw();
+                                            // _this.setViewBoxByGoogleMapBounds();
+                                    },100);
+                                });
+                                // _data.googleMaps.map.addListener('zoom_changed',function(){
+                                //     setTimeout(function(){
+                                //         _this.trigger('zoom');
+                                //     },200);
+                                // });
+
+                                _this.setViewBoxByGoogleMapBounds();
+                            },200);
+
+                        }else{
+                            _data.$map.toggleClass('mapsvg-with-google-map', true);
+                            _data.$googleMaps && _data.$googleMaps.show();
+                            if(options.type){
+                                _data.googleMaps.map.setMapTypeId(options.type);
+                            }
+                        }
+                    }
+                }else{
+                    // TODO: destroy google maps
+                    _data.$map.toggleClass('mapsvg-with-google-map', false);
+                    _data.$googleMaps && _data.$googleMaps.hide();
+                    _data.googleMaps.initialized = false;
+
+                }
+
+            },
+            loadGoogleMapsAPI : function(callback, fail){
+                window.gm_authFailure = function() {
+                    if(MapSVG.GoogleMapBadApiKey){
+                        MapSVG.GoogleMapBadApiKey();
+                    }else{
+                        alert("Google maps API key is incorrect.");
+                    }
+                };
+                _data.googleMapsScript = document.createElement('script');
+                _data.googleMapsScript.onload = function(){
+                    MapSVG.googleMapsApiLoaded = true;
+                    if(typeof callback == 'function')
+                        callback();
+                };
+                _data.googleMapsScript.src = 'https://maps.googleapis.com/maps/api/js?key='+_data.options.googleMaps.apiKey+'&v=3.31';//+'&callback=initMap';
+
+                document.head.appendChild(_data.googleMapsScript);
+            },
+
+            loadDetailsView : function(obj){
+                // var slide = true;
+                var _this = this;
+                _this.popover && _this.popover.close();
+                if(_this.detailsController)
+                    _this.detailsController.destroy();
+
+                _this.detailsController = new MapSVG.DetailsController({
+                    color: _data.options.colors.detailsView,
+                    container: _data.$details,
+                    template: obj instanceof Region ?  _data.templates.detailsViewRegion : _data.templates.detailsView,
+                    mapsvg: _this,
+                    data: obj instanceof Region ? obj.forTemplate() : obj,
+                    scrollable: _data.options.detailsView.location != 'custom',
+                    withToolbar: _data.options.detailsView.location != 'custom',
+                    width: _data.options.detailsView.width,
+                    events: {
+                            'shown': function(){
+                                if(_data.events['shown.detailsView']) {
+                                    _data.events['shown.detailsView'].call(_this, _this);
+                                }
+                                _this.trigger('detailsShown');
+                            },
+                            'closed' : function(){
+                            _this.deselectAllRegions();
+                            // _this.controlles.
+                            _data.controllers && _data.controllers.directory && _data.controllers.directory.deselectItems();
+                            if(_data.events['closed.detailsView']){
+                                _data.events['closed.detailsView'].call(_this, _this);
+                            }
+                            _this.trigger('detailsClosed');
+                        }
+                    }
+                });
+            },
+            setMenuMarkers : function(options){
+                options = options || _data.options.menuMarkers;
+                options.on != undefined && (options.on = MapSVG.parseBoolean(options.on));
+                $.extend(true, _data.options, {menuMarkers: options});
+
+                _data.menuDatabase = _data.options.menu.source == 'regions' ? _data.regionsDatabase : _data.database;
+
+                _data.$menuMarkers && _data.$menuMarkers.off('click.menuMarkers.mapsvg');
+
+
+                if(_data.options.menuMarkers.on){
+                    var menuContainer = $('#'+_data.options.menuMarkers.containerId);
+                    if(menuContainer.length){
+                        if(!_data.$menuMarkers){
+                            if(!menuContainer.is('ul')){
+                                _data.$menuMarkers = $('<ul />').appendTo(menuContainer);
+                            }else{
+                                _data.$menuMarkers = menuContainer;
+                            }
+
+                            if(!_data.$menuMarkers.hasClass('mapsvg-menu-markers'))
+                                _data.$menuMarkers.addClass('mapsvg-menu-markers');
+                        }
+
+                        if(_data.$menuMarkers.children().length===0)
+                        // Add links into navigation container
+                            _data.markers.sort(function(a,b){
+                                return a.id == b.id ? 0 : +(a.id > b.id) || -1;
+                            });
+
+                        _data.markers.forEach(function (marker, i) {
+                            _data.$menuMarkers.append(_data.options.menuMarkers.template(marker));
+                        });
+
+                        _data.$menuMarkers.on('click.menuMarkers.mapsvg','a',function(e){
+                            e.preventDefault();
+                            var markerID = $(this).attr('href').replace('#','');
+                            var marker = _this.getMarker(markerID);
+                            var center = marker.getCenter();
+                            e = {clientX: center[0], clientY: center[1]};
+                            _this.regionClickHandler(e,marker);
+                        }).on('mouseover.menuMarkers.mapsvg','a',function(e){
+                            e.preventDefault();
+                            var markerID = $(this).attr('href').replace('#','');
+                            var marker = _this.getMarker(markerID);
+                            _data.options.mouseOver && _data.options.mouseOver.call(marker, e, _this);
+                        }).on('mouseout.menuMarkers.mapsvg','a',function(e){
+                            e.preventDefault();
+                            var markerID = $(this).attr('href').replace('#','');
+                            var marker = _this.getMarker(markerID);
+                            _data.options.mouseOut && _data.options.mouseOut.call(marker, e, _this);
+                        });
+                    }
+                }
+            },
             /*
              *
              * END SETTERS
@@ -1786,16 +3505,20 @@ MapSVG.urls = mapsvg_paths;
             getData : function(){
                 return _data;
             },
+            fitBounds : function(){
+
+            },
             // GET SCALE VALUE
             getScale: function(){
 
-                var ratio_def = _data.svgDefault.width / _data.svgDefault.height;
-                var ratio_new = _data.options.width / _data.options.height;
-                var scale1, scale2;
+                // var ratio_def = _data.svgDefault.width / _data.svgDefault.height;
+                // var ratio_new = _data.options.width / _data.options.height;
+                // var scale1, scale2;
 
-                var size = [_data.$map.width(), _data.$map.height()];
+                // var size = [_data.$map.width(), _data.$map.outerHeight()];
 
-                scale2 = size[0] / _data.viewBox[2];
+                // scale2 = size[0] / _data.viewBox[2];
+                var scale2 = _data.$map.width() / _data.viewBox[2];
 
                 // if scale = 0 it means that map width = 0 which means that map is hidden.
                 // so we set scale = 1 to avoid problems with marker positioning.
@@ -1804,12 +3527,11 @@ MapSVG.urls = mapsvg_paths;
             },
             updateSize : function(){
                 _data.scale = _this.getScale();
+                _this.popover && _this.popover.adjustPosition();
                 _this.markersAdjustPosition();
+                _this.mapAdjustStrokes();
                 if(_data.directoryWrap)
-                    _data.directoryWrap.height(_data.$map.height());
-                if(_browser.ie){
-                    _this.mapAdjustStrokes();
-                }
+                    _data.directoryWrap.height(_data.$wrap.outerHeight());
             },
             // GET VIEBOX [x,y,width,height]
             getViewBox : function(){
@@ -1820,15 +3542,18 @@ MapSVG.urls = mapsvg_paths;
 
                 width = parseFloat(width);
                 height = parseFloat(height);
+                _this.setSize(width,height);
                 _data._viewBox = _this.viewBoxGetBySize(width,height);
-                _data.options.width = parseFloat(width);
-                _data.options.height = parseFloat(height);
+                // _data.options.width = parseFloat(width);
+                // _data.options.height = parseFloat(height);
 
-                _this.setViewBox(_data._viewBox, true);
+                _this.setViewBox(_data._viewBox);
+                $(window).trigger('resize');
+                _this.setSize(width,height);
 
-                _data.whRatio = _data.viewBox[2] / _data.viewBox[3];
-                if(!_data.options.responsive)
-                    _this.setResponsive();
+                // _data.whRatio = _data.viewBox[2] / _data.viewBox[3];
+                // if(!_data.options.responsive)
+                //     _this.setResponsive();
 
                 return _data.viewBox;
             },
@@ -1856,36 +3581,77 @@ MapSVG.urls = mapsvg_paths;
                 return vb;
             },
             viewBoxReset : function(toInitial){
-                if(toInitial){
-                    var v = _data._viewBox || _data.svgDefault.viewBox;
-                    _data.zoomLevel = 0;
-                    _data._scale = 1;
-                    _this.setViewBox(v);
+                if(_data.options.googleMaps.on){
+                    if(!_data.options.googleMaps.center || !_data.options.googleMaps.zoom){
+                        var southWest = new google.maps.LatLng(_data.geoViewBox.bottomLat, _data.geoViewBox.leftLon);
+                        var northEast = new google.maps.LatLng(_data.geoViewBox.topLat, _data.geoViewBox.rightLon);
+                        var bounds = new google.maps.LatLngBounds(southWest,northEast);
+                        _data.googleMaps.map.fitBounds(bounds);
+                        _data.options.googleMaps.center = _data.googleMaps.map.getCenter().toJSON();
+                        _data.options.googleMaps.zoom = _data.googleMaps.map.getZoom();
+                    }else{
+                        _data.googleMaps.map.setZoom(_data.options.googleMaps.zoom);
+                        _data.googleMaps.map.setCenter(_data.options.googleMaps.center);
+                    }
                 }else{
-                    _this.setViewBox();
+                    if(toInitial){
+                        var v = _data._viewBox || _data.svgDefault.viewBox;
+                        _data.zoomLevel = 0;
+                        _data._scale = 1;
+                        _this.setViewBox(v);
+                    }else{
+                        _this.setViewBox();
+                    }
                 }
             },
             getGeoViewBox : function(){
-                var v = _data.viewBox;
-                var leftLon = _this.convertPixelToGeo(v[0],v[1])[1];
-                var rightLon = _this.convertPixelToGeo(v[0]+v[2],v[1])[1];
-                var topLat = _this.convertPixelToGeo(v[0],v[1])[0];
-                var bottomLat = _this.convertPixelToGeo(v[0],v[1]+v[3])[0];
+                var v         = _data.viewBox;
+                var leftLon   = _this.convertSVGToGeo(v[0],v[1])[1];
+                var rightLon  = _this.convertSVGToGeo(v[0]+v[2],v[1])[1];
+                var topLat    = _this.convertSVGToGeo(v[0],v[1])[0];
+                var bottomLat = _this.convertSVGToGeo(v[0],v[1]+v[3])[0];
                 return [leftLon, topLat, rightLon, bottomLat];
             },
             mapAdjustStrokes : function(){
-                _data.regions.forEach(function(region){
-                    if(region.svg_style['stroke-width']){
-                        region.node.css('stroke-width', region.svg_style['stroke-width'] / _data.scale);
-                    }
+                var _this = this;
+                _data.$svg.find('path, polygon, circle, ellipse, rect').each(function(index){
+                        if($(this).data('stroke-width')) {
+                            $(this).css('stroke-width', $(this).data('stroke-width') / _data.scale);
+                        }
                 });
             },
             // ZOOM
-            zoomIn: function(){
-                _this.zoom(1);
+            zoomIn: function(center){
+                if(_data.googleMaps.map){
+                    if(!_data.isZooming){
+                        _data.isZooming = true;
+                        var zoom = _data.googleMaps.map.getZoom()+1;
+                        zoom = zoom > 20 ? 20 : zoom;
+                        _data.googleMaps.map.setZoom(zoom);
+                    }
+                }else if(_data.canZoom){
+                    _data.canZoom = false;
+                    setTimeout(function(){
+                        _data.canZoom = true;
+                    }, 700);
+                    _this.zoom(1, center);
+                }
             },
-            zoomOut: function(){
-                _this.zoom(-1);
+            zoomOut: function(center){
+                if(_data.googleMaps.map){
+                    if(!_data.isZooming && _data.googleMaps.map.getZoom()-1 >= _data.options.googleMaps.minZoom) {
+                        _data.isZooming = true;
+                        var zoom = _data.googleMaps.map.getZoom() - 1;
+                        zoom = zoom < 1 ? 1 : zoom;
+                        _data.googleMaps.map.setZoom(zoom);
+                    }
+                }else if(_data.canZoom){
+                    _data.canZoom = false;
+                    setTimeout(function(){
+                        _data.canZoom = true;
+                    }, 700);
+                    _this.zoom(-1, center);
+                }
             },
             touchZoomStart : function (touchScale){
 
@@ -1914,7 +3680,19 @@ MapSVG.urls = mapsvg_paths;
             touchZoomEnd : function(){
 
             },
-            zoomTo : function (region, padding){
+            zoomTo : function (region, zoomToLevel){
+
+                zoomToLevel = zoomToLevel!=undefined ? parseInt(zoomToLevel) : false;
+
+
+                if(_data.googleMaps.map) {
+                    var bounds = region.getGeoBounds();
+                    var southWest = new google.maps.LatLng(bounds.sw[0], bounds.sw[1]);
+                    var northEast = new google.maps.LatLng(bounds.ne[0], bounds.ne[1]);
+                    var bounds = new google.maps.LatLngBounds(southWest,northEast);
+                    _data.googleMaps.map.fitBounds(bounds);
+                    return;
+                }
 
                 // if(_regionOrCenter.length && _regionOrCenter.length==2){
                 //     zoomLevel = zoomLevel || 0;
@@ -1928,12 +3706,13 @@ MapSVG.urls = mapsvg_paths;
                 // }else{
 
                 var bbox = [], viewBox, viewBoxPrev = [];
-                
+
                 if(typeof region == 'string') {
                     region = _this.getRegion(region);
                 }
 
                 if(typeof region == 'object' && region.length !== undefined){
+                // multiple objects
                     var _bbox;
                     bbox = region[0].getBBox();
                     var xmin = [bbox[0]];
@@ -1962,63 +3741,74 @@ MapSVG.urls = mapsvg_paths;
                     bbox = [xmin, ymin, w, h];
 
                 }else{
+                // single object
                     bbox = region.getBBox();
                 }
 
-
+                var viewBoxPrev = [];
                 $.each(_data.zoomLevels, function(key, level){
                     if(viewBoxPrev.length){
                         if(bbox[2]>bbox[3] && ((viewBoxPrev[2] > bbox[2]) && (bbox[2] > level.viewBox[2]))){
-                            _data.zoomLevel = parseInt(key)-padding;
+                            _data.zoomLevel = zoomToLevel ? zoomToLevel :  parseInt(key)-1;
                             var vb = _data.zoomLevels[_data.zoomLevel].viewBox;
+
                             _this.setViewBox([bbox[0]-vb[2]/2+bbox[2]/2,
                                               bbox[1]-vb[3]/2+bbox[3]/2,
                                               vb[2],
                                               vb[3]]);
-                            _this.updateSize();
+                            // _this.updateSize();
                             _data._scale = _data.zoomLevels[_data.zoomLevel]._scale;
                         }else if (bbox[2]<bbox[3] && ((viewBoxPrev[3] > bbox[3]) && (bbox[3] > level.viewBox[3]))){
-                            _data.zoomLevel = parseInt(key)-padding;
+                            _data.zoomLevel = zoomToLevel ? zoomToLevel :  parseInt(key)-1;
                             var vb = _data.zoomLevels[_data.zoomLevel].viewBox;
                             _this.setViewBox([bbox[0]-vb[2]/2+bbox[2]/2,
                                               bbox[1]-vb[3]/2+bbox[3]/2,
                                               vb[2],
                                               vb[3]]);
-                            _this.updateSize();
+                            // _this.updateSize();
                             _data._scale = _data.zoomLevels[_data.zoomLevel]._scale;
                         }
                     }
                     viewBoxPrev = level.viewBox;
                 });
-                // }
 
             },
             centerOn : function(region, yShift){
-                var bbox = region.getBBox();
-                var vb = _data.viewBox;
-                var yShift = vb[3]*.25;
-                _this.setViewBox(
-                    [bbox[0]-vb[2]/2+bbox[2]/2,
-                    bbox[1]-vb[3]/2+bbox[3]/2 - yShift,
-                    vb[2],
-                    vb[3]]);
-                _this.updateSize();
-                _data._scale = _data.zoomLevels[_data.zoomLevel]._scale;
+
+
+                if(_data.options.googleMaps.on){
+                    yShift = yShift ? (yShift+12)/_this.getScale() : 0;
+                    _data.$map.addClass('scrolling');
+                    var latLng = region.getCenterLatLng(yShift);
+                    _data.googleMaps.map.setCenter(latLng);
+                    setTimeout(function(){
+                        _data.$map.removeClass('scrolling');
+                    },100);
+                }else{
+                    yShift = yShift ? (yShift+12)/_this.getScale() : 0;
+                    var bbox = region.getBBox();
+                    var vb   = _data.viewBox;
+                    _this.setViewBox(
+                        [bbox[0]-vb[2]/2+bbox[2]/2,
+                            bbox[1]-vb[3]/2+bbox[3]/2 - yShift,
+                            vb[2],
+                            vb[3]]);
+                    // _this.updateSize();
+                    // _data._scale = _data.zoomLevels[_data.zoomLevel]._scale;
+                }
+
             },
-            zoom : function (delta, exact){
+            zoom : function (delta, center, exact){
 
                 var vWidth     = _data.viewBox[2];
                 var vHeight    = _data.viewBox[3];
                 var newViewBox = [];
 
-
                 var isInZoomRange = _data.zoomLevel >= _data.options.zoom.limit[0] && _data.zoomLevel <= _data.options.zoom.limit[1];
-
 
                 if(!exact){
                     // check for zoom limit
                     var d = delta > 0 ? 1 : -1;
-
 
                     if(!_data.zoomLevels[_data.zoomLevel+d])
                         return;
@@ -2029,7 +3819,6 @@ MapSVG.urls = mapsvg_paths;
                     if(isInZoomRange && (_data._zoomLevel > _data.options.zoom.limit[1] || _data._zoomLevel < _data.options.zoom.limit[0]))
                         return false;
 
-                    //
                     _data.zoomLevel = _data._zoomLevel;
                     //
                     //var zoom_k = d * _data.options.zoom.delta;
@@ -2043,26 +3832,36 @@ MapSVG.urls = mapsvg_paths;
                     _data._scale         = z._scale;
                     newViewBox           = z.viewBox;
                 }else{
-                    var foundZoomLevel = false, i = 1, prevScale, newScale;
-                    prevScale = _data.zoomLevels[0]._scale;
-                    while(!foundZoomLevel){
-                        if(exact >= prevScale && exact <= _data.zoomLevels[i]._scale){
-                            foundZoomLevel = _data.zoomLevels[i];
-                        }
-                        i++;
-                    }
-                    if(isInZoomRange && (foundZoomLevel > _data.options.zoom.limit[1] || foundZoomLevel < _data.options.zoom.limit[0]))
-                        return false;
+                    // var foundZoomLevel = false, i = 1, prevScale, newScale;
+                    // prevScale = _data.zoomLevels[0]._scale;
+                    // while(!foundZoomLevel){
+                    //     if(exact >= prevScale && exact <= _data.zoomLevels[i]._scale){
+                    //         foundZoomLevel = _data.zoomLevels[i];
+                    //     }
+                    //     i++;
+                    // }
+                    // if(isInZoomRange && (foundZoomLevel > _data.options.zoom.limit[1] || foundZoomLevel < _data.options.zoom.limit[0]))
+                    //     return false;
 
-                    _data._scale         = exact;
-                    _data.zoomLevel = foundZoomLevel;
+                    // _data._scale    = exact;
+                    // _data.zoomLevel = foundZoomLevel;
 
-                    newViewBox[2]  = _data.touchZoomStartViewBox[2] / _data._scale;
-                    newViewBox[3]  = _data.touchZoomStartViewBox[3] / _data._scale;
+
+                    newViewBox[2]  = _data._viewBox[2] / exact;
+                    newViewBox[3]  = _data._viewBox[3] / exact;
                 }
 
-                newViewBox[0]  = _data.viewBox[0] + (vWidth - newViewBox[2]) / 2;
-                newViewBox[1]  = _data.viewBox[1] + (vHeight - newViewBox[3]) / 2;
+                var shift = [];
+                if(center){
+                    var koef = d > 0 ? 0.5 : -1; // 1/2 * (d=1) || 2 * (d=-1)
+                    shift = [((center[0] - _data.viewBox[0]) * koef), ((center[1] - _data.viewBox[1]) * koef)];
+                    newViewBox[0] = _data.viewBox[0] + shift[0];
+                    newViewBox[1] = _data.viewBox[1] + shift[1];
+                }else{
+                    shift = [(vWidth - newViewBox[2]) / 2, (vHeight - newViewBox[3]) / 2];
+                    newViewBox[0]  = _data.viewBox[0] + shift[0];
+                    newViewBox[1]  = _data.viewBox[1] + shift[1];
+                }
                 // Limit scroll to map's boundaries
                 if(_data.options.scroll.limit)
                 {
@@ -2077,8 +3876,8 @@ MapSVG.urls = mapsvg_paths;
                         newViewBox[1] = _data.svgDefault.viewBox[1]+_data.svgDefault.viewBox[3]-newViewBox[3];
                 }
 
-
                 _this.setViewBox(newViewBox);
+                // _this.trigger('zoom');
 
             },
             // MARK : DELETE
@@ -2114,73 +3913,52 @@ MapSVG.urls = mapsvg_paths;
                 options.src = MapSVG.safeURL(options.src);
 
                 if (options.width && options.height){
-                    return _this.markerAddFinalStep(options, create);
+                    if(options.geoCoords) {
+                    // Add marker by lat-lon coordinates
+                        var xy = _this.convertGeoToSVG(options.geoCoords);
+                    }else if (options.xy || (MapSVG.isNumber(options.x) && MapSVG.isNumber(options.y))){
+                    // Add marker by SVG x-y coordinates
+                        var xy = options.xy || [options.x, options.y];
+                    }else{
+                        return false;
+                    }
+
+                    options.x = xy[0];
+                    options.y = xy[1];
+                    options.xy = xy;
+                    options.id  = options.id || _this.markerId();
+                    if(!options.geoCoords && _data.mapIsGeo){
+                        options.geoCoords = _this.convertSVGToGeo(options.x, options.y);
+                    }
+
+                    var marker = new Marker(options, _data.scale, _this);
+
+
+                    // TODO add dataobjectsasmarekrs
+                    _data.layers.markers.append(marker.node);
+                    marker.href && marker.setHref(marker.href);
+                    _data.markers.push(marker);
+                    _data.markersDict[marker.id] = _data.markers.length - 1;
+
+                    if(create){
+                        if(typeof create == 'function'){
+                            create(marker);
+                        }else{
+                            _data.markerEditHandler && _data.markerEditHandler.call(marker);
+                        }
+                    }
+
+
+                    return marker;
                 }else{
                     var img = new Image();
                     img.onload = function(){
                         options.width = this.width;
                         options.height = this.height;
-                        return _this.markerAddFinalStep(options, create);
+                        return _this.markerAdd(options, create);
                     };
                     img.src = options.src;
                 }
-            },
-            markerAddFinalStep : function(options, create){
-
-
-                if (options.xy || (MapSVG.isNumber(options.x) && MapSVG.isNumber(options.y))){
-                    var xy = options.xy || [options.x, options.y];
-                    if(create){
-                        xy[0] += _data.scale < 1 ? 1 : 2; // not sure what's happening here but works good
-                        xy[1] += 1;
-
-                        //xy[0] = xy[0]/_data.scale - options.width/(2*_data.scale) + _data.viewBox[0];
-                        //xy[1] = (xy[1]-options.height)/_data.scale + _data.viewBox[1];
-                        //
-                        //markerX       = markerX + markerWidth/(2*mapScale) - markerWidth/2;
-                        //markerY       = markerY + markerHeight/mapScale - markerHeight;
-
-                        xy[0] = xy[0]/_data.scale - options.width/2 + _data.viewBox[0];
-                        xy[1] = xy[1]/_data.scale - options.height + _data.viewBox[1];
-
-
-                        //xy = Marker.getDefaultCoords(xy[0],xy[1], options.width, options.height, this.getScale());
-
-
-                    }
-                }else if(options.geoCoords) {
-                    var xy = _this.convertGeoToPixel(options.geoCoords);
-                    xy[0] = xy[0] - options.width / 2 + .3;
-                    xy[1] = (xy[1] - options.height) + 1.5;
-                }else{
-                    return false;
-                }
-
-                options.x = xy[0];
-                options.y = xy[1];
-                options.id  = options.id || _this.markerId();
-                if(!options.geoCoords && _data.mapIsGeo){
-                    options.geoCoords = _this.convertPixelToGeo(options.x + options.width/2, options.y + (options.height-1));
-                }
-
-                var marker = new Marker(options, _data.scale, _this);
-
-                _data.$svg.append(marker.node);
-                marker.href && marker.setHref(marker.href);
-
-                marker.adjustPosition(_data.scale);
-                _data.markers.push(marker);
-                _data.markersDict[marker.id] = _data.markers.length - 1;
-
-                if(create){
-                    if(typeof create == 'function'){
-                        create(marker);
-                    }else{
-                        _data.markerEditHandler && _data.markerEditHandler.call(marker);
-                    }
-                }
-
-                return marker;
             },
             markerId: function(){
                 _data.options.markerLastID = _data.options.markerLastID + 1;
@@ -2233,24 +4011,27 @@ MapSVG.urls = mapsvg_paths;
                 if($(e.target).hasClass('mapsvg-btn-zoom') || $(e.target).closest('.mapsvg-gauge').length)
                     return false;
 
-                if(_data.editMarkers.on && $(e.target).attr('class')=='mapsvg-marker')
+                if(_data.editMarkers.on && $(e.target).hasClass('class')=='mapsvg-marker')
                     return false;
-                //mapsvg.getData().$map.css('pointer-events','none');
 
+                _data.isScrolling = true;
+
+                // _data.$map.css('pointer-events','none');
+                _data.$map.addClass('scrolling');
 
                 e.preventDefault();
-                if(touchDevice){
+                if(MapSVG.touchDevice){
                     var ce = e.originalEvent && e.originalEvent.touches && e.originalEvent.touches[0] ? e.originalEvent.touches[0] : e;
                 }else{
                     var ce = e;
                 }
 
-                _data.scroll = {};
+                _data.scroll = _data.scroll || {};
 
                 // initial viewbox when scrollning started
                 _data.scroll.vxi = _data.viewBox[0];
                 _data.scroll.vyi = _data.viewBox[1];
-                // mouse coordinates when scrollning started
+                // mouse coordinates when scrolling started
                 _data.scroll.x  = ce.clientX;
                 _data.scroll.y  = ce.clientY;
                 // mouse delta
@@ -2260,8 +4041,37 @@ MapSVG.urls = mapsvg_paths;
                 _data.scroll.vx = 0;
                 _data.scroll.vy = 0;
 
-                if(!touchDevice)
-                    $('body').on('mousemove.scroll.mapsvg', _this.scrollMove).on('mouseup.scroll.mapsvg', function(e){_this.scrollEnd(e,mapsvg);});
+                // for google maps scroll
+                _data.scroll.gx  = ce.clientX;
+                _data.scroll.gy  = ce.clientY;
+
+                _data.scroll.tx = _data.scroll.tx || 0;
+                _data.scroll.ty = _data.scroll.ty || 0;
+
+                // var max = _this.convertSVGToPixel(_this.convertGeoToSVG([-85,180]));
+                // var min = _this.convertSVGToPixel(_this.convertGeoToSVG([85,-180]));
+                // _data.scroll.limit = {
+                //     maxX: max[0]+_data.$map.width(),
+                //     maxY: max[1]+_data.$map.outerHeight(),
+                //     minX: min[0],
+                //     minY: min[1]
+                // };
+
+                if(e.type.indexOf('mouse') === 0 ){
+                    $(document).on('mousemove.scroll.mapsvg', _this.scrollMove);
+                    if(_data.options.scroll.spacebar){
+                        $(document).on('keyup.scroll.mapsvg', function (e) {
+                            if (e.keyCode == 32) {
+                                _this.scrollEnd(e, mapsvg);
+                            }
+                        });
+                    }else{
+                        $(document).on('mouseup.scroll.mapsvg', function(e){
+                            _this.scrollEnd(e,mapsvg);
+                        });
+                    }
+                }
+
                 //else
                 //    $('body').on('touchmove.scroll.mapsvg', _this.scrollMove).on('touchmove.scroll.mapsvg', function(e){_this.scrollEnd(e,mapsvg);});
             },
@@ -2269,11 +4079,21 @@ MapSVG.urls = mapsvg_paths;
 
                 e.preventDefault();
 
-                _data.isScrolling = true;
 
-                $('body').css({'cursor': 'move'});
+                // $('body').css({'cursor': 'hand'});
 
                 var ce = e.originalEvent && e.originalEvent.touches && e.originalEvent.touches[0] ? e.originalEvent.touches[0] : e;
+
+
+                // TODO: на каждый зум лев считать допустимые translate xy при данном scale
+                if(_this.panBy((_data.scroll.gx - ce.clientX),(_data.scroll.gy - ce.clientY))){
+                    if(_data.googleMaps.map){
+                        _data.googleMaps.map.panBy((_data.scroll.gx - ce.clientX),(_data.scroll.gy - ce.clientY));
+                    }
+                }
+
+                _data.scroll.gx  = ce.clientX;
+                _data.scroll.gy  = ce.clientY;
 
                 // delta x/y
                 _data.scroll.dx = (_data.scroll.x - ce.clientX);
@@ -2283,7 +4103,7 @@ MapSVG.urls = mapsvg_paths;
                 var vx = parseInt(_data.scroll.vxi + _data.scroll.dx /_data.scale);
                 var vy = parseInt(_data.scroll.vyi + _data.scroll.dy /_data.scale);
 
-                // Limit scroll to map's boundaries
+                // Limit scroll to map boundaries
                 if(_data.options.scroll.limit){
 
                     if(vx < _data.svgDefault.viewBox[0])
@@ -2298,35 +4118,80 @@ MapSVG.urls = mapsvg_paths;
 
                 }
 
+
                 _data.scroll.vx = vx;
                 _data.scroll.vy = vy;
 
 
                 // set new viewBox
-                _this.setViewBox([_data.scroll.vx,  _data.scroll.vy, _data.viewBox[2], _data.viewBox[3]]);
-                //_data.$map.css({'-webkit-transform' : 'translate('+vx+'px,'+vy+'px'});
+                // _this.setViewBox([_data.scroll.vx,  _data.scroll.vy, _data.viewBox[2], _data.viewBox[3]]);
 
             },
-            scrollEnd : function (e,mapsvg){
+            scrollEnd : function (e,mapsvg, noClick){
+
+                // _data.scroll.tx = (_data.scroll.tx - _data.scroll.dx);
+                // _data.scroll.ty = (_data.scroll.ty - _data.scroll.dy);
 
                 _data.isScrolling = false;
+                _data.$map.removeClass('scrolling');
+                $(document).off('keyup.scroll.mapsvg');
+                $(document).off('mousemove.scroll.mapsvg');
+                $(document).off('mouseup.scroll.mapsvg');
+
 
                 // call regionClickHandler if mouse did not move more than 5 pixels
-                if (Math.abs(_data.scroll.dx)<5 && Math.abs(_data.scroll.dy)<5){
+                if (noClick !== true && Math.abs(_data.scroll.dx)<5 && Math.abs(_data.scroll.dy)<5){
+                    // _this.popoverOffHandler(e);
                     if(_data.editMarkers.on)
                         _data.clickAddsMarker && _this.markerAddClickHandler(e);
                     else if (_data.region_clicked)
                         _this.regionClickHandler(e, _data.region_clicked);
                 }
 
-                $('body').css({'cursor': 'default'});
 
                 _data.viewBox[0] = _data.scroll.vx || _data.viewBox[0];
                 _data.viewBox[1] = _data.scroll.vy || _data.viewBox[1] ;
 
-                //_data.$map.css('pointer-events','auto');
 
-                $('body').off('.scroll.mapsvg');
+                // _data.$map.css('pointer-events','auto');
+                // $('body').css({'cursor': 'default'});
+
+                // if(_data.googleMaps.map) {
+                    // fix shift
+                    // _this.setViewBoxByGoogleMapBounds();
+                // }
+
+
+            },
+            panBy : function(x, y){
+
+                // _data.scroll.tx -= x;
+                // _data.scroll.ty -= y;
+                var tx = _data.scroll.tx - x;
+                var ty = _data.scroll.ty - y;
+
+                if(!_data.options.googleMaps.on && _data.options.scroll.limit){
+                    var svg = _data.$svg[0].getBoundingClientRect();
+                    var bounds = _data.$map[0].getBoundingClientRect();
+                    if(svg.left-x > bounds.left || svg.right-x < bounds.right){
+                        tx = _data.scroll.tx;
+                    }
+                    if(svg.top-y > bounds.top || svg.bottom-y < bounds.bottom){
+                        ty = _data.scroll.ty;
+                    }
+                }
+
+                _data.$scrollpane.css({
+                    'transform': 'translate('+tx+'px,'+ty+'px)'
+                });
+
+                _data.scroll.tx = tx;
+                _data.scroll.ty = ty;
+                return true;
+
+            },
+            panTo : function(x,y){
+
             },
             // REMEMBER WHICH REGION WAS CLICKED BEFORE START PANNING
             scrollRegionClickHandler : function (e, region) {
@@ -2337,30 +4202,57 @@ MapSVG.urls = mapsvg_paths;
                     return true;
                 }
                 _e.preventDefault();
-                var e = _e.originalEvent;
-                if(_data.options.zoom && e.touches && e.touches.length == 2){
-                    _data.touchZoomStartViewBox = _data.viewBox;
-                    _data.touchZoomStart =  _data.scale;
-                    _data.touchZoomEnd   =  1;
-                }else{
-                    _this.scrollStart(_e,mapsvg);
-                    _data.isScrolling = true;
+                // _e.stopPropagation();
+
+                // stop scroll and cancel click event
+                if(_data.isScrolling){
+                    _this.scrollEnd(_e, mapsvg, true);
                 }
+                var e = _e.originalEvent;
+
+                if(_data.options.zoom.on && e.touches && e.touches.length == 2){
+                    _data.touchZoomStartViewBox = _data.viewBox;
+                    _data.touchZoomStartScale =  _data.scale;
+                    _data.touchZoomEnd   =  1;
+                    _data.scaleDistStart = Math.hypot(
+                        e.touches[0].pageX - e.touches[1].pageX,
+                        e.touches[0].pageY - e.touches[1].pageY);
+                }else if(e.touches && e.touches.length == 1){
+                    _this.scrollStart(_e,mapsvg);
+                }
+
             },
-            touchMove : function (_e){
+            touchMove : function (_e, mapsvg){
                 if($(_e.target).hasClass('mapsvg-popover') || $(_e.target).closest('.mapsvg-popover').length ){
                     return true;
                 }
                 _e.preventDefault();
                 var e = _e.originalEvent;
-                if(_data.options.zoom && e.touches && e.touches.length >= 2){
-                    _this.zoom(null, e.scale);
-                    _data.isScrolling = false;
+
+                if(_data.options.zoom.on && e.touches && e.touches.length == 2){
+                    if(!MapSVG.ios){
+                        e.scale = Math.hypot(
+                                e.touches[0].pageX - e.touches[1].pageX,
+                                e.touches[0].pageY - e.touches[1].pageY)/_data.scaleDistStart;
+                    }
+
+                    if(e.scale!=1 && _data.canZoom) {
+                        var d = e.scale > 1 ? 1 : -1;
+
+                        var cx = e.touches[0].pageX >= e.touches[1].pageX ? e.touches[0].pageX - (e.touches[0].pageX - e.touches[1].pageX)/2 - _data.$svg.offset().left : e.touches[1].pageX - (e.touches[1].pageX - e.touches[0].pageX)/2 - _data.$svg.offset().left;
+                        var cy = e.touches[0].pageY >= e.touches[1].pageY ? e.touches[0].pageY - (e.touches[0].pageY - e.touches[1].pageY) - _data.$svg.offset().top : e.touches[1].pageY - (e.touches[1].pageY - e.touches[0].pageY) - _data.$svg.offset().top;
+                        var center = _this.convertPixelToSVG([cx, cy]);
+
+                        if (d > 0)
+                            _this.zoomIn(center);
+                        else
+                            _this.zoomOut(center);
+                    }
                 }else if(_data.isScrolling){
                     _this.scrollMove(_e);
                 }
             },
-            touchEnd : function (_e){
+            touchEnd : function (_e, mapsvg){
                 if($(_e.target).hasClass('mapsvg-popover') || $(_e.target).closest('.mapsvg-popover').length ){
                     return true;
                 }
@@ -2370,7 +4262,7 @@ MapSVG.urls = mapsvg_paths;
                     _data.touchZoomStart  = false;
                     _data.touchZoomEnd    = false;
                 }else if(_data.isScrolling){
-                    _this.scrollEnd(_e);
+                    _this.scrollEnd(_e, mapsvg);
                 }
             },
             markersGroupHide : function(group){
@@ -2402,8 +4294,8 @@ MapSVG.urls = mapsvg_paths;
                 return _data.selected_id;
             },
             // SELECT REGION
-            selectRegion :    function(id){
-                _this.hidePopover();
+            selectRegion :    function(id, skipDirectorySelection){
+                // _this.hidePopover();
                 if(typeof id == "string"){
                     var region = _this.getRegion(id);
                 }else{
@@ -2413,13 +4305,52 @@ MapSVG.urls = mapsvg_paths;
                 if(_data.options.multiSelect && !_data.editRegions.on){
                     if(region.selected){
                         _this.deselectRegion(region);
+                        if(!skipDirectorySelection && _data.options.menu.on && !_data.editMode){
+                            if(_data.options.menu.source == 'database') {
+                                if (region.objects && region.objects.length) {
+                                    var ids = region.objects.map(function (obj) {
+                                        return obj.id;
+                                    });
+                                }
+                            }else{
+                                var ids = [region.id];
+                            }
+                            _data.controllers.directory.deselectItems(ids);
+                        }
+
                         return;
                     }
                 }else if(_data.selected_id.length>0){
                     _this.deselectAllRegions();
+                    if(!skipDirectorySelection && _data.options.menu.on && !_data.editMode){
+                        if(_data.options.menu.source == 'database') {
+                            if (region.objects && region.objects.length) {
+                                var ids = region.objects.map(function (obj) {
+                                    return obj.id;
+                                });
+                            }
+                        }else{
+                            var ids = [region.id];
+                        }
+                        _data.controllers.directory.deselectItems();
+                    }
                 }
                 _data.selected_id.push(region.id);
                 region.select();
+                if(!skipDirectorySelection && _data.options.menu.on && !_data.editMode){
+                    if(_data.options.menu.source == 'database'){
+                        if(region.objects && region.objects.length) {
+                            var ids = region.objects.map(function(obj){
+                                return obj.id;
+                            });
+                        }else{
+                            var ids = [region.id];
+                        }
+                    }else{
+                        var ids = [region.id];
+                    }
+                    _data.controllers.directory.selectItems(ids);
+                }
             },
             deselectAllRegions : function(){
                 $.each(_data.selected_id, function(index,id){
@@ -2433,8 +4364,8 @@ MapSVG.urls = mapsvg_paths;
                     region.deselect();
                     var i = $.inArray(region.id, _data.selected_id);
                     _data.selected_id.splice(i,1);
-                    if(_browser.ie)//|| _browser.firefox)
-                        _this.mapAdjustStrokes();
+                    // if(MapSVG.browser.ie)//|| MapSVG.browser.firefox)
+                    //     _this.mapAdjustStrokes();
                 }
             },
             highlightRegions : function(regions){
@@ -2452,7 +4383,21 @@ MapSVG.urls = mapsvg_paths;
                 });
                 _data.highlightedRegions = [];
             },
-            convertGeoToPixel: function (coords){
+            convertMouseToSVG : function(e){
+                var mc = MapSVG.mouseCoords(e);
+                var x = mc.x - _data.$svg.offset().left;
+                var y = mc.y - _data.$svg.offset().top;
+                return _this.convertPixelToSVG([x,y]);
+            },
+            convertSVGToPixel : function(xy){
+                var scale = _this.getScale();
+                return [(xy[0]-_data.svgDefault.viewBox[0])*scale, (xy[1]-_data.svgDefault.viewBox[1])*scale];
+            },
+            convertPixelToSVG : function(xy){
+                var scale = _this.getScale();
+                return [(xy[0])/scale+_data.svgDefault.viewBox[0], (xy[1])/scale+_data.svgDefault.viewBox[1]];
+            },
+            convertGeoToSVG: function (coords){
 
                 var lat = parseFloat(coords[0]);
                 var lon = parseFloat(coords[1]);
@@ -2469,7 +4414,7 @@ MapSVG.urls = mapsvg_paths;
 
                 return [x, y];
             },
-            convertPixelToGeo: function (tx, ty){
+            convertSVGToGeo: function (tx, ty){
                 tx -= _data.svgDefault.viewBox[0];
                 ty -= _data.svgDefault.viewBox[1];
                 /* called worldMapWidth in Raphael's Code, but I think that's the radius since it's the map width or circumference divided by 2*PI  */
@@ -2482,6 +4427,23 @@ MapSVG.urls = mapsvg_paths;
                 lat  = parseFloat(lat.toFixed(6));
                 lon  = parseFloat(lon.toFixed(6));
                 return [lat,lon];
+            },
+            convertGeoBoundsToViewBox: function (sw, ne){
+
+                var lat = parseFloat(coords[0]);
+                var lon = parseFloat(coords[1]);
+                var x = (lon - _data.geoViewBox.leftLon) * (_data.svgDefault.viewBox[2] / _data.mapLonDelta);
+
+                var lat = lat * 3.14159 / 180;
+                // var worldMapWidth = ((_data.svgDefault.width / _data.mapLonDelta) * 360) / (2 * 3.14159);
+                var worldMapWidth = ((_data.svgDefault.viewBox[2] / _data.mapLonDelta) * 360) / (2 * 3.14159);
+                var mapOffsetY = (worldMapWidth / 2 * Math.log((1 + Math.sin(_data.mapLatBottomDegree)) / (1 - Math.sin(_data.mapLatBottomDegree))));
+                var y = _data.svgDefault.viewBox[3] - ((worldMapWidth / 2 * Math.log((1 + Math.sin(lat)) / (1 - Math.sin(lat)))) - mapOffsetY);
+
+                x += _data.svgDefault.viewBox[0];
+                y += _data.svgDefault.viewBox[1];
+
+                return [x, y];
             },
             // PICK COLOR FROM GRADIENT
             pickGaugeColor: function(gaugeValue) {
@@ -2512,39 +4474,36 @@ MapSVG.urls = mapsvg_paths;
             regionClickHandler : function(e, region, skipPopover){
 
                 _data.region_clicked = null;
-                var actions          = _data.options.actions;
+                var actions = _data.options.actions;
+
+                if(_data.eventsPrevent['click'])
+                    return;
 
                 if(_data.editRegions.on){
                     _this.selectRegion(region.id);
                     _data.regionEditHandler.call(region);
                     return;
                 }
+                // _this.hidePopover();
 
                 if(region.mapsvg_type == 'region'){
 
                     _this.selectRegion(region.id);
-                    var regionData = region.forTemplate();
 
                     if(actions.region.click.zoom){
-                        _this.zoomTo(region, 6);
+                        _this.zoomTo(region, actions.region.click.zoomToLevel);
+                    }
+
+                    if((_data.editMode || _data.options.menu.on) && actions.region.click.filterDirectory){
+                        _this.database.getAll({filters: {regions: region.id}});
                     }
 
                     if(!_data.editMode && actions.region.click.showDetails){
-                        // if(actions.region.click.showDetailsFor == 'databaseObject')
-                        //     _this.loadDetailsView(region.objects[0]);
-                        // else{
-                            _this.loadDetailsView(region);
-                        // }
+                        _this.loadDetailsView(region);
                     }
                     if(actions.region.click.showPopover){
-                        _this.hidePopover();
-                        var popover;
-                        var passingObject = actions.region.click.showPopoverFor == 'region' ? regionData : regionData.objects[0];
-                        popover = _data.templates.popoverRegion(passingObject);
-                        var center = region.getCenter();
-                        e.clientX = center[0];
-                        e.clientY = center[1];
-                        popover && _this.showPopover(e, popover, null, region);
+                        var passingObject = actions.region.click.showPopoverFor == 'region' ? region : region.objects[0];
+                        _this.showPopover(passingObject);
                     }
                     if(!_data.editMode && actions.region.click.goToLink){
                         var linkParts = actions.region.click.linkField.split('.');
@@ -2560,23 +4519,55 @@ MapSVG.urls = mapsvg_paths;
                                     url = eval('region.objects[0]'+attr);
                             }
 
-                            if(url && !_data.disableLinks)
-                                window.location.href = url;
+                            if(url && !_data.disableLinks){
+                                if(actions.region.click.newTab){
+                                    var win = window.open(url, '_blank');
+                                    win.focus();
+                                }else{
+                                    window.location.href = url;
+                                }
+                            }
                         }
                     }
-                    if(_data.options.events['click.region'])
-                        _data.options.events['click.region'].call(region, e, _this);
+                    if(!_data.editMode && actions.region.click.showAnotherMap){
+                        var linkParts = actions.region.click.showAnotherMapField.split('.');
+                        var url;
+                        if(linkParts.length > 1){
+                            var obj = linkParts.shift();
+                            var attr = '.'+linkParts.join('.');
+                            var map_id;
+                            if(obj == 'Region'){
+                                if(region.data)
+                                    map_id = eval('region.data'+attr);
+                            }else{
+                                if(region.objects && region.objects[0])
+                                    map_id = eval('region.objects[0]'+attr);
+                            }
+
+                            if(map_id){
+                                var container = !MapSVG.parseBoolean(actions.region.click.showAnotherMapSameContainer) ? $('#'+actions.region.click.showAnotherMapContainerId) : _data.$map;
+                                jQuery.get(ajaxurl, {action:"mapsvg_get",id: map_id},function(data){
+                                    if(container.find('svg').length)
+                                        container.mapSvg().destroy(); 
+                                    eval('var options = '+data);
+                                    container.mapSvg(options); 
+                                });
+                            }
+                        }
+                    }
+                    if(_data.events['click.region'])
+                        _data.events['click.region'].call(region, e, _this);
                 }else if(region.mapsvg_type=='marker'){
 
                     var passingObject = region.databaseObject;
 
+                    if((_data.editMode || _data.options.menu.on) && actions.marker.click.filterDirectory)
+                        _this.database.getAll({filters: {id: region.databaseObject.id}});
 
                     if(!_data.editMode && actions.marker.click.showDetails)
                         _this.loadDetailsView(passingObject);
                     if(actions.marker.click.showPopover){
-                        _this.hidePopover();
-                        popover = _data.templates.popoverMarker(passingObject);
-                        popover && _this.showPopover(e, popover, null, region);
+                        _this.showPopover(passingObject);
                     }
                     if(!_data.editMode && actions.marker.click.goToLink){
                         var linkParts = actions.marker.click.linkField.split('.');
@@ -2586,11 +4577,16 @@ MapSVG.urls = mapsvg_paths;
                             var attr = '.'+linkParts.join('.');
                             url = eval('passingObject'+attr);
                             if(url && !_data.disableLinks)
-                                window.location.href = url;
+                                if(actions.region.click.newTab){
+                                    var win = window.open(url, '_blank');
+                                    win.focus();
+                                }else{
+                                    window.location.href = url;
+                                }
                         }
                     }
-                    if(_data.options.events['click.marker'])
-                        _data.options.events['click.marker'].call(region, e, _this);
+                    if(_data.events['click.marker'])
+                        _data.events['click.marker'].call(region, e, _this);
                 }
             },
             fileExists : function(url){
@@ -2643,12 +4639,12 @@ MapSVG.urls = mapsvg_paths;
             hideMarkersExceptOne: function(id){
                 _data.markers.forEach(function(m){
                     if(m.id!=id)
-                        m.attr('class', m.attr('class')+' mapsvg-marker-hidden');
+                        m.node.addClass('mapsvg-marker-hidden');
                 });
             },
             showMarkers: function(){
                 _data.markers.forEach(function(m){
-                    m.attr('class', m.attr('class').replace(' mapsvg-marker-hidden',''));
+                    m.node.removeClass('mapsvg-marker-hidden');
                 });
             },
             markerAddClickHandler : function(e){
@@ -2656,20 +4652,22 @@ MapSVG.urls = mapsvg_paths;
                 // Don't add marker if marker was clicked
                 if($(e.target).hasClass('mapsvg-marker')) return false;
 
-                var mc = mouseCoords(e);
-                var x = mc.x - _data.$map.offset().left;
-                var y = mc.y - _data.$map.offset().top;
+                var mc = MapSVG.mouseCoords(e);
+                var x = mc.x - _data.$svg.offset().left;
+                var y = mc.y - _data.$svg.offset().top;
+                var xy = _this.convertPixelToSVG([x,y]);
 
                 if(!$.isNumeric(x) || !$.isNumeric(y))
                     return false;
 
-                var data = {xy: [x, y], group: _data.editMarkers.group};
+                var data = {xy: xy};
 
                 // When Form Builder is opened in MapSVG Builder, there could be created marker
                 // already so we want to move the marker to a new position on map click
                 // instead of creating a new marker
                 if(_data.editingMarker){
-                    _data.editingMarker.moveToClick([x,y]);
+                    // _data.editingMarker.moveToClick([x,y]);
+                    _data.editingMarker.setXy(xy);
                     return;
                 }
 
@@ -2744,87 +4742,109 @@ MapSVG.urls = mapsvg_paths;
             },
             showTooltip : function(tip){
                 if (tip.length){
-                    _data.mapTip.html(tip);
-                    _data.mapTip.addClass('mapsvg-tooltip-visible');
+                    _data.tooltip.container.html(tip);
+                    _data.tooltip.container.addClass('mapsvg-tooltip-visible');
                 }
             },
             getPopoverBody: function(object){
                 var name = 'popover'+MapSVG.ucfirst(region.mapsvg_type);
                 return _data.templates[name](object);
             },
-            showPopover : function (e, content, pos, mapObject){
+            popoverAdjustPosition: function(){
+                if(!_data.$popover || !_data.$popover.data('point')) return;
 
+                var pos = _this.convertSVGToPixel(_data.$popover.data('point'));
 
-                if(mapObject && _data.options.popovers.centerOn){
-                    _this.centerOn(mapObject);
-                }
+                // pos[0] = pos[0] - (_data.layers.popovers.offset().left - _data.$map.offset().left);
+                // pos[1] = pos[1] - (_data.layers.popovers.offset().top - _data.$map.offset().top);
 
-                if(mapObject){
-                    var center = mapObject.getCenter();
-                    e.clientX = center[0];
-                    e.clientY = center[1];
-                }
+                _data.$popover.css({
+                    'transform': 'translateX(-50%) translate('+pos[0]+'px,'+pos[1]+'px)'
+                });
+            },
+            showPopover : function (object){
 
-                if (!pos || pos.length != 2){
-                    var m   = mouseCoords(e);
-                    var pos = [m.x, m.y];
+                // TODO check why need this:
+                // var popoverShown = false;
+
+                var mapObject = object instanceof Region ? object : (object.marker&&object.marker.id ? _this.getMarker(object.marker.id) : null);
+                if(!mapObject)
+                    return;
+
+                var point;
+                if(mapObject instanceof Marker){
+                    point = {x: mapObject.x, y: mapObject.y};
                 }else{
-                    var scale = _this.getScale();
-                    pos[0] = _data.$map.offset().left  + pos[0]*scale;
-                    pos[1] = _data.$map.offset().top + pos[1]*scale;
+                    point = mapObject.getCenterSVG();
                 }
-
-                if(content){
-                    _data.mapPopover.contentDiv.html(content);
-                    var nx = pos[0] - _data.layers.popovers.offset().left;
-                    var ny = _data.$map.height() - (pos[1] - _data.$map.offset().top - 12);
-
-                    // if(nx<0) nx = 0;
-                    // if(ny<0) ny = 0;
-                    //if(nx+_data.mapPopover.outerWidth(false) > $(window).scrollLeft() + $(window).width()) nx = ($(window).scrollLeft() + $(window).width()) - _data.mapPopover.outerWidth(false);
-                    //if(ny+_data.mapPopover.outerHeight(false) > $(window).scrollTop() + $(window).height()) ny = ($(window).scrollTop() + $(window).height()) - _data.mapPopover.outerHeight(false);
-                    //if(nx < $(window).scrollLeft()) nx = $(window).scrollLeft();
-                    //if(ny < $(window).scrollTop()) ny = $(window).scrollTop();
-
-                    _data.mapPopover.css('left', nx).css('bottom', ny);
-                    //_data.mapPopover.show();
-                    _data.mapPopover.addClass('mapsvg-popover-visible');
-                    _data.mapPopover.addClass('mapsvg-popover-animate');
-                    if(_data.options.events['shown.popover']){
-                        _data.options.events['shown.popover'].call(_data.mapPopover, mapObject, _this);
+                _this.popover && _this.popover.destroy();
+                _this.popover = new MapSVG.PopoverController({
+                    container: _data.$popover,
+                    point: point,
+                    yShift: mapObject instanceof Marker ? mapObject.height : 0,
+                    template: object instanceof Region ?  _data.templates.popoverRegion : _data.templates.popoverMarker,
+                    mapsvg: _this,
+                    data: object instanceof Region ? object.forTemplate() : object,
+                    mapObject: mapObject,
+                    scrollable: true,
+                    withToolbar: true,
+                    events: {
+                        'shown': function(){
+                            if(_data.options.popovers.centerOn){
+                                var shift = this.container.height()/2;
+                                if(_data.options.popovers.centerOn && !(MapSVG.isPhone && _data.options.popovers.mobileFullscreen)){
+                                    _this.centerOn(mapObject, shift);
+                                }
+                            }
+                            _data.events['shown.popover'] && _data.events['shown.popover'].call(this);
+                            _this.trigger('popoverShown');
+                        },
+                        'closed': function(){
+                            _data.options.popovers.resetViewboxOnClose && _this.viewBoxReset(true);
+                            _data.events['closed.popover'] && _data.events['closed.popover'].call(this);
+                            _this.trigger('popoverClosed');
+                        },
+                        'resize': function(){
+                            if(_data.options.popovers.centerOn){
+                                var shift = this.container.height()/2;
+                                if(_data.options.popovers.centerOn && !(MapSVG.isPhone && _data.options.popovers.mobileFullscreen)){
+                                    _this.centerOn(mapObject, shift);
+                                }
+                            }
+                         }
                     }
-                }else{
-                    _data.mapPopover.removeClass('mapsvg-popover-animate');
-                    _data.mapPopover.removeClass('mapsvg-popover-visible');
-                }
+                });
+
+                // var center = mapObject.getCenterSVG();
+                // _data.$popover.data('point', [center.x,center.y]);
+                // _this.popoverAdjustPosition();
+
+                // _data.$popover.addClass('mapsvg-popover-visible');
+                // _data.$popover.addClass('mapsvg-popover-animate');
+                //
+                // popoverShown = true;
+
+                // $('body').toggleClass('mapsvg-popover-open', popoverShown);
             },
             hidePopover : function(){
-                _data.mapPopover.contentDiv.empty();
-                //_data.mapPopover.hide(0,function(){
-                //    $('body').off('mousedown.popover.mapsvg', _this.popoverOffHandler);
-                //    if(_data.options.onPopoverClose)
-                //        _data.options.onPopoverClose.call(_this);
-                //});
-                _data.mapPopover.removeClass('mapsvg-popover-visible');
-                _data.mapPopover.removeClass('mapsvg-popover-animate');
-
-                // $('body').off('mousedown.popover.mapsvg', _this.popoverOffHandler);
-                if(_data.options.onPopoverClose)
-                    _data.options.onPopoverClose.call(_this);
-            },            // Hide tooltip
+                _this.popover && _this.popover.close();
+                // $('body').toggleClass('mapsvg-popover-open', false);
+            },
             hideTip : function (){
-                _data.mapTip.removeClass('mapsvg-tooltip-visible');
-                //_data.mapTip.html('');
+                _data.tooltip.container.removeClass('mapsvg-tooltip-visible');
+                //_data.tooltip.container.html('');
             },
             popoverOffHandler : function(e){
 
-                // If clicked object was popover by itself, stop.
-                if($(e.target).closest('.mapsvg-popover').length)
-                    return false;
-
-                _this.hidePopover();
+                if(_data.isScrolling || $(e.target).closest('.mapsvg-popover').length || $(e.target).hasClass('mapsvg-btn-zoom'))
+                    return;
+                this.popover && this.popover.close();
             },
             mouseOverHandler : function(e){
+
+                if(_data.eventsPrevent['mouseover']){
+                    return;
+                }
 
                 if(_data.options.tooltips.on){
                     var name, data;
@@ -2839,29 +4859,61 @@ MapSVG.urls = mapsvg_paths;
                     _this.showTooltip(_data.templates[name](data));
                 }
 
+                if(_data.options.menu.on && !_data.editMode){
+                    if(_data.options.menu.source == 'database'){
+                        if((this instanceof Region) && this.objects.length) {
+                            var ids = this.objects.map(function(obj){
+                                return obj.id;
+                            });
+                        }
+                        if(this instanceof Marker) {
+                            var ids = this.object.id;
+                        }
+                    }else{
+                        if((this instanceof Region)) {
+                            var ids = [this.id];
+                        }
+                        if(this instanceof Marker && this.object.regions && this.object.regions.length) {
+                            var ids = this.object.regions.map(function(obj){
+                                return obj.id;
+                            });
+                        }
+                    }
+                    _data.controllers.directory.highlightItems(ids);
+                }
+
                 if(this instanceof Region) {
                     if (!this.selected)
                         this.highlight();
-                    if(_data.options.events['mouseover.region'])
-                        _data.options.events['mouseover.region'].call(this, e, _this);
+                    if(_data.events['mouseover.region'])
+                        _data.events['mouseover.region'].call(this, e, _this);
                 }else{
-                    if(_data.options.events['mouseover.marker'])
-                        _data.options.events['mouseover.marker'].call(this, e, _this);
+                    if(_data.events['mouseover.marker'])
+                        _data.events['mouseover.marker'].call(this, e, _this);
 
                 }
             },
             mouseOutHandler : function(e){
+
+                if(_data.eventsPrevent['mouseout']){
+                    return;
+                }
+
                 if(_data.options.tooltips.on)
                     _this.hideTip();
                 if(this instanceof Region) {
                     if (!this.selected)
                         this.unhighlight();
-                    if(_data.options.events['mouseout.region'])
-                        _data.options.events['mouseout.region'].call(this, e, _this);
+                    if(_data.events['mouseout.region'])
+                        _data.events['mouseout.region'].call(this, e, _this);
                 }else{
-                    if(_data.options.events['mouseout.marker'])
-                        _data.options.events['mouseout.marker'].call(this, e, _this);
+                    if(_data.events['mouseout.marker'])
+                        _data.events['mouseout.marker'].call(this, e, _this);
                 }
+                if(_data.options.menu.on && !_data.editMode){
+                    _data.controllers.directory.unhighlightItems();
+                }
+
             },
             updateOptions : function(options){
                 $.extend(true,_data.options,options);
@@ -2872,20 +4924,35 @@ MapSVG.urls = mapsvg_paths;
                     _data.markersDict[marker.id] = i;
                 });
             },
+            eventsPrevent: function(event){
+                _data.eventsPrevent[event] = true;
+            },
+            eventsRestore: function(event){
+                if(event){
+                    _data.eventsPrevent[event] = false;
+                } else {
+                    _data.eventsPrevent = {};
+                }
+
+            },
             setEventHandlers : function(){
 
                 _data.$map.off('.common.mapsvg');
+                _data.$scrollpane.off('.common.mapsvg');
+                $(document).off('keydown.scroll.mapsvg');
+                $(document).off('mousemove.scrollInit.mapsvg');
+                $(document).off('mouseup.scrollInit.mapsvg');
 
                 if(_data.editMarkers.on){
 
-                    var event2 = touchDevice ? 'touchstart.common.mapsvg' : 'mousedown.common.mapsvg';
-                    _data.$map.on(event2, '.mapsvg-marker',function(e){
+                    // var event2 = MapSVG.touchDevice ? 'touchstart.common.mapsvg' : 'mousedown.common.mapsvg';
+                    _data.$map.on('touchstart.common.mapsvg mousedown.common.mapsvg', '.mapsvg-marker',function(e){
                         e.originalEvent.preventDefault();
                         var marker = _this.getMarker($(this).attr('id'));
-                        var startCoords = mouseCoords(e);
+                        var startCoords = MapSVG.mouseCoords(e);
                         marker.drag(startCoords, _data.scale, function() {
                             if (_data.mapIsGeo){
-                                this.geoCoords = _this.convertPixelToGeo(this.x + this.width / 2, this.y + (this.height-1));
+                                this.geoCoords = _this.convertSVGToGeo(this.x + this.width / 2, this.y + (this.height-1));
                             }
                             _data.markerEditHandler && _data.markerEditHandler.call(this,true);
                             if(this.onChange)
@@ -2899,7 +4966,7 @@ MapSVG.urls = mapsvg_paths;
                 }
 
                 // REGIONS
-                if (!touchDevice) {
+                // if (!MapSVG.touchDevice) {
                     if(!_data.editMarkers.on) {
                         _data.$map.on('mouseover.common.mapsvg', '.mapsvg-region', function (e) {
                             var id = $(this).attr('id');
@@ -2918,56 +4985,174 @@ MapSVG.urls = mapsvg_paths;
                             _this.mouseOutHandler.call(_this.getMarker(id), e, _this, options);
                         });
                     }
-                }
+                // }
 
-                if (!_data.options.scroll.on) {
-                    var event = touchDevice ? 'touchstart.common.mapsvg' : 'click.common.mapsvg';
+                if(_data.options.scroll.spacebar){
+                    $(document).on('keydown.scroll.mapsvg', function(e) {
+                        if(!_data.isScrolling && e.keyCode == 32){
+                            e.preventDefault();
+                            _data.$map.addClass('mapsvg-scrollable');
+                            $(document).on('mousemove.scrollInit.mapsvg', function(e) {
+                                _data.isScrolling = true;
+                                $(document).off('mousemove.scrollInit.mapsvg');
+                                _this.scrollStart(e,_this);
+                            }).on('keyup.scroll.mapsvg', function (e) {
+                                if (e.keyCode == 32) {
+                                    $(document).off('mousemove.scrollInit.mapsvg');
+                                    _data.$map.removeClass('mapsvg-scrollable');
+                                }
+                            });
+                        }
+                    });
+                }else if (!_data.options.scroll.on) {
+                    var event = MapSVG.touchDevice ? 'touchstart.common.mapsvg' : 'click.common.mapsvg';
                     if(!_data.editMarkers.on) {
-                        _data.$map.on(event, '.mapsvg-region', function (e) {
-                            _this.regionClickHandler.call(_this, e, _this.getRegion($(this).attr('id')));
-                        });
-                        _data.$map.on(event, '.mapsvg-marker', function (e) {
-                            _this.regionClickHandler.call(_this, e, _this.getMarker($(this).attr('id')));
-                        });
+                        // if(MapSVG.touchDevice){
+                        //     _data.$map.on('touchstart.common.mapsvg', '.mapsvg-region', function (e) {
+                        //         _data.touchScrollStart = $('body').scrollTop();
+                        //     });
+                        //     _data.$map.on('touchend.common.mapsvg', '.mapsvg-region', function (e) {
+                        //         if(_data.touchScrollStart == $('body').scrollTop()){
+                        //             _this.regionClickHandler.call(_this, e, _this.getRegion($(this).attr('id')));
+                        //         }
+                        //     });
+                        //     _data.$map.on('touchstart.common.mapsvg', '.mapsvg-marker', function (e) {
+                        //         _data.touchScrollStart = $('body').scrollTop();
+                        //     });
+                        //     _data.$map.on('touchend.common.mapsvg', '.mapsvg-marker', function (e) {
+                        //         if(_data.touchScrollStart == $('body').scrollTop()){
+                        //             _this.regionClickHandler.call(_this, e, _this.getMarker($(this).attr('id')));
+                        //         }
+                        //     });
+                        // }else{
+                            _data.$map.on('touchstart.common.mapsvg', '.mapsvg-region', function (e) {
+                                _data.touchScrollStart = $('body').scrollTop();
+                            });
+                            _data.$map.on('touchstart.common.mapsvg', '.mapsvg-marker', function (e) {
+                                _data.touchScrollStart = $('body').scrollTop();
+                            });
+
+                            _data.$map.on('touchend.common.mapsvg mouseup.common.mapsvg', '.mapsvg-region', function (e) {
+                                e.preventDefault();
+                                if(!_data.touchScrollStart || _data.touchScrollStart == $('body').scrollTop()){
+                                    _this.regionClickHandler.call(_this, e, _this.getRegion($(this).attr('id')));
+                                }
+                                // _this.regionClickHandler.call(_this, e, _this.getRegion($(this).attr('id')));
+                            });
+                            _data.$map.on('touchend.common.mapsvg mouseup.common.mapsvg','.mapsvg-marker',  function (e) {
+                                e.preventDefault();
+                                if(!_data.touchScrollStart || _data.touchScrollStart == $('body').scrollTop()) {
+                                    _this.regionClickHandler.call(_this, e, _this.getMarker($(this).attr('id')));
+                                }
+                            });
+                        // }
                     }else{
                         if(_data.clickAddsMarker)
-                            _data.$map.on(event, function (e) {
+                            _data.$map.on('touchend.common.mapsvg mouseup.common.mapsvg', function (e) {
+                                e.preventDefault();
                                 _this.markerAddClickHandler(e);
                             });
                     }
                 } else {
-                    var event = touchDevice ? 'touchstart.common.mapsvg' : 'mousedown.common.mapsvg';
-                    _data.$map.on(event, '.mapsvg-region', function (e) {
-                            e.preventDefault();
-                            var obj = _this.getRegion($(this).attr('id'));
-                            _this.scrollRegionClickHandler.call(_this, e, obj);
-                        }
-                    );
-                    _data.$map.on(event, '.mapsvg-marker', function (e) {
-                            e.preventDefault();
-                            var obj = _this.getMarker($(this).attr('id'));
-                            _this.scrollRegionClickHandler.call(_this, e, obj);
-                        }
-                    );
-                    if (!touchDevice) {
-                        _data.$map.on('mousedown.common.mapsvg', function(e){_this.scrollStart(e,_this);});
-                    } else {
-                        _data.$map.on('touchstart.common.mapsvg', function(e){_this.touchStart(e,_this);})
-                            .on('touchmove.common.mapsvg', _this.touchMove)
-                            .on('touchend.common.mapsvg', _this.touchEnd);
-                    }
 
-                    // _data.$map.on('mousedown.common.mapsvg', function(e){_this.touchStart(e,_this);});
+                    _data.$map.on('touchstart.common.mapsvg mousedown.common.mapsvg', function(e){
+                        if(e.target && $(e.target).attr('class') && $(e.target).attr('class').indexOf('mapsvg-region')!=-1){
+                            var obj = _this.getRegion($(e.target).attr('id'));
+                            _this.scrollRegionClickHandler.call(_this, e, obj);
+                        }else if(e.target && $(e.target).attr('class') && $(e.target).attr('class').indexOf('mapsvg-marker')!=-1){
+                            if(_data.editMarkers.on){
+                                return;
+                            }
+                            var obj = _this.getMarker($(e.target).attr('id'));
+                            _this.scrollRegionClickHandler.call(_this, e, obj);
+                        }
+                        if(e.type=='mousedown'){
+                            _this.scrollStart(e,_this);
+                        }else{
+                            e.preventDefault();
+                            _this.touchStart(e,_this);
+                        }
+                    }).on('touchmove.common.mapsvg', function(e){
+                        e.preventDefault(); _this.touchMove(e,_this);
+                    }).on('touchend.common.mapsvg', function(e){
+                        e.preventDefault(); _this.touchEnd(e,_this);
+                    });
 
                 }
 
             },
             addLayer: function(name){
                 _data.layers[name] = $('<div class="mapsvg-layer mapsvg-layer-'+name+'"></div>');
-                _data.$map.append(_data.layers[name]);
+                _data.$layers.append(_data.layers[name]);
             },
             getDatabaseService: function(){
                 return this.database;
+            },
+            regionAdd: function(svgObject){
+                var region = new Region($(svgObject), _data.options, _data.regionID, _this);
+                region.setStatus(1);
+                _data.regions.push(region);
+                _data.regions.sort(function(a,b){
+                    return a.id == b.id ? 0 : +(a.id > b.id) || -1;
+                });
+                _data.regions.forEach(function(region, index){
+                    _data.regionsDict[region.id] = index;
+                });
+                return region;
+            },
+            regionDelete: function(id){
+                var index = _data.regionsDict[id];
+                if(index !== undefined){
+                    var r = _this.getRegion(id);
+                    r.node && r.node.remove();
+                    _data.regions.splice(index,1);
+                    delete _data.regionsDict[id];
+                }else{
+                    if($('#'+id).length){
+                        $('#'+id).remove();
+                    }
+                }
+            },
+            reloadRegions : function(){
+                var _this = this;
+                _data.regions = [];
+                _data.regionsDict = {};
+                _data.$svg.find('.mapsvg-region').removeClass('mapsvg-region');
+                _data.$svg.find('.mapsvg-region-disabled').removeClass('mapsvg-region-disabled');
+                _data.$svg.find('path, polygon, circle, ellipse, rect').each(function(index){
+                    if($(this).closest('defs').length)
+                        return;
+                    if($(this)[0].getAttribute('id')) {
+                        var region = new Region($(this), _data.options, _data.regionID, _this);
+                        _data.regions.push(region);
+                    }
+                    // if($(this).css('stroke-width')){
+                    //     $(this).data('stroke-width', $(this).css('stroke-width').replace('px',''));
+                    // }
+                });
+                _data.regions.sort(function(a,b){
+                    return a.id == b.id ? 0 : +(a.id > b.id) || -1;
+                });
+                _data.regions.forEach(function(region, index){
+                    _data.regionsDict[region.id] = index;
+                });
+            },
+            reloadRegionsFull : function(){
+                var statuses = _this.regionsDatabase.getSchemaFieldByType('status');
+                _this.regionsDatabase.getLoaded().forEach(function(object){
+                    var region = _this.getRegion(object.id);
+                    if(region){
+                        region.data = object;
+                        if(statuses && object.status !== undefined && object.status!==null){
+                            region.setStatus(object.status);
+                            // _this.setRegionStatus(region, object.status);
+                        }
+                    }
+                });
+                _this.loadDirectory();
+                _this.setGauge();
+                _this.setLayersControl();
+                _this.setGroups();
             },
             // INIT
             init: function(opts, elem) {
@@ -3000,6 +5185,9 @@ MapSVG.urls = mapsvg_paths;
                 _data.editData    = {on:false};
                 _data.map  = elem;
                 _data.$map = $(elem);
+                _data.$scrollpane = $('<div class="mapsvg-scrollpane"></div>').appendTo(_data.$map);
+                _data.$layers = $('<div class="mapsvg-layers-wrap"></div>').appendTo(_data.$scrollpane);
+
                 _data.whRatio = 0;
                 _data.isScrolling = false;
                 _data.markerOptions = {};
@@ -3023,15 +5211,19 @@ MapSVG.urls = mapsvg_paths;
                 _data.layers         = {};
                 _data.geoCoordinates = false;
                 _data.geoViewBox     = {leftLon:0, topLat:0, rightLon:0, bottomLat:0};
+                _data.eventsPrevent  = {};
 
+
+
+                _this.setEvents(opts.events);
 
                 // todo remove duplicate beforeload
-                if(opts.beforeLoad)
-                    try{opts.beforeLoad.call(_this);}catch(err){}
+                if(_data.events.beforeLoad)
+                    try{_data.events.beforeLoad.call(_this);}catch(err){}
 
-                if(opts.events && opts.events['beforeLoad'] && typeof opts.events['beforeLoad'] === 'function'){
+                if(_data.events.beforeLoad && _data.events.beforeLoad['beforeLoad'] && typeof _data.events.beforeLoad['beforeLoad'] === 'function'){
                     try{
-                        opts.events['beforeLoad'].call( _this)
+                        _data.events.beforeLoad['beforeLoad'].call( _this)
                     }catch(err){}
 
                 }
@@ -3039,20 +5231,50 @@ MapSVG.urls = mapsvg_paths;
 
 
                 // Set background
-                _data.$map.addClass('mapsvg').css('background',_data.options.colors.background);
+                _data.$map.addClass('mapsvg').addClass('no-transitions').css('background',_data.options.colors.background);
 
+                _data.$wrap = $('<div class="mapsvg-wrap"></div>');
+                _data.$wrap.insertBefore(_data.$map);
+                _data.$wrap.append(_data.$map);
 
                 if(!_data.editMode){
 
+                    // if(_data.options.menu.on){
+                    //
+                    // }
 
-                    _data.$wrap = $('<div class="mapsvg-wrap"></div>');
-                    _data.$wrap.insertBefore(_data.$map);
-                    _data.$wrap.append(_data.$map);
+                    if(_data.options.detailsView.location != 'custom'){
+                        _data.$details   = $('<div class="mapsvg-details-container"></div>');
+                        if(MapSVG.isPhone){
+                            $('body').append(_data.$details);
+                        }else{
+                            _data.$wrap.append(_data.$details);
+                            if(_data.options.menu.on && !_data.options.menu.customContainer && _data.options.detailsView.location == 'near'){
+                                _data.$details.css({left: _data.options.menu.width});
+                                _data.$details.addClass('near');
+                            }else if(_data.options.detailsView.location == 'top'){
+                                _data.$details.addClass('top');
+                            }
+                        }
+                    }else{
+                        _data.$details = $('#'+_data.options.detailsView.containerId);
+                    }
+
+
                 }
+
+
+                // _data.$ratio = $('<div class="mapsvg-ratio"></div>');
+                // _data.$ratio.insertBefore(_data.$map);
+                // _data.$ratio.append(_data.$map);
 
                 var loading = $('<div>'+_data.options.loadingText+'</div>').addClass('mapsvg-loading');
                 _data.$map.append(loading);
 
+                // _data.$mapRatioSize = $('<div class="mapsvg-ratio"></div>').insertBefore(_data.$map);
+                // _data.$map.appendTo(_data.$mapRatioSize);
+
+                _this.addLayer('markers');
                 _this.addLayer('popovers');
 
                 loading.css({
@@ -3063,6 +5285,9 @@ MapSVG.urls = mapsvg_paths;
                         return -($(this).outerHeight(false) / 2)+'px';
                     }
                 });
+                if(_data.options.googleMaps.on){
+                    _data.$map.addClass('mapsvg-google-map-loading');
+                }
 
                 // Load extension (common things)
                 if(_data.options.extension && $().mapSvg.extensions && $().mapSvg.extensions[_data.options.extension]){
@@ -3072,14 +5297,11 @@ MapSVG.urls = mapsvg_paths;
 
 
                 // GET the map by ajax request
-                $.ajax({
-                    url: _data.options.source,
-                    success:  function(xmlData){
-
-                        var $data = $(xmlData);
+                $.ajax({url: _data.options.source+'?v='+_data.options.svgFileVersion})
+                    .done(function(xmlData){
 
                         // Default width/height/viewBox from SVG
-                        var svgTag               = $data.find('svg');
+                        var svgTag               = $(xmlData).find('svg');
                         _data.$svg               = svgTag;
 
                         _data.svgDefault.width   = svgTag.attr('width');
@@ -3098,15 +5320,13 @@ MapSVG.urls = mapsvg_paths;
                             alert('MapSVG needs width/height or viewBox parameter to be present in SVG file.')
                             return false;
                         }
-
                         // Get geo-coordinates view  box from SVG file
-                        var geo               = svgTag.attr("mapsvg:geoViewBox");
+                        var geo               = svgTag.attr("mapsvg:geoViewBox") || svgTag.attr("mapsvg:geoviewbox");
                         if (geo) {
                             geo = geo.split(" ");
                             if (geo.length == 4){
                                 _data.mapIsGeo = true;
                                 _data.geoCoordinates = true;
-                                var v = svgTag.attr("mapsvg:calibratedViewBox");
 
                                 _data.geoViewBox = {leftLon: parseFloat(geo[0]),
                                     topLat: parseFloat(geo[1]),
@@ -3121,7 +5341,7 @@ MapSVG.urls = mapsvg_paths;
                         }
 
                         $.each(_data.svgDefault.viewBox, function(i,v){
-                            _data.svgDefault.viewBox[i] = parseInt(v);
+                            _data.svgDefault.viewBox[i] = parseFloat(v);
                         });
 
                         _data._viewBox  = (_data.options.viewBox.length==4 && _data.options.viewBox ) || _data.svgDefault.viewBox;
@@ -3131,42 +5351,31 @@ MapSVG.urls = mapsvg_paths;
                         });
 
                         svgTag.attr('preserveAspectRatio','xMidYMid meet');
-                        svgTag.attr('width','100%');
-                        svgTag.attr('height','100%');
+                        svgTag.removeAttr('width');
+                        svgTag.removeAttr('height');
 
                         //// Adding moving sticky draggable image on background
                         //if(_data.options.scrollBackground)
                         //    _data.background = _data.R.rect(_data.svgDefault.viewBox[0],_data.svgDefault.viewBox[1],_data.svgDefault.viewBox[2],_data.svgDefault.viewBox[3]).attr({fill: _data.options.colors.background});
 
-                        _data.$svg.find('path, polygon, circle, ellipse, rect').each(function(index){
-                            if($(this)[0].getAttribute('id')) {
-                                var region = new Region($(this), _data.options, _data.regionID, _this);
-                                _data.regions.push(region);
-                            }
-                            // else{
-                            // if (region.autoID){
-                            //     _data.presentAutoID = true;
-                            // }
-                            // }
-                        });
+                        _this.reloadRegions();
 
-                        _data.regions.sort(function(a,b){
-                            return a.id == b.id ? 0 : +(a.id > b.id) || -1;
-                        });
-                        _data.regions.forEach(function(region, index){
-                            _data.regionsDict[region.id] = index;
-                        });
+                        _data.$scrollpane.append(svgTag);
+
 
                         // Set size
                         _this.setSize(_data.options.width, _data.options.height, _data.options.responsive);
 
 
+                        if(_data.options.disableAll){
+                            _this.setDisableAll(true);
+                        }
 
-                        _data.$map.append(svgTag);
+
 
                         // Set viewBox
-                        var v =  _data._viewBox;
-                        _this.setViewBox(v);
+                        _this.setViewBox(_data._viewBox);
+                        _this.setResponsive(_data.options.responsive,true);
 
 
                         // If there are markers, put them to the map
@@ -3176,6 +5385,10 @@ MapSVG.urls = mapsvg_paths;
                         _this.setScroll(_data.options.scroll, true);
 
                         _this.setZoom(_data.options.zoom);
+                        _this.setGoogleMaps();
+
+                        // _this.setViewBox([0,0,_data.svgDefault.viewBox[0]*2+_data.svgDefault.viewBox[2],_data.svgDefault.viewBox[1]*2+_data.svgDefault.viewBox[3]]);
+
 
                         // Set tooltips
                         // tooltipsMode is deprecated, need this for backward compatibility
@@ -3184,7 +5397,7 @@ MapSVG.urls = mapsvg_paths;
                         _this.setTooltips(_data.options.tooltips);
 
                         // Set popovers
-                        // popover is deprecated (now it's popover), need this for backward compatibility
+                        // popover is deprecated (now it's popoverS), need this for backward compatibility
                         if (_data.options.popover)
                             _data.options.popovers = _data.options.popover;
                         _this.setPopovers(_data.options.popovers);
@@ -3195,14 +5408,16 @@ MapSVG.urls = mapsvg_paths;
                         _this.setTemplates(_data.options.templates);
 
 
-                        if(_browser.ie)//|| _browser.firefox)
-                            _this.mapAdjustStrokes();
+                        // if(MapSVG.browser.ie)//|| MapSVG.browser.firefox)
+                        //     _this.mapAdjustStrokes();
 
+                        // Don't show default browser "title" tooltips
+                        // $('path["title"]').on('mouseenter',function(e){
+                        //    e.preventDefault();
+                        // });
+                        // $('#'+_data.$map.attr('id')+' [title]').each(function(){this.removeAttribute('title')});
+                        // $('#'+_data.$map.attr('id')+' title').remove();
 
-                        $('#'+_data.$map.attr('id')+' [title]').each(function(){this.removeAttribute('title')});
-                        $('#'+_data.$map.attr('id')+' title').remove();
-
-                        loading.hide();
 
                         // Load extension (frontend things)
                         if(!_data.options.backend && _data.options.extension &&  $().mapSvg.extensions &&  $().mapSvg.extensions[_data.options.extension]){
@@ -3210,22 +5425,23 @@ MapSVG.urls = mapsvg_paths;
                             ext && ext.frontend(_this);
                         }
 
-
                         _this.filtersSchema = new MapSVG.Filters(_data.options.filtersSchema);
 
                         // Load data from Database and finish loading
                         _this.database = new MapSVG.DatabaseService({
                             map_id    : _this.id,
                             perpage   : _data.options.database.pagination.on ? _data.options.database.pagination.perpage : 0,
-                            sortBy    : _data.options.menu.sortBy,
-                            sortDir   : _data.options.menu.sortDirection,
+                            sortBy    : _data.options.menu.source == 'database' ? _data.options.menu.sortBy : 'id',
+                            sortDir   : _data.options.menu.source == 'database' ?_data.options.menu.sortDirection : 'desc',
                             table     : 'database'
                         }, _this);
-                        _data.options.events['databaseLoaded'] && _this.database.on('dataLoaded', _data.options.events['databaseLoaded']);
+                        // _data.events['databaseLoaded'] && _this.database.on('dataLoaded', _data.events['databaseLoaded']);
 
                         _this.database.on('dataLoaded', function(){
                             _this.addDataObjectsAsMarkers();
+                            _this.attachDataToRegions();
                             _this.loadDirectory();
+                            _data.events['databaseLoaded'] && _data.events['databaseLoaded'].call(_this);
                         });
                         _this.database.on('schemaChange', function () {
                             // _this.setMarkersClickAsLink();
@@ -3235,59 +5451,84 @@ MapSVG.urls = mapsvg_paths;
                         _this.regionsDatabase = new MapSVG.DatabaseService({
                             map_id    : _this.id,
                             perpage   :  0,
-                            sortBy    : _data.options.menu.sortBy,
-                            sortDir   : _data.options.menu.sortDirection,
+                            sortBy    : _data.options.menu.source == 'regions' ? _data.options.menu.sortBy : 'id',
+                            sortDir   : _data.options.menu.source == 'regions' ? _data.options.menu.sortDirection : 'desc',
                             table     : 'regions'
                         }, _this);
-                        _data.options.events['regionsLoaded'] && _this.regionsDatabase.on('dataLoaded', _data.options.events['regionsLoaded']);
+                        // _data.events['regionsLoaded'] && _this.regionsDatabase.on('dataLoaded', _data.events['regionsLoaded']);
                         _this.regionsDatabase.on('dataLoaded', function(){
                             _this.loadDirectory();
+                            _data.events['regionsLoaded'] && _data.events['regionsLoaded'].call(_this);
                         });
 
                         _data.menuDatabase = _data.options.menu.source == 'regions' ? _this.regionsDatabase : _this.database;
+                        _this.setMenu();
 
                         _this.setEventHandlers();
+
+                        if(!_this.id){
+                            setTimeout(function(){
+                                _this.updateSize();
+                                setTimeout(function() {
+                                    _data.$map.removeClass('no-transitions');
+                                },200);
+                            },100);
+
+                            if(_data.events['afterLoad'] && typeof _data.events['afterLoad'] === 'function'){
+                                try{
+                                    _data.events['afterLoad'].call(_this);
+                                }catch (err){
+                                    console.log(err);
+                                }
+
+                            }
+                            if (_data.options.afterLoad)
+                                _data.options.afterLoad.call(_this);
+                            if (_data.options.dataLoaded)
+                                _data.options.dataLoaded.call();
+
+                            loading.hide();
+                            return;
+                        }
+
 
                         _this.database.getAll().done(function (data) {
                             _this.regionsDatabase.getAll().done(function(regions){
                                 _this.regionsDatabase.loadSchema().done(function(){
-                                    var statuses = _this.regionsDatabase.getSchemaFieldByType('status');
-                                    if(statuses){
-                                        _this.regionsDatabase.getLoaded().forEach(function(object){
-                                            var region = _this.getRegion(object.id);
-                                            region.data = object;
-                                            if(statuses && object.status !== undefined && object.status!==null){
-                                                region.setStatus(object.status);
-                                                // _this.setRegionStatus(region, object.status);
-                                            }
-                                        });
+
+                                    _this.reloadRegionsFull();
+
+                                    // Select region from URL
+                                    if( match = RegExp('[?&]mapsvg_select=([^&]*)').exec(window.location.search)){
+                                        var select = decodeURIComponent(match[1].replace(/\+/g, ' '));
+                                        _this.selectRegion(select);
                                     }
-                                    _this.loadDirectory();
+                                    setTimeout(function(){
+                                        _this.updateSize();
+                                        setTimeout(function() {
+                                            _data.$map.removeClass('no-transitions');
+                                        },200);
+                                    },100);
+
+                                    if(_data.events['afterLoad'] && typeof _data.events['afterLoad'] === 'function'){
+                                        try{
+                                            _data.events['afterLoad'].call(_this);
+                                        }catch (err){
+                                            console.log(err);
+                                        }
+
+                                    }
+                                    if (_data.options.afterLoad)
+                                        _data.options.afterLoad.call(_this);
+                                    if (_data.options.dataLoaded)
+                                        _data.options.dataLoaded.call();
+
+                                    loading.hide();
                                 });
 
-                                _this.setGauge();
-
-                                if(_data.options.events['afterLoad'] && typeof _data.options.events['afterLoad'] === 'function'){
-                                    try{
-                                        _data.options.events['afterLoad'].call(_this);
-                                    }catch (err){
-                                    }
-
-                                }
-
-                                _this.updateSize();
-
-
-                                // _this.setMarkersClickAsLink();
-                                // TODO remove duplicate afteLoad
-                                if (_data.options.afterLoad)
-                                    _data.options.afterLoad.call(_this);
-                                if (_data.options.dataLoaded)
-                                    _data.options.dataLoaded.call();
                             });
                         });
-
-                    } // end of AJAX callback
+                     // end of AJAX callback
                 });// end of AJAX
 
                 return _this;
@@ -3325,7 +5566,7 @@ MapSVG.urls = mapsvg_paths;
 
 
 // Tiny color
-// TinyColor v1.3.0
+// MapSVG.tinycolor v1.3.0
 // https://github.com/bgrins/TinyColor
 // Brian Grinstead, MIT License
 
@@ -4494,8 +6735,8 @@ MapSVG.urls = mapsvg_paths;
     }
 // Browser: Expose to window
     else {
-        window.tinycolor = tinycolor;
+        MapSVG.tinycolor = tinycolor;
     }
 
-})(Math);
+})(Math, MapSVG);
 

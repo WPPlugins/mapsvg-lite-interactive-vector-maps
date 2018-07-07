@@ -39,6 +39,8 @@
     MapSVGAdminSettingsController.prototype.setEventHandlers = function(){
         var _this = this;
 
+
+
         $('#mapsvg-controls-width').on('keyup', function(e){_this.setHeight(e); });
         $('#mapsvg-controls-height').on('keyup', function(e){_this.setWidth(e); });
         $('#mapsvg-controls-ratio').on('change', function(e){_this.keepRatioClickHandler(e); });
@@ -55,17 +57,17 @@
         });
 
         $('#mapsvg-controls-zoom').on('change',':radio',function(){
-            var on = parseBoolean($('#mapsvg-controls-zoom :radio:checked').val());
+            var on = MapSVG.parseBoolean($('#mapsvg-controls-zoom :radio:checked').val());
             on ? $('#mapsvg-controls-zoom-options').show() : $('#mapsvg-controls-zoom-options').hide();
             _this.admin.updateScroll();
         });
         $('#mapsvg-controls-scroll').on('change',':radio',function(){
-            var on = parseBoolean($('#mapsvg-controls-scroll :radio:checked').val());
+            var on = MapSVG.parseBoolean($('#mapsvg-controls-scroll :radio:checked').val());
             on ? $('#mapsvg-controls-scroll-options').show() : $('#mapsvg-controls-scroll-options').hide();
             _this.admin.updateScroll();
         });
         this.view.find('#mapsvg-gauge-control').on('change',':radio',function(){
-            var value = parseBoolean($('#mapsvg-gauge-control').find(':radio:checked').val());
+            var value = MapSVG.parseBoolean($('#mapsvg-gauge-control').find(':radio:checked').val());
             if(value)
                 $('#table-regions').addClass('mapsvg-gauge-on');
             else
@@ -78,6 +80,61 @@
                 window.location.reload();
             });
         });
+        function change_file(package, path){
+            var path_full = package == 'default' ? mapsvg_paths.maps+path : mapsvg_paths.uploads+path;
+            // TODO также обновлять viewbox?
+            $.get(path_full, function(xmlData){
+                var $data = $(xmlData);
+
+                // Default width/height/viewBox from SVG
+                var svgTag               = $data.find('svg');
+                var _data                = {svgDefault: {}};
+                _data.$svg               = svgTag;
+
+                _data.svgDefault.width   = svgTag.attr('width');
+                _data.svgDefault.height  = svgTag.attr('height');
+                _data.svgDefault.viewBox = svgTag.attr('viewBox');
+
+                if(_data.svgDefault.width && _data.svgDefault.height){
+                    _data.svgDefault.width   = parseFloat(_data.svgDefault.width.replace(/px/g,''));
+                    _data.svgDefault.height  = parseFloat(_data.svgDefault.height.replace(/px/g,''));
+                    _data.svgDefault.viewBox = _data.svgDefault.viewBox ? _data.svgDefault.viewBox.split(' ') : [0,0, _data.svgDefault.width, _data.svgDefault.height];
+                }else if(_data.svgDefault.viewBox){
+                    _data.svgDefault.viewBox = _data.svgDefault.viewBox.split(' ');
+                    _data.svgDefault.width   = parseFloat(_data.svgDefault.viewBox[2]);
+                    _data.svgDefault.height  = parseFloat(_data.svgDefault.viewBox[3]);
+                }else{
+                    alert('MapSVG needs width/height or viewBox parameter to be present in SVG file.')
+                    return false;
+                }
+                _this.mapsvg.update({source: path_full, viewBox: _data.svgDefault.viewBox, width: _data.svgDefault.width, height: _data.svgDefault.height});
+                _this.admin.save(true).done(function(){
+                    window.location.reload();
+                });
+            });
+        }
+        this.view.on('click','#mapsvg-controls-file-remove',function(e){
+            change_file('default', 'geo-calibrated/empty.svg');
+        });
+        this.view.on('click','#mapsvg-controls-file-reload',function(e){
+            _this.admin.save(true).done(function(){
+                window.location.reload();
+            });
+        });
+        this.view.on('click','#mapsvg-controls-file-change',function(e){
+            $('#mapsvg-hidden-file-select').show();
+        });
+        this.view.on('click','#mapsvg-controls-file-hide',function(e){
+            e.preventDefault();
+            $('#mapsvg-hidden-file-select').hide();
+        });
+        this.view.find("#mapsvg-select2-map").select2().on("select2:select",function(){
+            var package = $(this).find("option:selected").data('package');
+            var path = $(this).find("option:selected").data('path');
+            change_file(package, path);
+        });
+
+
         this.mapsvg.on('sizeChange', function(){
             _this.admin.resizeDashboard();
         });
@@ -93,7 +150,7 @@
             $('#mapsvg-controls-width').val(w);
         }
         _this.mapsvg.viewBoxSetBySize(w,h);
-        _this.mapsvg.updateSize();
+        // _this.mapsvg.updateSize();
         _this.admin.resizeDashboard();
     };
     MapSVGAdminSettingsController.prototype.setHeight = function (){
@@ -105,11 +162,11 @@
             h = Math.round(w * _this.mapsvg.getData().svgDefault.height / _this.mapsvg.getData().svgDefault.width);
             $('#mapsvg-controls-height').val(h);
         }
+        // _this.mapsvg.viewBoxSetBySize(w,h);
+        // _this.mapsvg.updateSize();
+        // _this.admin.resizeDashboard();
         _this.mapsvg.viewBoxSetBySize(w,h);
-        _this.mapsvg.updateSize();
-        _this.admin.resizeDashboard();
-        _this.mapsvg.viewBoxSetBySize(w,h);
-        _this.mapsvg.updateSize();
+        // _this.mapsvg.updateSize();
         _this.admin.resizeDashboard();
     };
     MapSVGAdminSettingsController.prototype.keepRatioClickHandler = function (){

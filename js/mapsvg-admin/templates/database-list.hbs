@@ -5,12 +5,12 @@
             {{#each fields}}
                 <th>{{name}}</th>
             {{/each}}
-            <th style="width: 10px;"></th>
+            <th style="width: 20px;"></th>
         </tr>
         </thead>
         <tbody>
         {{#each data}}
-            {{>databaseListPartial fields=../fields params=this}}
+            {{>databaseListItemPartial fields=../fields params=this}}
         {{/each}}
         </tbody>
     </table>
@@ -41,7 +41,12 @@
                             <td>{{getRegions ../params name}}</td>
                         {{/ifeq}}
                         {{#ifnoteq type 'region'}}
-                            <td>{{getLabel optionsDict ../params name}}</td>
+                            {{#ifjson ../params name}}
+                                <td>{{getSelectedOptions ../params name}}</td>
+                            {{/ifjson}}
+                            {{#ifnotjson ../params name}}
+                                <td>{{getLabel optionsDict ../params name}}</td>
+                            {{/ifnotjson}}
                         {{/ifnoteq}}
                     {{/if}}
                     {{#unless options}}
@@ -51,7 +56,10 @@
             {{/ifnoteq}}
         {{/each}}
         <td>
-            <button class="btn btn-sm btn-default mapsvg-data-delete">
+            <button class="btn btn-sm btn-default mapsvg-data-copy toggle-tooltip" title="Copy">
+                <i class="fa fa-clone"></i>
+            </button>
+            <button class="btn btn-sm btn-default mapsvg-data-delete toggle-tooltip" title="Delete">
                 <i class="fa fa-trash"></i>
             </button>
         </td>

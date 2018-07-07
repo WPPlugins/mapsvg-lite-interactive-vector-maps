@@ -1,6 +1,7 @@
 (function($, window){
     var MapSVGAdminCssController = function(container, admin, mapsvg){
         this.name = 'css';
+        this.disableHorizontalScroll = true;
         MapSVGAdminController.call(this, container, admin, mapsvg);
     };
     window.MapSVGAdminCssController = MapSVGAdminCssController;
@@ -15,6 +16,12 @@
             this.textarea.val("/* Add your styles here */\n\n\n\n\n\n\n\n\n");
         this.editors.css = CodeMirror.fromTextArea(this.textarea[0], {mode: 'css', matchBrackets: true, lineNumbers: true});
 
+        // $(window).on('resize',function(){
+        //     _this.view.find('.CodeMirror').css({
+        //         height: _this.contentWrap.height()
+        //     });
+        // });
+
         var setCss = function(codemirror, changeobj){
             var css = codemirror.getValue();
             _this.admin.mapsvgCss = css;
@@ -26,8 +33,7 @@
         $(window).on('resize.codemirror.css',function(){
             _this.resizeEditor();
         });
-        waiting = setTimeout(function(){_this.resizeEditor();}, 500);
-
+        _this.resizeEditor();
 
         _this.exampleCode = null;
         _this.cssCodeLoaded = false;
@@ -50,26 +56,25 @@
                 _this.exampleCode && _this.exampleCode.toTextArea();
             }
         }).on('shown.bs.tab', function (e){
-            _this.admin.updateScroll();
+            _this.resizeEditor();
         });
     };
 
     MapSVGAdminCssController.prototype.resizeEditor = function(){
-        this.view.find('.CodeMirror')[0].CodeMirror.setSize(null, this.contentView.height());
+        this.view.find('.CodeMirror')[0].CodeMirror.setSize(null, this.contentWrap.height());
+        this.view.find('.CodeMirror').height(this.contentWrap.height());
     };
 
 
     MapSVGAdminCssController.prototype.highlighDefaultCss = function(){
         var _this = this;
-        var minLines = 10;
         _this.exampleCode = CodeMirror.fromTextArea($('#mapsvg-css-default-editor')[0], {
             mode: 'css',
             lineNumbers: true,
             matchBrackets: true,
             readOnly: true
         });
-        _this.admin.updateScroll();
-        waiting = setTimeout(function(){_this.resizeEditor();}, 500);
+        _this.resizeEditor();
 
     };
 

@@ -12,7 +12,7 @@ var pluginRootURL =  myScript.join('/')+'/';
         // Get plugin's path
     };
 
-    parseBoolean = function (string) {
+    MapSVG.parseBoolean = function (string) {
         switch (String(string).toLowerCase()) {
             case "on":
             case "true":
@@ -105,12 +105,12 @@ var pluginRootURL =  myScript.join('/')+'/';
             this.marker = this.value || null;
             this.name = 'marker';
             this.db_type = 'text';
-            this.isLink = options.isLink!==undefined ? parseBoolean(options.isLink) : false;
+            this.isLink = options.isLink!==undefined ? MapSVG.parseBoolean(options.isLink) : false;
             this.urlField = options.urlField || null;
         }else if(this.type == 'post'){
             if(_this.formBuilder.admin) this.post_types = this.formBuilder.admin.getPostTypes();
             this.post_type = options.post_type || this.post_types[0];
-            this.add_fields = parseBoolean(options.add_fields);
+            this.add_fields = MapSVG.parseBoolean(options.add_fields);
             this.db_type = 'int(11)';
             this.name = 'post_id';
             this.post_id = options.post_id;
@@ -124,6 +124,18 @@ var pluginRootURL =  myScript.join('/')+'/';
                     {label: 'Option one', name: 'option_one', value: 1},
                     {label: 'Option two', name: 'option_two', value: 2}
                 ];
+            if(this.type=='select'){
+                this.multiselect = options.multiselect;
+                this.optionsGrouped = options.optionsGrouped;
+                this.db_type = this.multiselect ? 'text' : 'varchar(255)';
+            }
+            this.optionsDict = options.optionsDict || {};
+            if(!this.optionsDict){
+                this.options.forEach(function(o){
+                    _this.optionsDict[o.value] = o.label;
+                });
+            }
+
         }else if(this.type=='image') {
             this.button_text = options.button_text || 'Browse...';
             this.db_type = 'text';
@@ -137,6 +149,11 @@ var pluginRootURL =  myScript.join('/')+'/';
                     {label: 'Enabled', value: 1, color: '', disabled: false},
                     {label: 'Disabled', value: 0,  color: '', disabled: true}
                 ];
+        }else if(this.type == 'date'){
+            if(_this.formBuilder.admin)
+                this.languages = ['en-GB','ar','az','bg','bs','ca','cs','cy','da','de','el','es','et','eu','fa','fi','fo','fr','gl','he','hr','hu','hy','id','is','it','ja','ka','kh','kk','kr','lt','lv','mk','ms','nb','nl','nl-BE','no','pl','pt-BR','pt','ro','rs','rs-latin','ru','sk','sl','sq','sr','sr-latin','sv','sw','th','tr','uk','vi','zh-CN','zh-TW'];
+            this.db_type = 'varchar(50)';
+            this.language = options.language;
         }
 
         this.label       = this.label || (options.label === undefined ? 'Label' : options.label);
@@ -144,6 +161,7 @@ var pluginRootURL =  myScript.join('/')+'/';
 
 
         this.help = options.help || '';
+        this.placeholder = options.placeholder;
 
         var t = this.type;
 
@@ -175,6 +193,14 @@ var pluginRootURL =  myScript.join('/')+'/';
                     $(this).select2('open');
                 });
         }
+        if($().colorpicker) {
+            this.views.result.find('.cpicker').colorpicker().on('changeColor.colorpicker', function (event) {
+                var input = $(this).find('input');
+                if (input.val() == '')
+                    $(this).find('i').css({'background-color': ''});
+            });
+
+        }
         // if(this.autobr){
         //     this.value = this.value.replace(/\n/g,'<br />');
         //     var updateTextarea = function(codemirror, changeobj){
@@ -187,6 +213,12 @@ var pluginRootURL =  myScript.join('/')+'/';
         //
         //
         // }
+        if(this.html){
+            var txt = this.views.result.find('textarea')[0];
+            this.editor = CodeMirror.fromTextArea(txt, {mode: {name: "handlebars", base: "text/html"}, matchBrackets: true, lineNumbers: true});
+            if(_this.formBuilder.admin)
+                this.editor.on('change', this.setTextareaValue);
+        }
 
         if(this.type=='image'){
             this.images = this.value || [];
@@ -199,6 +231,13 @@ var pluginRootURL =  myScript.join('/')+'/';
         }
         this.setEventHandlers();
     }
+    FormElement.prototype.setTextareaValue = function(codemirror, changeobj){
+        var handler =  codemirror.getValue();
+        var textarea = $(codemirror.getTextArea());
+        textarea.val(handler).trigger('change');
+    };
+
+
     FormElement.prototype.setEventHandlers = function() {
         var _this = this;
 
@@ -216,10 +255,21 @@ var pluginRootURL =  myScript.join('/')+'/';
                         return false;
                     var attachments = _this.formBuilder.mediaUploader.state().get('selection').toJSON();
                     attachments.forEach(function(img){
-                        image = {};
+                        var image = {sizes: {}};
                         for (var type in img.sizes){
                             image[type] = img.sizes[type].url;
+                            image.sizes[type] = {width: img.sizes[type].width, height: img.sizes[type].height};
                         }
+                        if(!image.thumbnail){
+                            image.thumbnail = image.full;
+                            image.sizes.thumbnail = {width: img.sizes.full.width, height: img.sizes.full.height};
+                        }
+                        if(!image.medium){
+                            image.medium = image.full;
+                            image.sizes.medium = {width: img.sizes.full.width, height: img.sizes.full.height};
+                        }
+                        //image.title = img.title;
+                        //image.description = img.description;
                         _this.images.push(image);
                     });
                     _this.redrawImages();
@@ -243,7 +293,7 @@ var pluginRootURL =  myScript.join('/')+'/';
                 _this.sortable = new Sortable(imageDOM[0], {
                     animation: 150,
                     onStart: function(){
-                        // $('#mapsvg-data-form-view').addClass('sorting');
+                        $('#mapsvg-data-form-view').addClass('sorting');
                     },
                     onEnd: function(evt){
                         _this.images = [];
@@ -308,11 +358,128 @@ var pluginRootURL =  myScript.join('/')+'/';
                     return repo.post_title || repo.text;
                 }
 
+                // var locations = new Bloodhound({
+                //     datumTokenizer: Bloodhound.tokenizers.obj.whitespace('formatted_address'),
+                //     queryTokenizer: Bloodhound.tokenizers.whitespace,
+                //     remote: {
+                //         url: ajaxurl+'?action=mapsvg_search_posts&query=%QUERY%&post_type='+_this.post_type,
+                //         wildcard: '%QUERY%',
+                //         transform: function(response) {
+                //             return response;
+                //         },
+                //         rateLimitWait: 600
+                //     }
+                // });
+                // var tH = _this.views.result.find('.typeahead').typeahead(null, {
+                //     name: 'post_choose',
+                //     display: 'post_title',
+                //     source: locations,
+                //     minLength: 2
+                // }).on('typeahead:select',function(ev,item){
+                //     var src = $('#mapsvg-geocode img').attr('src');
+                //     _this.views.result.find('input[name="post_id"]').val(item.id);
+                //
+                // });
             }
             if(this.type == 'marker'){
+                // Google geocoding
+                if(_this.formBuilder.mapsvg.isGeo()){
+
+                    // this.views.result.find('.mapsvg-marker-image-btn-trigger img').attr('src', window.defaultMarkerImage || window.mapsvgMarkerImages[0].url);
+
+                    var locations = new Bloodhound({
+                        datumTokenizer: Bloodhound.tokenizers.obj.whitespace('formatted_address'),
+                        queryTokenizer: Bloodhound.tokenizers.whitespace,
+                        remote: {
+                            url: 'https://maps.googleapis.com/maps/api/geocode/json?address=%QUERY%&sensor=true'+(_this.formBuilder.mapsvg.getData().options.googleMaps.apiKey?'&key='+_this.formBuilder.mapsvg.getData().options.googleMaps.apiKey:''),
+                            wildcard: '%QUERY%',
+                            transform: function(response) {
+                                if(response.error_message){
+                                    alert(response.error_message);
+                                }
+                                return response.results;
+                            },
+                            rateLimitWait: 600
+                        }
+                    });
+                    var thContainer = this.views.result.find('.typeahead');
+                    var tH = thContainer.typeahead(null, {
+                        name: 'mapsvg-addresses',
+                        display: 'formatted_address',
+                        source: locations,
+                        minLength: 2
+                    });
+                    thContainer.on('typeahead:select',function(ev,item){
+                        _this.marker && _this.deleteMarker();
+
+                        var newMarker = {
+                            geoCoords: [item.geometry.location.lat,item.geometry.location.lng],
+                            attached: true, // all "attached" to database markers are deleted before saving map settings
+                            isLink: _this.isLink,
+                            urlField: _this.urlField
+                        };
+                        if(window.defaultMarkerImage){
+                            newMarker.src = window.defaultMarkerImage
+                        }
+                        _this.formBuilder.mapsvg.markerAdd(newMarker,
+                            function(marker){
+                                _this.marker = marker;
+                                _this.formBuilder.mapsvg.setEditingMarker(marker.id);
+                                _this.formBuilder.marker = marker;
+                                _this.renderMarker(marker);
+                            }
+                        );
+                        thContainer.typeahead('val', '');
+
+                    });
+                }
+
+                // _this.views.result.on('click','.mapsvg-link-btn',function(e){
+                //     e.preventDefault();
+                //     var cont = $(this).parent();
+                //     var btn = $(this);
+                //     var row = $(this).closest('tr');
+                //     var marker_id = _this.marker.id;
+                //     var marker = _this.formBuilder.mapsvg.getMarker(marker_id);
+                //     var oldUrl = marker.href;
+                //     var input = $('<input class="link-editable form-control" value="'+(marker.href||'')+'"/>');
+                //     cont.append(input);
+                //     btn.addClass('opened');
+                //     input.select();
+                //     input.on('blur',function(){
+                //         var newUrl = $(this).val();
+                //         if(newUrl!=oldUrl){
+                //             marker.update({href: newUrl});
+                //             if(newUrl.length)
+                //                 btn.addClass('active');
+                //             else
+                //                 btn.removeClass('active');
+                //         }
+                //         $(this).off().remove();
+                //         btn.removeClass('opened')
+                //     }).on('keypress', function(e){
+                //         if (e.which == 13 || event.keyCode == 13) {
+                //             e.preventDefault();
+                //             $(this).blur().trigger('blur');
+                //         }
+                //     });
+                // });
+
+                // _this.views.result.on('change','.mapsvg-marker-id',function(){
+                //     _this.formBuilder.markerIdChanged = true;
+                // });
+                // _this.views.result.on('keypress','.mapsvg-marker-id',function(e){
+                //     if (e.which == 13 || event.keyCode == 13) {
+                //         e.preventDefault();
+                //         // todo check id
+                //         _this.marker.update($(this).val());
+                //         $(this).blur();
+                //     }
+                // });
 
                 _this.views.result.on('click','.mapsvg-marker-image-btn-trigger',function(e){
-                    _this.showMarkerSelector.call(_this, $(this), e);
+                    $(this).toggleClass('active');
+                    _this.toggleMarkerSelector.call(_this, $(this), e);
                 });
 
                 _this.views.result.on('click','.mapsvg-marker-delete',function(e){
@@ -325,22 +492,36 @@ var pluginRootURL =  myScript.join('/')+'/';
         }
     };
 
-    FormElement.prototype.showMarkerSelector = function(jQueryObj, e){
+
+    FormElement.prototype.toggleMarkerSelector = function(jQueryObj, e){
         e.preventDefault();
         var _this = this;
+        if(_this.markerSelector && _this.markerSelector.is(':visible')){
+            _this.markerSelector.hide();
+            return;
+        }
+        if(_this.markerSelector && _this.markerSelector.not(':visible')){
+            _this.markerSelector.show();
+            return;
+        }
+
         _this.markerImageButton = jQueryObj.find('img');
         var currentImage = _this.markerImageButton.attr('src');
         var images = window.markerImages.map(function(image){
             return '<button class="btn btn-default mapsvg-marker-image-btn mapsvg-marker-image-btn-choose '+(currentImage==image.url?'active':'')+'"><img src="'+image.url+'" /></button>';
         });
 
+        if(!_this.markerSelector){
+            _this.markerSelector = _this.views.result.find('.mapsvg-marker-image-selector');
+        }
+
         // delete previous marker image selector and reset events
         if(_this.markerSelector){
-            _this.markerSelector.popover('destroy');
+            _this.markerSelector.empty();
         }
 
         // create new markers image selector
-        _this.markerSelector = jQueryObj;
+        // _this.markerSelector = jQueryObj;
         _this.formBuilder.markerSelector = _this.markerSelector;
 
         // attach Marker object to the selector
@@ -350,24 +531,27 @@ var pluginRootURL =  myScript.join('/')+'/';
             _this.markerSelector.data('marker', null);
         }
 
+        _this.markerSelector.html(images.join(''));
 
         // show popover with selector
-        _this.markerSelector.popover({
-            // container: '#mapsvg-popover-iso',
-            content: images.join(''),
-            html: true,
-            placement: 'bottom',
-            template: '<div class="popover mapsvg-markers-list" role="tooltip"><div class="arrow"></div><div class="popover-content"></div></div>'
-        }).popover('show');
-        // set event handlers on image choose
-        _this.markerSelector.data('bs.popover').tip().on('click', '.mapsvg-marker-image-btn-choose',function(e){
+        // _this.markerSelector.popover({
+        //     // container: '#mapsvg-popover-iso',
+        //     content: images.join(''),
+        //     html: true,
+        //     placement: 'bottom',
+        //     template: '<div class="popover mapsvg-markers-list" role="tooltip"><div class="arrow"></div><div class="popover-content"></div></div>'
+        // }).popover('show');
+        // // set event handlers on image choose
+        _this.markerSelector.on('click', '.mapsvg-marker-image-btn-choose',function(e){
             e.preventDefault();
             var src = $(this).find('img').attr('src');
-            if(_this.markerSelector.data('marker')){
-                var marker = _this.formBuilder.mapsvg.getMarker(_this.markerSelector.data('marker').id);
+
+            if(_this.formBuilder.marker){
+                var marker = _this.formBuilder.mapsvg.getMarker(_this.formBuilder.marker.id);
                 marker.setSrc(src);
             }
-            _this.markerSelector.popover('destroy');
+            _this.markerSelector.hide();
+            _this.views.result.find('.mapsvg-marker-image-btn-trigger').toggleClass('active',false);
             _this.markerImageButton.attr('src',src);
             window.defaultMarkerImage = src;
         });
@@ -382,9 +566,9 @@ var pluginRootURL =  myScript.join('/')+'/';
         _this.views.result.find('.mapsvg-new-marker').hide();
         _this.views.result.find('.mapsvg-marker-id').attr('disabled','disabled');
     };
-    FormElement.prototype.renderMarker = function(marker){
+    FormElement.prototype.renderMarker = function(_marker){
         var _this = this;
-        marker = this.formBuilder.mapsvg.getMarker(marker.id) || this.formBuilder.marker;
+        marker = this.formBuilder.mapsvg.getMarker(_marker.id) || this.formBuilder.marker;
         if(!marker)
             return;
         if(marker){
@@ -414,6 +598,8 @@ var pluginRootURL =  myScript.join('/')+'/';
             _this.views.result.empty().remove();
             _this.views.edit.empty().remove();
             _this.formBuilder.delete(_this);
+        }).on('keyup change paste','.mapsvg-edit-status-row input',function(){
+            _this.mayBeAddStatusRow();
         });
 
 
@@ -529,6 +715,7 @@ var pluginRootURL =  myScript.join('/')+'/';
                 _this.options[index] = _this.options[index] || {label: '',value: '', color: '', disabled: false};
                 _this.options[index]['color'] = input.val();
             });
+            _this.mayBeAddStatusRow();
         }
         this.views.edit.find('.mapsvg-onoff').bootstrapToggle({
             onstyle: 'default',
@@ -536,7 +723,35 @@ var pluginRootURL =  myScript.join('/')+'/';
         });
         this.setEditorEventHandlers();
     };
+    FormElement.prototype.mayBeAddStatusRow = function(){
+        var _this = this;
+        this.templates.editStatusRow = this.templates.editStatusRow || $($('#mapsvg-edit-status-row').html());
+        // if there's something in the last status edit field, add +1 status row
+        var z = _this.views.edit.find('.mapsvg-edit-status-label:last-child');
+        if(z && z.last() && z.last().val() && z.last().val().trim().length){
+            var newRow = this.templates.editStatusRow.clone();
+            newRow.insertAfter(_this.views.edit.find('.mapsvg-edit-status-row:last-child'));
+            newRow.find('.cpicker').colorpicker().on('changeColor.colorpicker', function(event){
+                var input = $(this).find('input');
+                var index = $(this).closest('tr').index();
+                if(input.val() == '')
+                    $(this).find('i').css({'background-color': ''});
+                _this.options[index] = _this.options[index] || {label: '',value: '', color: '', disabled: false};
+                _this.options[index]['color'] = input.val();
+            });
+        }
+        var rows = _this.views.edit.find('.mapsvg-edit-status-row');
+        var row1 = rows.eq( rows.length-2 );
+        var row2 = rows.eq( rows.length-1 );
 
+        if( row1.length && row2.length &&
+        !(row1.find('input:eq(0)').val().trim() || row1.find('input:eq(1)').val().trim() || row1.find('input:eq(2)').val().trim())
+        &&
+        !(row2.find('input:eq(0)').val().trim() || row2.find('input:eq(1)').val().trim() || row2.find('input:eq(2)').val().trim())
+        ){
+            row2.remove();
+        }
+    };
     FormElement.prototype.getSchema = function() {
 
         var _this = this;
@@ -548,7 +763,15 @@ var pluginRootURL =  myScript.join('/')+'/';
             name: this.name,
             value: this.value,
             searchable: MapSVG.parseBoolean(this.searchable)
+
         };
+
+        if(this.type == 'select'){
+            data.multiselect = MapSVG.parseBoolean(this.multiselect);
+            if(data.multiselect)
+                data.db_type = 'text';
+            data.optionsGrouped = this.optionsGrouped;
+        }
 
         if (this.options) {
             var opts = $.extend(true, {},{options: this.options});
@@ -581,15 +804,19 @@ var pluginRootURL =  myScript.join('/')+'/';
             data.button_text = this.button_text;
         }
         if (this.type == 'marker') {
-            data.isLink = parseBoolean(this.isLink);
+            data.isLink = MapSVG.parseBoolean(this.isLink);
             data.urlField = this.urlField;
         }
         if (this.type == 'post') {
             data.post_type = this.post_type;
             data.add_fields = this.add_fields;
         }
+        if (this.type == 'date') {
+            data.language = this.language;
+        }
         if(this.type == 'textarea'){
             data.autobr = this.autobr;
+            data.html = this.html;
         }
 
         if(this.checkboxLabel){
@@ -625,6 +852,11 @@ var pluginRootURL =  myScript.join('/')+'/';
             data.post = this.post;
             data.add_fields = this.add_fields || 0;
         }
+        if(this.type == 'date'){
+            if(this.formBuilder.admin)
+                data.languages = this.languages;
+            data.language = this.language;
+        }
         if(this.type == 'marker'){
             data.marker = this.marker;
             data.isLink = this.isLink;
@@ -632,6 +864,7 @@ var pluginRootURL =  myScript.join('/')+'/';
             data.fields = this.formBuilder.mapsvg.database.getColumns({type: 'text'});
         }
         if(this.type == 'textarea') {
+            data.html = this.html;
         }
         data.databaseFields = this.databaseFields;
         data.regionFields = this.regionFields;
@@ -677,6 +910,14 @@ var pluginRootURL =  myScript.join('/')+'/';
                     $(this).select2('open');
                 });
         }
+        if($().colorpicker) {
+            this.view.find('.cpicker').colorpicker().on('changeColor.colorpicker', function (event) {
+                var input = $(this).find('input');
+                if (input.val() == '')
+                    $(this).find('i').css({'background-color': ''});
+            });
+        }
+
     };
 
     var FormBuilder = function(options) {
@@ -698,12 +939,13 @@ var pluginRootURL =  myScript.join('/')+'/';
         this.data          = options.data || {};
         this.eventHandlers = options.events;
         this.template      = 'form-builder';
+        this.closeOnSave   = options.closeOnSave !== true ? false : true;
+        this.newRecord     = options.newRecord !== true ? false : true;
         // this.id            = this.data.id || null;
 
 
-        this.types         = options.types || ['text', 'textarea', 'checkbox', 'radio', 'select', 'image', 'region', 'marker', 'post'];
+        this.types         = options.types || ['text', 'textarea', 'checkbox', 'radio', 'select', 'image', 'region', 'marker', 'post', 'date'];
         this.disabledTypes = options.disabledTypes || [];
-
 
         this.templates = {};
         this.elements = {};
@@ -765,11 +1007,27 @@ var pluginRootURL =  myScript.join('/')+'/';
     };
 
     FormBuilder.prototype.viewDidLoad = function(){
+        _this.formControls.forEach(function(control) {
+            if(control.html){
+                var txt = control.views.result.find('textarea')[0];
+                control.htmlEditor = CodeMirror.fromTextArea(txt, {mode: {name: "handlebars", base: "text/html"}, matchBrackets: true, lineNumbers: true});
+            }
+        });
     };
 
     FormBuilder.prototype.setEventHandlers = function(){
 
         var _this = this;
+
+        $(window).off('keydown.form.mapsvg').on('keydown.form.mapsvg', function(e) {
+            if(MapSVG.formBuilder){
+                if((e.metaKey||e.ctrlKey) && e.keyCode == 13)
+                    MapSVG.formBuilder.save();
+                else if(e.keyCode == 27)
+                    MapSVG.formBuilder.close();
+            }
+        });
+
 
         if(this.editMode){
             this.view.on('click','#mapsvg-data-buttons-add button',function(e){
@@ -868,11 +1126,10 @@ var pluginRootURL =  myScript.join('/')+'/';
                 _this.close();
             });
         }
-
-        $(window).off('resize.formbuilder');
-        $(window).on('resize.formbuilder', function(){
+        new MapSVG.ResizeSensor(this.view[0], function(){
             _this.scrollApi && _this.scrollApi.reinitialise();
         });
+
 
     };
     FormBuilder.prototype.save = function(){
@@ -890,20 +1147,14 @@ var pluginRootURL =  myScript.join('/')+'/';
         var data = _this.getData();
 
 
-        if(data.id != undefined){
-            // update records
-            _this.eventHandlers.update && _this.eventHandlers.update(data);
-            // if(!_this.admin.isMetabox && _this.marker)
-            //     _this.admin.getData().controllers.markers.addMarker(_this.marker);
-        }else{
-            // new records, save
-            _this.eventHandlers.save && _this.eventHandlers.save(data);
-            // if(!_this.admin.isMetabox && _this.marker)
-            //     _this.admin.getData().controllers.markers.addMarker(_this.marker);
-            _this.redraw();
-            // _this.elements.containers.form_view.prepend('');
-            $.growl.notice({title: 'OK', message: 'Record added'});
-        }
+
+        _this.eventHandlers.save && _this.eventHandlers.save.call(_this, data);
+
+        // if(!newRecord){
+        // }else{
+        //     _this.redraw();
+        //     _this.saved = true;
+        // }
     };
     FormBuilder.prototype.getData = function(){
 
@@ -941,6 +1192,11 @@ var pluginRootURL =  myScript.join('/')+'/';
                 } else {
                     data.regions = '';
                 }
+            }
+            if(control.type == 'select' && control.multiselect && data[control.name] && data[control.name].length) {
+                data[control.name] = data[control.name].map(function(value){
+                    return {value: value, label: control.optionsDict[value]};
+                });
             }
         });
 
@@ -1015,20 +1271,20 @@ var pluginRootURL =  myScript.join('/')+'/';
             if(_this.admin && _this.admin.isMetabox && elem.type == 'post'){
 
             }else{
-                elem.value = _this.data ? _this.data[elem.name] : null;
+                elem.value = _this.data ? _this.data[elem.name] : elem.value!==undefined?elem.value:null ;
 
                 if(elem.type=='marker' && !_this.editMode){
 
                     // add Marker Object into formElement
                     if(elem.value && elem.value.id){
-                        _this.marker = elem.value;
+                        _this.marker = _this.mapsvg.getMarker(elem.value.id).getOptions();
                         _this.mapsvg.setEditingMarker(_this.marker.id);
                     }
                     _this.admin && _this.admin.setMode && _this.admin.setMode('editMarkers');
                     _this.admin && _this.admin.enableMarkersMode(true);
 
                     _this.mapsvg.setMarkerEditHandler(function(){
-                        _this.marker = this;
+                        _this.marker = this.getOptions();
                         _this.mapsvg.setEditingMarker(this.id);
                         formElement.renderMarker(_this.marker);
                     });
@@ -1048,6 +1304,9 @@ var pluginRootURL =  myScript.join('/')+'/';
                 if(_this.admin && !_this.admin.isMetabox){
                     _this.add({type: 'save'});
                 }
+                // if(_this.filtersMode){
+                //     _this.add({type: 'ok'});
+                // }
             }
         }
 
@@ -1076,6 +1335,8 @@ var pluginRootURL =  myScript.join('/')+'/';
             el && el.CodeMirror.refresh();
         });
         _this.setEventHandlers();
+        _this.eventHandlers.init && _this.eventHandlers.init(_this.data);
+
     };
     FormBuilder.prototype.delete = function(formElement){
         var _this = this;
@@ -1102,6 +1363,17 @@ var pluginRootURL =  myScript.join('/')+'/';
             }
         }
 
+        if(params.type == 'date'){
+            MapSVG.datepicker = MapSVG.datepicker || {};
+            if(!MapSVG.datepicker[params.language]){
+                $.get(mapsvg_paths.root+'js/datepicker-locales/bootstrap-datepicker.'+(params.language||'en-GB')+'.min.js', function(data){
+                   eval(data);
+                });
+                // var script = document.createElement('script');
+                // script.src = mapsvg_paths.root+'js/datepicker-locales/bootstrap-datepicker.'+params.language+'.min.js';
+                MapSVG.datepicker[params.language] = true;
+            }
+        }
         var formElement = new FormElement(params, _this);
         _this.formControls.push(formElement);
         _this.elements.containers.form_view.append(formElement.views.result);
@@ -1139,17 +1411,19 @@ var pluginRootURL =  myScript.join('/')+'/';
 
         // $('body').off('keydown.mapsvg');
 
-        if(_this.data.id == undefined && _this.marker){
-            var marker = _this.mapsvg.getMarker(_this.marker.id);
-            marker.onChange = null;
-            _this.mapsvg.markerDelete(_this.marker);
-        }
+        if(!_this.saved){
+            if(_this.data.id == undefined && _this.marker){
+                var marker = _this.mapsvg.getMarker(_this.marker.id);
+                marker.onChange = null;
+                _this.mapsvg.markerDelete(_this.marker);
+            }
 
-        if(_this.marker){
-            var editingMarker = _this.mapsvg.getEditingMarker();
-            if (editingMarker){
-                editingMarker.update(_this.marker);
-                _this.mapsvg.unsetEditingMarker();
+            if(_this.marker){
+                var editingMarker = _this.mapsvg.getEditingMarker();
+                if (editingMarker){
+                    editingMarker.update(_this.marker);
+                    _this.mapsvg.unsetEditingMarker();
+                }
             }
         }
 
@@ -1160,6 +1434,7 @@ var pluginRootURL =  myScript.join('/')+'/';
                 sel.select2('destroy');
             }
         }
+
         var cm = _this.view.find('.CodeMirror');
         if(cm.length){
             cm.empty().remove();

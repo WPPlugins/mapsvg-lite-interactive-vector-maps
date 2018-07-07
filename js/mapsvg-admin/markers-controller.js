@@ -169,7 +169,7 @@
         // this.view.on('click','.mapsvg-data-btn',function(e){
         //     e.preventDefault();
         //     var id = $(this).closest('tr').data('marker-id');
-        //     $('#myTab a[href="#tab_database"]').tab('show');
+        //     $('#mapsvg-tabs-menu a[href="#tab_database"]').tab('show');
         //     $('#mapsvg-data-search').val(id).trigger('keyup');
         // })
 

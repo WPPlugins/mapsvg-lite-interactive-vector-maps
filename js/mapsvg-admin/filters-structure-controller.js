@@ -27,7 +27,7 @@
                     saveSchema: function(options){
                         if(_this.mapsvg.id){
                             _this.filtersSchema.setSchema(options);
-                            $.growl.notice({title: 'OK', message: 'Settings saved'});
+                            $.growl.notice({title: '', message: 'Settings saved'});
                             _this.admin.save();
                         }else{
                             _this.admin.save().done(function(){

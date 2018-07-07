@@ -256,7 +256,7 @@
         this.view.on('click','.mapsvg-data-btn',function(e){
             e.preventDefault();
             var id = $(this).closest('tr').data('region-id');
-            $('#myTab a[href="#tab_database"]').tab('show');
+            $('#mapsvg-tabs-menu a[href="#tab_database"]').tab('show');
             $('#mapsvg-data-search').val(id).trigger('keyup');
         });
     };
@@ -277,7 +277,7 @@
 
         var newRow = $(_this.templates.item(d));
 
-        row = row || $('#mapsvg-region-'+obj.id_no_spaces);
+        row = row || $('#mapsvg-region-'+obj.id_no_spaces.replace(/(:|\(|\)|\.|\[|\]|,|=|@)/g, '\\$1'));
         row.replaceWith( newRow );
         newRow.addClass('mapsvg-row-updated');
 
@@ -290,7 +290,7 @@
     MapSVGAdminRegionsListController.prototype.editRegion = function(region, scrollTo){
         var _this = this;
 
-        var row = _this.view.find('#mapsvg-region-'+region.id_no_spaces);
+        var row = _this.view.find('#mapsvg-region-'+region.id_no_spaces.replace(/(:|\(|\)|\.|\[|\]|,|=|@)/g, '\\$1'));
 
         if(_this.tableDataActiveRow)
             _this.tableDataActiveRow.removeClass('mapsvg-row-selected');
@@ -353,8 +353,9 @@
             data: obj,
             admin: _this.admin,
             events: {
-                update: function(data){
+                save: function(data) {
                     _this.updateDataObject(data);
+                    this.close();
                 },
                 close: function(){ _this.closeFormHandler() }
             }
