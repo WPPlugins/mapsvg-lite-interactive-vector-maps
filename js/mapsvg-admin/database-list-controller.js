@@ -271,6 +271,8 @@
                 obj.marker.setObject(obj);
             }
             // _this.mapsvg.reloadDataObjects();
+            _this.mapsvg.showMarkers();
+            _this.mapsvg.hideMarkersExceptOne();
         }).fail(function(){
             $.growl.error({title: 'Server error', message: 'Can\'t create object'});
             row.remove();

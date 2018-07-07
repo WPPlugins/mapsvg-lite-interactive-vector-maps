@@ -10,6 +10,7 @@
 var MapSVG = {};
 window.MapSVG = MapSVG;
 MapSVG.templatesLoaded = {};
+MapSVG.urls = mapsvg_paths;
 (function($, window, MapSVG){
 
     MapSVG.get = function(index){
@@ -66,6 +67,7 @@ MapSVG.templatesLoaded = {};
         if (obj == undefined) {
             return String(obj);
         } else if (typeof(obj) == "object" && (obj.join == undefined)) {
+            var prop;
             for (prop in obj) {
                 if (obj.hasOwnProperty(prop)){
                     var key = prop.search(/[^a-zA-Z]+/) === -1 ?  prop : "'"+prop+"'";
@@ -76,6 +78,7 @@ MapSVG.templatesLoaded = {};
 
             //is array
         } else if (typeof(obj) == "object" && !(obj.join == undefined)) {
+            var prop;
             for(prop in obj) {
                 string.push(MapSVG.convertToText(obj[prop]));
             }
@@ -143,7 +146,7 @@ MapSVG.templatesLoaded = {};
     };
     MapObject.prototype.getComputedStyle = function(prop, node){
         node = node || this.node[0];
-
+        var _p1,_p2;
         if(_p1 = node.getAttribute(prop)){
             return _p1;
         }else if(_p2 = node.getAttribute('style')){
@@ -169,6 +172,7 @@ MapSVG.templatesLoaded = {};
             return undefined;
     };
     MapObject.prototype.getStyle = function(prop){
+        var _p1, _p2;
         if(_p1 = this.attr(prop)){
             return _p1;
 
@@ -383,7 +387,7 @@ MapSVG.templatesLoaded = {};
     Region.prototype.setFill = function(fill){
 
         if(fill){
-            regions = {};
+            var regions = {};
             regions[this.id] = {fill: fill};
             $.extend(true, this.globalOptions, {regions: regions});
         }else if(!fill && fill!==undefined && this.globalOptions.regions && this.globalOptions.regions[this.id] && this.globalOptions.regions[this.id].fill){
@@ -458,6 +462,7 @@ MapSVG.templatesLoaded = {};
         !skipSetFill && this.setFill();
     };
     Region.prototype.setStatus = function(status){
+        var statusOptions;
         if(statusOptions = this.globalOptions.regionStatuses && this.globalOptions.regionStatuses[status]){
             this.status = status;
             this.setDisabled(statusOptions.disabled, true);
@@ -500,12 +505,6 @@ MapSVG.templatesLoaded = {};
         this.node.css({'fill' : this.default_attr.fill});
         this.selected = false;
     };
-
-    DBObject = function(){
-
-    };
-
-
 
     //
     // MARKER
@@ -672,7 +671,7 @@ MapSVG.templatesLoaded = {};
         return [markerX, markerY];
     };
     Marker.prototype.drag = function(startCoords, scale, endCallback, clickCallback){
-        _this = this;
+        var _this = this;
         this.ox = this.x;
         this.oy = this.y;
 
@@ -722,20 +721,20 @@ MapSVG.templatesLoaded = {};
     var globalID  = 0;
     var userAgent = navigator.userAgent.toLowerCase();
 
-    // Get plugin's path
-    var scripts       = document.getElementsByTagName('script');
-    var myScript      = scripts[scripts.length - 1].src.split('/');
-    myScript.pop();
-    var pluginJSURL   =  myScript.join('/')+'/';
-    myScript.pop();
-    var pluginRootURL =  myScript.join('/')+'/';
-    var pluginCSSURL   =  pluginRootURL+'css/';
-
-    MapSVG.urls = {
-        js: pluginJSURL,
-        css: pluginCSSURL,
-        root: pluginRootURL
-    };
+    // // Get plugin's path
+    // var scripts       = document.getElementsByTagName('script');
+    // var myScript      = scripts[scripts.length - 1].src.split('/');
+    // myScript.pop();
+    // var pluginJSURL   =  myScript.join('/')+'/';
+    // myScript.pop();
+    // var pluginRootURL =  myScript.join('/')+'/';
+    // var pluginCSSURL   =  pluginRootURL+'css/';
+    //
+    // MapSVG.urls = {
+    //     js: pluginJSURL,
+    //     css: pluginCSSURL,
+    //     root: pluginRootURL
+    // };
 
 
 
@@ -908,7 +907,7 @@ MapSVG.templatesLoaded = {};
     };
 
     // Default marker style
-    var markerOptions = {'src': pluginRootURL+'markers/pin1_red.png'};
+    var markerOptions = {'src': MapSVG.urls.root+'markers/pin1_red.png'};
 
 
     /** Main Class **/
@@ -1022,7 +1021,7 @@ MapSVG.templatesLoaded = {};
 
             },
             getCssUrl: function(){
-                return pluginCSSURL+'mapsvg.css';
+                return MapSVG.urls.root+'css/mapsvg.css';
             },
             mouseCoords : mouseCoords,
             isGeo: function(){
@@ -1730,13 +1729,13 @@ MapSVG.templatesLoaded = {};
             },
             setGaugeGradientCSS: function(){
                 _data.$gauge.gradient.css({
-                    background: _data.options.gauge.colors.low,
-                    background: '-moz-linear-gradient(left, ' + _data.options.gauge.colors.low + ' 1%,' + _data.options.gauge.colors.high + ' 100%)',
-                    background: '-webkit-gradient(linear, left top, right top, color-stop(1%,' + _data.options.gauge.colors.low + '), color-stop(100%,' + _data.options.gauge.colors.high + '))',
-                    background: '-webkit-linear-gradient(left, ' + _data.options.gauge.colors.low + ' 1%,' + _data.options.gauge.colors.high + ' 100%)',
-                    background: '-o-linear-gradient(left, ' + _data.options.gauge.colors.low + ' 1%,' + _data.options.gauge.colors.high + ' 100% 100%)',
-                    background: '-ms-linear-gradient(left,  ' + _data.options.gauge.colors.low + ' 1%,' + _data.options.gauge.colors.high + ' 100% 100%)',
-                    background: 'linear-gradient(to right,' + _data.options.gauge.colors.low + ' 1%,' + _data.options.gauge.colors.high + ' 100%)',
+                    'background': _data.options.gauge.colors.low,
+                    'background': '-moz-linear-gradient(left, ' + _data.options.gauge.colors.low + ' 1%,' + _data.options.gauge.colors.high + ' 100%)',
+                    'background': '-webkit-gradient(linear, left top, right top, color-stop(1%,' + _data.options.gauge.colors.low + '), color-stop(100%,' + _data.options.gauge.colors.high + '))',
+                    'background': '-webkit-linear-gradient(left, ' + _data.options.gauge.colors.low + ' 1%,' + _data.options.gauge.colors.high + ' 100%)',
+                    'background': '-o-linear-gradient(left, ' + _data.options.gauge.colors.low + ' 1%,' + _data.options.gauge.colors.high + ' 100% 100%)',
+                    'background': '-ms-linear-gradient(left,  ' + _data.options.gauge.colors.low + ' 1%,' + _data.options.gauge.colors.high + ' 100% 100%)',
+                    'background': 'linear-gradient(to right,' + _data.options.gauge.colors.low + ' 1%,' + _data.options.gauge.colors.high + ' 100%)',
                     'filter': 'progid:DXImageTransform.Microsoft.gradient( startColorstr="' + _data.options.gauge.colors.low + '", endColorstr="' + _data.options.gauge.colors.high + '",GradientType=1 )'
                 });
             },
@@ -1890,9 +1889,9 @@ MapSVG.templatesLoaded = {};
             },
             touchZoomStart : function (touchScale){
 
-                touchZoomStart = _data._scale;
+                var touchZoomStart = _data._scale;
                 _data.scale  = _data.scale * zoom_k;
-                zoom   = _data._scale;
+                var zoom   = _data._scale;
                 _data._scale = _data._scale * zoom_k;
 
 
@@ -2130,7 +2129,7 @@ MapSVG.templatesLoaded = {};
 
 
                 if (options.xy || (MapSVG.isNumber(options.x) && MapSVG.isNumber(options.y))){
-                    xy = options.xy || [options.x, options.y];
+                    var xy = options.xy || [options.x, options.y];
                     if(create){
                         xy[0] += _data.scale < 1 ? 1 : 2; // not sure what's happening here but works good
                         xy[1] += 1;
@@ -2150,7 +2149,7 @@ MapSVG.templatesLoaded = {};
 
                     }
                 }else if(options.geoCoords) {
-                    xy = _this.convertGeoToPixel(options.geoCoords);
+                    var xy = _this.convertGeoToPixel(options.geoCoords);
                     xy[0] = xy[0] - options.width / 2 + .3;
                     xy[1] = (xy[1] - options.height) + 1.5;
                 }else{
@@ -2613,7 +2612,7 @@ MapSVG.templatesLoaded = {};
                 return res;
             },
             search: function(str){
-                results = [];
+                var results = [];
                 str = str.toLowerCase();
                 _data.regions.forEach(function(r){
                     if(r.id.toLowerCase().indexOf(str) === 0 || r.id.toLowerCase().indexOf('-'+str) !== -1 || (r.title && r.title.toLowerCase().indexOf(str) === 0))
@@ -2622,7 +2621,7 @@ MapSVG.templatesLoaded = {};
                 return results;
             },
             searchMarkers: function(str){
-                results = [];
+                var results = [];
                 str = str.toLowerCase();
                 _data.markers.forEach(function(m){
                     if(m.id.toLowerCase().indexOf(str) === 0)
@@ -2631,7 +2630,7 @@ MapSVG.templatesLoaded = {};
                 return results;
             },
             searchData: function(field, str){
-                results = [];
+                var results = [];
                 str = str.toLowerCase();
                 _data.options.data.forEach(function(params){
                     for(var i in params){
@@ -2730,6 +2729,18 @@ MapSVG.templatesLoaded = {};
                 }catch(error){
                     console.log("MapSVG user-defined function error: (line "+error.line+"): "+error.message);
                 }
+            },
+            download: function(){
+
+                if(!_data.downloadForm) {
+                    _data.downloadForm = $('<form id="mdownload" action="/wp-content/plugins/mapsvg-dev/download.php" method="POST"><input type="hidden" name="svg_file" value="0" /><input type="hidden" name="svg_title"></form>');
+                    _data.downloadForm.appendTo('body');
+                }
+                _data.downloadForm.find('input[name="svg_file"]').val(_data.$svg.prop('outerHTML'));
+                _data.downloadForm.find('input[name="svg_title"]').val(_data.options.title);
+                setTimeout(function() {
+                    jQuery('#mdownload').submit();
+                }, 500);
             },
             showTooltip : function(tip){
                 if (tip.length){
@@ -3065,7 +3076,7 @@ MapSVG.templatesLoaded = {};
                     url: _data.options.source,
                     success:  function(xmlData){
 
-                        $data = $(xmlData);
+                        var $data = $(xmlData);
 
                         // Default width/height/viewBox from SVG
                         var svgTag               = $data.find('svg');
@@ -3208,8 +3219,7 @@ MapSVG.templatesLoaded = {};
                             perpage   : _data.options.database.pagination.on ? _data.options.database.pagination.perpage : 0,
                             sortBy    : _data.options.menu.sortBy,
                             sortDir   : _data.options.menu.sortDirection,
-                            table     : 'database',
-                            tableName : _data.options.database.table
+                            table     : 'database'
                         }, _this);
                         _data.options.events['databaseLoaded'] && _this.database.on('dataLoaded', _data.options.events['databaseLoaded']);
 
@@ -3227,8 +3237,7 @@ MapSVG.templatesLoaded = {};
                             perpage   :  0,
                             sortBy    : _data.options.menu.sortBy,
                             sortDir   : _data.options.menu.sortDirection,
-                            table     : 'regions',
-                            tableName : mapsvg_wp_prefix+'mapsvg_regions_'+_this.id
+                            table     : 'regions'
                         }, _this);
                         _data.options.events['regionsLoaded'] && _this.regionsDatabase.on('dataLoaded', _data.options.events['regionsLoaded']);
                         _this.regionsDatabase.on('dataLoaded', function(){

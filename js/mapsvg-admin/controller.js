@@ -1,9 +1,9 @@
 // Get plugin's path
-var _scripts       = document.getElementsByTagName('script');
-var _myScript      = _scripts[_scripts.length - 1].src.split('/');
-_myScript.pop();
-var controllersURL   =  _myScript.join('/')+'/';
-var templatesURL   =  controllersURL+'templates/';
+// var _scripts       = document.getElementsByTagName('script');
+// var _myScript      = _scripts[_scripts.length - 1].src.split('/');
+// console.log(_scripts);
+// _myScript.pop();
+// var controllersURL   =  _myScript.join('/')+'/';
 
 (function($, window){
 
@@ -78,7 +78,7 @@ var templatesURL   =  controllersURL+'templates/';
     MapSVGAdminController.prototype._init = function(){
         var _this = this;
         if(!_this.templatesLoaded)
-            $.get(templatesURL+this.name+'.hbs?'+Math.random(), function(data){
+            $.get(MapSVG.urls.templates+this.name+'.hbs?'+Math.random(), function(data){
                 $(data).each(function(index, tmpl){
                     var name = $(tmpl).data('name');
                     if(name){

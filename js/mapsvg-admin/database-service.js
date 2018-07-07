@@ -9,7 +9,6 @@
         this.sortBy         = options.sortBy || null;
         this.sortDir        = options.sortDir || null;
         this.lastChangeTime = Date.now();
-        this.tableName      = options.tableName || null;
         this.rows           = [];
         this.cols           = [];
         this.schemaDict     = {};
@@ -119,14 +118,14 @@
         _this.query.set(params);
 
         // if table isn't created yet then return empty array
-        if(!this.tableName){
-            defer = $.Deferred();
-            var obj = [];
-            defer.promise();
-            defer.success = defer.done;
-            defer.resolve([]);
-            return defer;
-        }
+        // if(!this.tableName){
+        //     defer = $.Deferred();
+        //     var obj = [];
+        //     defer.promise();
+        //     defer.success = defer.done;
+        //     defer.resolve([]);
+        //     return defer;
+        // }
 
         params = _this.query || {};
         var filters = params.filters || null;

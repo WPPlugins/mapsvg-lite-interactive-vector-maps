@@ -429,7 +429,15 @@ var pluginRootURL =  myScript.join('/')+'/';
             if(field && field.options){
                 var options;
                 if(fieldName == 'regions') {
-                    options = field.options.map(function(o){  return o.title+':'+o.id});
+                    if(field.options[0].title && field.options[0].title.length)
+                        field.options.sort(function(a, b) {
+                            if (a.title < b.title)
+                                return -1;
+                            if (a.title > b.title)
+                                return 1;
+                            return 0;
+                        });
+                    options = field.options.map(function(o){  return (o.title||o.id)+':'+o.id});
                 }else{
                     options = field.options.map(function(o){  return o.label+':'+o.value});
                 }
@@ -707,7 +715,7 @@ var pluginRootURL =  myScript.join('/')+'/';
         this.formControls = [];
 
         if(!MapSVG.templatesLoaded[this.template]){
-            $.get(pluginRootURL + 'templates/'+_this.template+'.hbs?'+Math.random(), function (data) {
+            $.get(MapSVG.urls.templates + _this.template+'.hbs?'+Math.random(), function (data) {
                 $(data).appendTo('body');
                 MapSVG.templatesLoaded[_this.template] = true;
                 if(!_this.filtersMode) {
@@ -895,7 +903,6 @@ var pluginRootURL =  myScript.join('/')+'/';
             _this.redraw();
             // _this.elements.containers.form_view.prepend('');
             $.growl.notice({title: 'OK', message: 'Record added'});
-            errors.join('<br />')
         }
     };
     FormBuilder.prototype.getData = function(){
@@ -1140,8 +1147,10 @@ var pluginRootURL =  myScript.join('/')+'/';
 
         if(_this.marker){
             var editingMarker = _this.mapsvg.getEditingMarker();
-            editingMarker.update(_this.marker);
-            _this.mapsvg.unsetEditingMarker();
+            if (editingMarker){
+                editingMarker.update(_this.marker);
+                _this.mapsvg.unsetEditingMarker();
+            }
         }
 
         _this.markerSelector && _this.markerSelector.popover('destroy');

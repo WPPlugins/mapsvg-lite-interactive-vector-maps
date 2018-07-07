@@ -1,11 +1,11 @@
 <?php
 /*
 Plugin Name: MapSVG Lite
-Plugin URI: http://codecanyon.net/item/mapsvg-interactive-vector-maps/2547255?ref=RomanCode
-Description: MapSVG turns any SVG file into interactive map or floorplan
+Plugin URI: http://mapsvg.com
+Description: Interactive Vector Maps (SVG), Google maps, Image maps.
 Author: Roman S. Stepanov
 Author URI: http://codecanyon.net/user/RomanCode
-Version: 3.2.2
+Version: 3.2.3
 */ 
 
 if ( ! defined( 'ABSPATH' ) ) exit; // Exit if accessed directly
@@ -23,7 +23,7 @@ define('MAPSVG_MAPS_UPLOADS_URL', $upload_dir['baseurl'] . '/mapsvg/');
 define('MAPSVG_MAPS_URL', MAPSVG_PLUGIN_URL . 'maps/');
 define('MAPSVG_PINS_DIR', realpath(MAPSVG_PLUGIN_DIR . '/markers'));
 define('MAPSVG_PINS_URL', MAPSVG_PLUGIN_URL . 'markers/');
-define('MAPSVG_VERSION', '3.2.2');
+define('MAPSVG_VERSION', '3.2.3');
 define('MAPSVG_JQUERY_VERSION', '8.0.1');
 define('MAPSVG_JS_BUILDER_VERSION', '5.0.0');
 define('MAPSVG_DB_VERSION', '1.0');
@@ -121,6 +121,7 @@ function mapsvg_add_jscss_common(){
         wp_register_script('mapsvg', MAPSVG_PLUGIN_URL . 'js/mapsvg.js', array('jquery'), rand());
     else
         wp_register_script('mapsvg', MAPSVG_PLUGIN_URL . 'js/mapsvg.min.js', array('jquery'), MAPSVG_JQUERY_VERSION);
+    wp_localize_script('mapsvg','mapsvg_paths',array('root'=>MAPSVG_PLUGIN_URL,'templates'=>MAPSVG_PLUGIN_URL.'js/mapsvg-admin/templates/'));
     wp_enqueue_script('mapsvg');
 }
 
@@ -343,19 +344,18 @@ function mapsvg_print( $atts ){
     if (empty($post->ID))
     return 'Map not found, please check "id" parameter in your shortcode.';
 
-    $data  = '<div id="mapsvg-'.$post->ID.'" class="mapsvg"><div class="mapsvg-copyright">Map created with <a href="http://mapsvg.com/?utm_source=mapsvg_lite_copyright">MapSVG</a></div></div>';
-    $script = '<script type="text/javascript">'."\n";
+    $data  = '<div id="mapsvg-'.$post->ID.'" class="mapsvg"><div class="mapsvg-copyright">Powered by <a href="http://mapsvg.com/?utm_source=mapsvg_lite&utm_medium=copyright-link&utm-campaign=MapSVG-Lite">MapSVG</a></div></div>';
+    $script  = "<script type=\"text/javascript\">";
+    $script .= "jQuery(document).ready(function(){";
     $script .= "MapSVG.version = '".MAPSVG_VERSION."';\n";
+    $script .= 'var mapsvg_options = '.$post->post_content.';';
 
     if(!empty($atts['selected'])){
       $country = str_replace(' ','_', $atts['selected']);
-      $script .= '
-      var mapsvg_options = '.$post->post_content.';
-      jQuery.extend( true, mapsvg_options, {regions: {"'.$country.'": {selected: true}}} );
-      jQuery("#mapsvg-'.$post->ID.'").mapSvg(mapsvg_options);</script>';
-    }else{
-      $script .= 'jQuery(document).ready(function(){jQuery("#mapsvg-'.$post->ID.'").mapSvg('.$post->post_content.');});</script>';
+      $script .= 'jQuery.extend( true, mapsvg_options, {regions: {"'.$country.'": {selected: true}}} );';
     }
+
+    $script .= 'jQuery("#mapsvg-'.$post->ID.'").mapSvg(mapsvg_options);});</script>';
 
     $mapsvg_inline_script[] = $script;
 
@@ -1304,8 +1304,9 @@ function mapsvg_data_get_all(){
     $sortDir = 'DESC';
 
     if(isset($_GET['sortBy']) && !empty($_GET['sortBy'])){
-       if(in_array($_GET['sortBy'], $fields)){
-           $sortBy = $_GET['sortBy'];
+        $_sortBy = $table == 'regions' && $_GET['sortBy'] == 'title' ? 'region_title' : $_GET['sortBy'];
+       if(in_array($_sortBy, $fields)){
+           $sortBy = $_sortBy;
        }
     }
     if(isset($_GET['sortDir']) && !empty($_GET['sortDir'])){
@@ -1477,7 +1478,6 @@ function mapsvg_ajaxurl() {
     ?>
         <script type="text/javascript">
         var ajaxurl = '<?php echo admin_url('admin-ajax.php'); ?>';
-        var mapsvg_wp_prefix = '<?php echo $wpdb->prefix ?>';
         </script>
     <?php
 }

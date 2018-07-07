@@ -6,7 +6,7 @@
 <iframe src="about:blank" class="stretch" id="stretchIframe" scrolling="no" style="width: 100%;height:100%;z-index: -1;"></iframe>
 <div class="mapsvg-dashboard <?php if($mapsvg_page=='edit' || $mapsvg_page=='update'){?>fixed<?php }?>" id="mapsvg-admin">
     <?php if($mapsvg_page=='index'){?>
-        <h1 style="margin-bottom: 20px;">MapSVG <sup><?php echo MAPSVG_VERSION;?></sup></h1>
+        <h1 style="margin-bottom: 20px;">MapSVG Lite <sup><?php echo MAPSVG_VERSION;?></sup></h1>
     <?php }else{?>
         <div id="mapsvg-nav-header" <?php if($can_update_to){?> class="mapsvg-can-update"<?php }?>>
             <h2>
@@ -25,8 +25,8 @@
                         <input type="checkbox" autocomplete="off" checked name="right">
                     </label>
                 </div>
-                <div >
-                    <a style="line-height: 30px;display: inline-block;padding-right: 10px;" href="http://mapsvg.com/?utm_source=mapsvg_lite" target="_blank">Get Premium version</a>
+                <div>
+                    <a style="line-height: 30px;display: inline-block;padding-right: 10px;" href="http://mapsvg.com/?utm_source=mapsvg_lite&utm_medium=admin-link&utm-campaign=MapSVG-Lite" target="_blank">Get Premium version</a>
                 </div>
 
 

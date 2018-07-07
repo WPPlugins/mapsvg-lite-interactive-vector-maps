@@ -1,9 +1,8 @@
 <script type="text/javascript">
-    MapSVG.version = '<?php echo MAPSVG_VERSION?>';
-    var madmin = 1;
-    var mapsvg_wp_prefix = '<?php echo $wpdb->prefix ?>';
     var mapsvg_fulltext_min_word = <?php echo $fulltext_min_word ? $fulltext_min_word : 'undefined' ?>;
+    var madmin = 1;
     jQuery(document).ready(function(){
+        MapSVG.version = '<?php echo MAPSVG_VERSION?>';
         madmin = jQuery().mapsvgadmin('init', {
             post_types: <?php echo isset($post_types) ? json_encode($post_types) : '[]' ?>,
             mapsvg_options : <?php echo  isset($js_mapsvg_options) && !empty($js_mapsvg_options) ? $js_mapsvg_options : '{}'?>,

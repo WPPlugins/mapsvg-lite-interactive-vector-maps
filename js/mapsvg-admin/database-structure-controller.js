@@ -29,11 +29,7 @@
                         if(_this.mapsvg.id){
                             _this.database.saveSchema(options).done(function(){
                                 $.growl.notice({title: "OK", message: 'Settings saved'});
-
-                                if(!_this.mapsvg.getData().options.database.table){
-                                    _this.mapsvg.getData().options.database.table = mapsvg_wp_prefix+'mapsvg_database_'+ _this.mapsvg.id;
-                                    _this.admin.save();
-                                }
+                                _this.admin.save();
                             }).fail(function(){
                                 $.growl.error({title: "Server error", message: 'Can\'t save settings'});
 
