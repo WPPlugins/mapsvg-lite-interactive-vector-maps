@@ -238,6 +238,12 @@
             $('#mapsvg-save')._button('loading');
             var options = msvg.getOptions(false, null, _data.optionsDelta);
             var data = {mapsvg_data: MapSVG.convertToText(options), title: options.title, map_id: _data.options.map_id, region_prefix: options.regionPrefix, source: options.source };
+            // Apache mod_sec blocks requests with the following words:
+            // table, select, database. Encode those words to decode them later in PHP to prevent blocking:
+            data.mapsvg_data = data.mapsvg_data.replace(/select/g,"!mapsvg-encoded-slct");
+            data.mapsvg_data = data.mapsvg_data.replace(/table/g,"!mapsvg-encoded-tbl");
+            data.mapsvg_data = data.mapsvg_data.replace(/database/g,"!mapsvg-encoded-db");
+
             if(_this.mapsvgCssChanged)
                 data.css = _this.mapsvgCss;
 
@@ -794,6 +800,13 @@
 
                     _data.options.mapsvg_options.db_map_id = _this.getMapId();
                     _data.options.mapsvg_options.editMode = true;
+                    if(!_data.options.mapsvg_options.googleMaps){
+                        _data.options.mapsvg_options.googleMaps = {};
+                    }
+                    if(!_data.options.mapsvg_options.googleMaps.apiKey && _data.options.mapsvg_google_api_key){
+                        _data.options.mapsvg_options.googleMaps = {apiKey: _data.options.mapsvg_google_api_key};
+                    }
+                    _data.options.mapsvg_options.googleMaps.apiKey = _data.options.mapsvg_google_api_key;
                     msvg = $("#mapsvg").mapSvg(_data.options.mapsvg_options);
                     window.mapsvg = msvg;
                     window.madmin = _this;
@@ -975,7 +988,7 @@
                             var bounds = _this.gm.getBounds().toJSON();
                             bounds = [bounds.west, bounds.north, bounds.east, bounds.south];
 
-                            $.post(ajaxurl, {action: 'mapsvg_download_svg', png: dataUrl, bounds: bounds}).done(function(data){
+                            $.post(ajaxurl, {action: 'mapsvg_download_svg', png: dataUrl, bounds: bounds, width: canvas.width, height: canvas.height}).done(function(data){
                                 location.href=(data);
                             });
                             // blank space fix back
@@ -1002,7 +1015,7 @@
                     datumTokenizer: Bloodhound.tokenizers.obj.whitespace('formatted_address'),
                     queryTokenizer: Bloodhound.tokenizers.whitespace,
                     remote: {
-                        url: '//maps.googleapis.com/maps/api/geocode/json?address=%QUERY%&sensor=true',
+                        url: 'https://maps.googleapis.com/maps/api/geocode/json?key='+_data.options.mapsvg_google_api_key+'&address=%QUERY%&sensor=true',
                         wildcard: '%QUERY%',
                         transform: function(response) {
                             if(response.error_message){

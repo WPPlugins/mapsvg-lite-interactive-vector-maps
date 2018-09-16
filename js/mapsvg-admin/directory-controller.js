@@ -8,7 +8,14 @@
 
     MapSVGAdminDirectoryController.prototype.setEventHandlers = function(){
 
-
+        var filterout = this.view.find('#mapsvg-directory-filterout');
+        filterout.on('change','#mapsvg-directory-filter-control', function(){
+           if($(this).val()){
+               filterout.find('#mapsvg-filterout-extra').show();
+           }else{
+               filterout.find('#mapsvg-filterout-extra').hide();
+           }
+        });
     };
 
     MapSVGAdminDirectoryController.prototype.updateDirSource = function(val){
@@ -35,7 +42,7 @@
         this.mapsvg.regionsDatabase.on('schemaChange', function(){
             _this.setSortFields();
         });
-        $('#mapsvg-directory-data-source').on('change',':radio',function(){
+        this.view.find('#mapsvg-directory-data-source').on('change',':radio',function(){
             var val = $(this).val();
             _this.setDatabase(val);
             _this.setSortFields();
@@ -45,11 +52,9 @@
             // setTimeout(function(){
             // },1000);
         });
-        $('#mapsvg-directory-sort-control').select2().on("select2:select",function(){
-            var link = $(this).find("option:selected").data('link');
-            if (link)
-                window.location = link;
-        });
+        this.view.find('#mapsvg-directory-sort-control').select2();
+        this.view.find('#mapsvg-directory-filter-control').select2();
+        this.view.find('#mapsvg-directory-filter-cond-control').select2();
         this.view.on('change', '#mapsvg-details-width :radio',function(){
            var value = $(this).closest('.form-group').find(':radio:checked').val();
             if(value != 'full'){
@@ -91,6 +96,12 @@
         var options = _fields.map(function(field){
             return '<option '+(_this.templateData.menu.sortBy==field ? "selected":"")+'>'+field+'</option>';
         });
-        $('#mapsvg-directory-sort-control').html(options).trigger('change');
+        var options2 = _fields.map(function(field){
+            return '<option '+(_this.templateData.menu.filterout.field==field ? "selected":"")+'>'+field+'</option>';
+        });
+        options2.unshift('<option value="">(no filter)</option>');
+        this.view.find('#mapsvg-directory-sort-control').html(options).trigger('change');
+        this.view.find('#mapsvg-directory-filter-control').html(options2).trigger('change');
+        this.view.find('#mapsvg-directory-filter-cond-control').val(_this.templateData.menu.filterout.cond);
     }
 })(jQuery, window);

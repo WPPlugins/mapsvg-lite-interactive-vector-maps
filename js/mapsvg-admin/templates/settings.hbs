@@ -265,7 +265,7 @@
         <div class="form-group">
             <label class="col-sm-3 control-label">Tooltips</label>
             <div class="col-sm-9">
-                <input type="checkbox" name="tooltips[on]" class="mapsvg-onoff mapsvg-toggle-visibility" data-toggle-visibility="#mapsvg-tooltips-position" {{#if tooltips.on}}checked{{/if}}  data-live="change" />
+                <input type="checkbox" name="tooltips[on]" class="mapsvg-onoff mapsvg-toggle-visibility" data-toggle-visibility="#mapsvg-tooltips-extra" {{#if tooltips.on}}checked{{/if}}  data-live="change" />
                 <p class="help-block">Set up templates:
                     <i><a href="#" class="mapsvg-template-link" data-template="tooltipRegion">Region tooltip template</a></i> and
                     <i><a href="#" class="mapsvg-template-link" data-template="tooltipMarker">DB Object (Marker) template</a></i>
@@ -273,21 +273,31 @@
             </div>
         </div>
 
-        <div class="form-group" id="mapsvg-tooltips-position" {{#unless tooltips.on}}style="display: none"{{/unless}}>
-            <label class="col-sm-3 control-label">Tooltips position</label>
-            <div class="col-sm-9">
-                <select name="tooltips[position]" data-live="change" class="mapsvg-select2">
-                    <option value="left" {{#ifeq tooltips.position 'left'}}selected{{/ifeq}}>Left</option>
-                    <option value="top-left" {{#ifeq tooltips.position 'top-left'}}selected{{/ifeq}}>Top-left</option>
-                    <option value="top" {{#ifeq tooltips.position 'top'}}selected{{/ifeq}}>Top</option>
-                    <option value="top-right" {{#ifeq tooltips.position 'top-right'}}selected{{/ifeq}}>Top-right</option>
-                    <option value="right" {{#ifeq tooltips.position 'right'}}selected{{/ifeq}}>Right</option>
-                    <option value="bottom-right" {{#ifeq tooltips.position 'bottom-right'}}selected{{/ifeq}}>Bottom-Right</option>
-                    <option value="bottom" {{#ifeq tooltips.position 'bottom'}}selected{{/ifeq}}>Bottom</option>
-                    <option value="bottom-left" {{#ifeq tooltips.position 'bottom-left'}}selected{{/ifeq}}>Bottom-left</option>
-                </select>
+        <div id="mapsvg-tooltips-extra" {{#unless tooltips.on}}style="display: none"{{/unless}}>
+            <div class="form-group">
+                <label class="col-sm-3 control-label">Tooltips position</label>
+                <div class="col-sm-9">
+                    <select name="tooltips[position]" data-live="change" class="mapsvg-select2">
+                        <option value="left" {{#ifeq tooltips.position 'left'}}selected{{/ifeq}}>Left</option>
+                        <option value="top-left" {{#ifeq tooltips.position 'top-left'}}selected{{/ifeq}}>Top-left</option>
+                        <option value="top" {{#ifeq tooltips.position 'top'}}selected{{/ifeq}}>Top</option>
+                        <option value="top-right" {{#ifeq tooltips.position 'top-right'}}selected{{/ifeq}}>Top-right</option>
+                        <option value="right" {{#ifeq tooltips.position 'right'}}selected{{/ifeq}}>Right</option>
+                        <option value="bottom-right" {{#ifeq tooltips.position 'bottom-right'}}selected{{/ifeq}}>Bottom-Right</option>
+                        <option value="bottom" {{#ifeq tooltips.position 'bottom'}}selected{{/ifeq}}>Bottom</option>
+                        <option value="bottom-left" {{#ifeq tooltips.position 'bottom-left'}}selected{{/ifeq}}>Bottom-left</option>
+                    </select>
+                    <p class="help-block">
+                        Please note that Tooltips are shown on mouseover event on desktop devices but there's no such event on touch-devices. If you need
+                        to show info from the tooltip on touch - you can copy Tooltip template to Popover template and set up Popovers
+                        to show only on touch in <em>MapSVG > Actions</em>.
+                    </p>
+
+                </div>
             </div>
+
         </div>
+
 
         <legend>Popovers</legend>
 
@@ -361,12 +371,8 @@
                 <div class="col-sm-9">
                     <select name="layersControl[position]" data-live="change" class="mapsvg-select2" style="width: 150px;">
                         <option value="top-left" {{#ifeq layersControl.position 'top-left'}}selected{{/ifeq}}>Top-left</option>
-                        <option value="top" {{#ifeq layersControl.position 'top'}}selected{{/ifeq}}>Top</option>
                         <option value="top-right" {{#ifeq layersControl.position 'top-right'}}selected{{/ifeq}}>Top-right</option>
-                        <option value="left" {{#ifeq layersControl.position 'left'}}selected{{/ifeq}}>Left</option>
-                        <option value="right" {{#ifeq layersControl.position 'right'}}selected{{/ifeq}}>Right</option>
                         <option value="bottom-right" {{#ifeq layersControl.position 'bottom-right'}}selected{{/ifeq}}>Bottom-Right</option>
-                        <option value="bottom" {{#ifeq layersControl.position 'bottom'}}selected{{/ifeq}}>Bottom</option>
                         <option value="bottom-left" {{#ifeq layersControl.position 'bottom-left'}}selected{{/ifeq}}>Bottom-left</option>
                     </select>
                 </div>
@@ -523,8 +529,6 @@
                 </p>
             </div>
         </div>
-
-
 
         <div id="mapsvg-gauge-options" {{#unless gauge.on}}style="display:none"{{/unless}}>
             <div class="form-group">

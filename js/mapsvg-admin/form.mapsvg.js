@@ -257,7 +257,7 @@ var pluginRootURL =  myScript.join('/')+'/';
                     attachments.forEach(function(img){
                         var image = {sizes: {}};
                         for (var type in img.sizes){
-                            image[type] = img.sizes[type].url;
+                            image[type] = img.sizes[type].url.replace('http://','//').replace('https://','//');
                             image.sizes[type] = {width: img.sizes[type].width, height: img.sizes[type].height};
                         }
                         if(!image.thumbnail){

@@ -101,23 +101,18 @@
 
         _this.query.set(params);
 
-        params             = _this.query || {};
-        var filters        = params.filters || null;
-        this.page          = params.page? parseInt(params.page) : this.page;
-        var perpage        = params.perpage? parseInt(params.perpage) : this.perpage;
-        var search         = params.search;
-        var searchFallback = params.searchFallback;
-        var searchField    = params.searchField;
+        this.page          = params && params.page? parseInt(params.page) : this.page;
 
         var data = {
-            search: search,
-            searchField: searchField,
-            searchFallback: searchFallback,
-            filters: filters,
+            search: _this.query.search,
+            searchField: _this.query.searchField,
+            searchFallback: _this.query.searchFallback,
+            filters: _this.query.filters,
+            filterout: _this.query.filterout,
             page: this.page,
             sortBy: this.sortBy,
             sortDir: this.sortDir,
-            perpage: perpage
+            perpage: _this.query.perpage? parseInt(_this.query.perpage) : _this.query.perpage
         };
         return this.server.get(data).done(function(data){
             _this.trigger('dataLoaded');
@@ -231,6 +226,12 @@
                 this.schema.splice(i,1);
         }
         fields = JSON.stringify(fields);
+        fields = fields.replace(/select/g,"!mapsvg-encoded-slct");
+        fields = fields.replace(/table/g,"!mapsvg-encoded-tbl");
+        fields = fields.replace(/database/g,"!mapsvg-encoded-db");
+
+        console.log(fields);
+
         return $.post(ajaxurl, {action: 'mapsvg_save_schema', schema: fields, map_id: this.map_id, table: this.table}).done(function(){
             _this.trigger('change');
         });
@@ -511,6 +512,7 @@
         this.search         = options.search;
         this.searchField    = options.searchField;
         this.filters        = options.filters || {};
+        this.filterout = options.filterout || {};
     };
     MapSVG.DatabaseQuery.prototype.set = function(fields){
         var _this = this;
@@ -527,6 +529,12 @@
         var _this = this;
         for(var key in fields){
             _this.filters[key] = fields[key];
+        }
+    };
+    MapSVG.DatabaseQuery.prototype.setFilterOut = function(fields){
+        var _this = this;
+        for(var key in fields){
+            _this.filterout[key] = fields[key];
         }
     };
     MapSVG.DatabaseQuery.prototype.resetFilters = function(fields){

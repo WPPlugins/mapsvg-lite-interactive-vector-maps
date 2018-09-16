@@ -41,21 +41,26 @@ SVGElement.prototype.getTransformToElement = SVGElement.prototype.getTransformTo
 (function($, window, MapSVG, Math){
 
 
-    MapSVG.ResizeSensor = function(element, callback)
-    {
+    MapSVG.ResizeSensor = function(element, callback) {
+
+        var _this = this;
+
+        _this.element       = element;
+        _this.callback      = callback;
+
         var  zIndex = parseInt(getComputedStyle(element));
         if(isNaN(zIndex)) { zIndex = 0; };
         zIndex--;
 
-        var  expand = document.createElement('div');
-        expand.style.position = "absolute";
-        expand.style.left = "0px";
-        expand.style.top = "0px";
-        expand.style.right = "0px";
-        expand.style.bottom = "0px";
-        expand.style.overflow = "hidden";
-        expand.style.zIndex = zIndex;
-        expand.style.visibility = "hidden";
+        _this.expand = document.createElement('div');
+        _this.expand.style.position = "absolute";
+        _this.expand.style.left = "0px";
+        _this.expand.style.top = "0px";
+        _this.expand.style.right = "0px";
+        _this.expand.style.bottom = "0px";
+        _this.expand.style.overflow = "hidden";
+        _this.expand.style.zIndex = zIndex;
+        _this.expand.style.visibility = "hidden";
 
         var  expandChild = document.createElement('div');
         expandChild.style.position = "absolute";
@@ -63,71 +68,61 @@ SVGElement.prototype.getTransformToElement = SVGElement.prototype.getTransformTo
         expandChild.style.top = "0px";
         expandChild.style.width = "10000000px";
         expandChild.style.height = "10000000px";
-        expand.appendChild(expandChild);
+        _this.expand.appendChild(expandChild);
 
-        var  shrink = document.createElement('div');
-        shrink.style.position = "absolute";
-        shrink.style.left = "0px";
-        shrink.style.top = "0px";
-        shrink.style.right = "0px";
-        shrink.style.bottom = "0px";
-        shrink.style.overflow = "hidden";
-        shrink.style.zIndex = zIndex;
-        shrink.style.visibility = "hidden";
+        _this.shrink = document.createElement('div');
+        _this.shrink.style.position = "absolute";
+        _this.shrink.style.left = "0px";
+        _this.shrink.style.top = "0px";
+        _this.shrink.style.right = "0px";
+        _this.shrink.style.bottom = "0px";
+        _this.shrink.style.overflow = "hidden";
+        _this.shrink.style.zIndex = zIndex;
+        _this.shrink.style.visibility = "hidden";
 
-        var  shrinkChild = document.createElement('div');
+        var  shrinkChild           = document.createElement('div');
         shrinkChild.style.position = "absolute";
-        shrinkChild.style.left = "0px";
-        shrinkChild.style.top = "0px";
-        shrinkChild.style.width = "200%";
-        shrinkChild.style.height = "200%";
-        shrink.appendChild(shrinkChild);
+        shrinkChild.style.left     = "0px";
+        shrinkChild.style.top      = "0px";
+        shrinkChild.style.width    = "200%";
+        shrinkChild.style.height   = "200%";
+        _this.shrink.appendChild(shrinkChild);
 
-        element.appendChild(expand);
-        element.appendChild(shrink);
-
-        function setScroll()
-        {
-            expand.scrollLeft = 10000000;
-            expand.scrollTop = 10000000;
-
-            shrink.scrollLeft = 10000000;
-            shrink.scrollTop = 10000000;
-        };
-        setScroll();
+        _this.element.appendChild(_this.expand);
+        _this.element.appendChild(_this.shrink);
 
         var  size = element.getBoundingClientRect();
 
-        var  currentWidth = size.width;
-        var  currentHeight = size.height;
+        _this.currentWidth  = size.width;
+        _this.currentHeight = size.height;
 
-        var  onScroll = function()
-        {
-            var  size = element.getBoundingClientRect();
+        _this.setScroll();
 
-            var  newWidth = size.width;
-            var  newHeight = size.height;
+        _this.expand.addEventListener('scroll', function(){_this.onScroll()});
+        _this.shrink.addEventListener('scroll', function(){_this.onScroll()});
+    };
+    MapSVG.ResizeSensor.prototype.onScroll = function(){
+        var _this = this;
+        var  size = _this.element.getBoundingClientRect();
 
-            if(newWidth != currentWidth || newHeight != currentHeight)
-            {
-                currentWidth = newWidth;
-                currentHeight = newHeight;
+        var  newWidth = size.width;
+        var  newHeight = size.height;
 
-                callback();
-            }
+        if(newWidth != _this.currentWidth || newHeight != _this.currentHeight) {
+            _this.currentWidth = newWidth;
+            _this.currentHeight = newHeight;
+            _this.callback();
+        }
 
-            setScroll();
-        };
-
-        expand.addEventListener('scroll', onScroll);
-        shrink.addEventListener('scroll', onScroll);
-        this.onScroll = onScroll;
-        this.expand = expand;
-        this.shrink = shrink;
+        this.setScroll();
+    };
+    MapSVG.ResizeSensor.prototype.setScroll = function(){
+        this.expand.scrollLeft = 10000000;
+        this.expand.scrollTop  = 10000000;
+        this.shrink.scrollLeft = 10000000;
+        this.shrink.scrollTop  = 10000000;
     };
     MapSVG.ResizeSensor.prototype.destroy = function(){
-        this.expand.removeEventListener('scroll', this.onScroll);
-        this.shrink.removeEventListener('scroll', this.onScroll);
         this.expand.remove();
         this.shrink.remove();
     };
@@ -148,7 +143,8 @@ SVGElement.prototype.getTransformToElement = SVGElement.prototype.getTransformTo
 
     MapSVG.android = MapSVG.userAgent.indexOf("android");
 
-    MapSVG.isPhone = window.matchMedia("only screen and (min-device-width: 320px) and (max-device-width: 812px)").matches;
+    // MapSVG.isPhone = window.matchMedia("only screen and (min-device-width: 320px) and (max-device-width: 812px)").matches;
+    MapSVG.isPhone = window.matchMedia("only screen and (max-width: 812px)").matches;
 
     MapSVG.browser = {};
     MapSVG.browser.ie = MapSVG.userAgent.indexOf("msie") > -1 || MapSVG.userAgent.indexOf("trident") > -1 || MapSVG.userAgent.indexOf("edge") > -1 ? {} : false;
@@ -240,7 +236,7 @@ SVGElement.prototype.getTransformToElement = SVGElement.prototype.getTransformTo
             var prop;
             for (prop in obj) {
                 if (obj.hasOwnProperty(prop)){
-                    var key = prop.search(/[^a-zA-Z]+/) === -1 ?  prop : "'"+prop+"'";
+                    var key = prop.search(/[^a-zA-Z]+/) === -1 ?  prop : "'"+prop.replace("'","\\'")+"'";
                     string.push(key + ": " + MapSVG.convertToText(obj[prop]));
                 }
             }
@@ -277,6 +273,7 @@ SVGElement.prototype.getTransformToElement = SVGElement.prototype.getTransformTo
         this.template             = options.template;
         this.scrollable           = options.scrollable === undefined ? true : options.scrollable;
         this.withToolbar          = options.withToolbar === undefined ? true : options.withToolbar;
+        this.autoresize           = MapSVG.parseBoolean(options.autoresize);
         this.templates            = {
             toolbar: Handlebars.compile(this.getToolbarTemplate()),
             main: this.getMainTemplate()
@@ -294,7 +291,14 @@ SVGElement.prototype.getTransformToElement = SVGElement.prototype.getTransformTo
         }
         this._init();
     };
-    MapSVG.Controller.prototype.viewDidLoad      = function(){};
+    MapSVG.Controller.prototype.viewDidLoad = function(){
+        var _this = this;
+        _this.updateScroll();
+        if(this.autoresize){
+            _this.adjustHeight();
+            this.resizeSensor.setScroll();
+        }
+    };
     MapSVG.Controller.prototype.viewDidAppear    = function(){};
     MapSVG.Controller.prototype.viewDidDisappear = function(){};
     MapSVG.Controller.prototype._viewDidLoad     = function(){
@@ -308,6 +312,12 @@ SVGElement.prototype.getTransformToElement = SVGElement.prototype.getTransformTo
             _this.contentWrap.nanoScroller({preventPageScrolling: true, iOSNativeScrolling: true});
         },300);
     };
+
+    MapSVG.Controller.prototype.adjustHeight = function() {
+        var _this = this;
+        _this.container.height(_this.container.find('.mapsvg-auto-height').outerHeight()+_this.toolbarView.outerHeight());
+    };
+
     MapSVG.Controller.prototype.init = function(){};
 
     MapSVG.Controller.prototype._init = function(){
@@ -370,7 +380,18 @@ SVGElement.prototype.getTransformToElement = SVGElement.prototype.getTransformTo
             _this.setEventHandlers();
         },1);
     };
-    MapSVG.Controller.prototype.viewReadyToFill = function(){};
+
+    MapSVG.Controller.prototype.viewReadyToFill = function(){
+        var _this = this;
+        if(_this.autoresize){
+            _this.resizeSensor = new MapSVG.ResizeSensor(this.contentSizer[0], function(){
+                _this.adjustHeight();
+                _this.updateScroll();
+                _this.events['resize'] && _this.events['resize'].call(_this, _this.mapsvg);
+            });
+        }
+    };
+
     MapSVG.Controller.prototype.redraw = function(){
 
         this.contentView.html( this.templates.main(this.data) );
@@ -402,6 +423,9 @@ SVGElement.prototype.getTransformToElement = SVGElement.prototype.getTransformTo
     };
     MapSVG.Controller.prototype.destroy = function(){
         this.view.empty().remove();
+        if(this.resizeSensor){
+            this.resizeSensor.destroy();
+        }
     };
 
 
@@ -481,18 +505,20 @@ SVGElement.prototype.getTransformToElement = SVGElement.prototype.getTransformTo
         });
 
         this.menuBtn.on('click', function(){
-            if(!$(this).hasClass('active')){
-                _this.toggle();
-                $(this).parent().find('div').removeClass('active');
-                $(this).addClass('active');
-            }
+            _this.toggle(true);
+            // if(!$(this).hasClass('active')){
+            //     _this.toggle();
+            //     $(this).parent().find('div').removeClass('active');
+            //     $(this).addClass('active');
+            // }
         });
         this.mapBtn.on('click', function(){
-            if(!$(this).hasClass('active')){
-                _this.toggle();
-                $(this).parent().find('div').removeClass('active');
-                $(this).addClass('active');
-            }
+            _this.toggle(false);
+            // if(!$(this).hasClass('active')){
+            //     _this.toggle();
+            //     $(this).parent().find('div').removeClass('active');
+            //     $(this).addClass('active');
+            // }
         });
 
         this.view.on('click.menu.mapsvg', '.mapsvg-directory-item', function (e) {
@@ -528,6 +554,7 @@ SVGElement.prototype.getTransformToElement = SVGElement.prototype.getTransformTo
 
             if(_this.mapsvg.getData().options.actions.directoryItem.click.showDetails){
                 _this.mapsvg.loadDetailsView(detailsViewObject);
+                _this.toggle(false);
             }
             var skipPopover;
 
@@ -551,6 +578,7 @@ SVGElement.prototype.getTransformToElement = SVGElement.prototype.getTransformTo
                         _this.mapsvg.selectRegion(region, true);
                     }
                     if(_this.mapsvg.getData().options.actions.directoryItem.click.showRegionPopover){
+                        _this.toggle(false);
                         _this.mapsvg.showPopover(region);
                     }
                     if(_this.mapsvg.getData().options.actions.directoryItem.click.fireRegionOnClick){
@@ -567,6 +595,7 @@ SVGElement.prototype.getTransformToElement = SVGElement.prototype.getTransformTo
             if(marker){
                 if(_this.mapsvg.getData().options.actions.directoryItem.click.showMarkerPopover){
                     _this.mapsvg.showPopover(detailsViewObject);
+                    _this.toggle(false);
                 }
                 if(_this.mapsvg.getData().options.actions.directoryItem.click.fireMarkerOnClick){
                     var events = _this.mapsvg.getData().events;
@@ -629,16 +658,22 @@ SVGElement.prototype.getTransformToElement = SVGElement.prototype.getTransformTo
                         });
                     }
                 }
+                _this.toggle(false);
             }
         }).on('mouseover.menu.mapsvg',  '.mapsvg-directory-item', function (e) {
 
             var objID = $(this).data('object-id');
             var regions;
+            var detailsViewObject;
+            var eventObject;
 
             if(_this.mapsvg.getData().options.menu.source == 'regions'){
                 regions = [_this.mapsvg.getRegion(objID)];
+                eventObject = regions[0];
+                detailsViewObject = regions[0];
             } else {
-                var detailsViewObject = _this.database.getLoadedObject(objID);
+                detailsViewObject = _this.database.getLoadedObject(objID);
+                eventObject = detailsViewObject;
                 if(detailsViewObject.regions){
                     regions = detailsViewObject.regions.map(function(region){
                         return _this.mapsvg.getRegion(region.id);
@@ -660,11 +695,16 @@ SVGElement.prototype.getTransformToElement = SVGElement.prototype.getTransformTo
 
             var objID = $(this).data('object-id');
             var regions;
+            var detailsViewObject;
+            var eventObject;
 
             if(_this.mapsvg.getData().options.menu.source == 'regions'){
                 regions = [_this.mapsvg.getRegion(objID)];
+                eventObject = regions[0];
+                detailsViewObject = regions[0];
             } else {
-                var detailsViewObject = _this.database.getLoadedObject(objID);
+                detailsViewObject = _this.database.getLoadedObject(objID);
+                eventObject = detailsViewObject;
                 if(detailsViewObject.regions){
                     regions = detailsViewObject.regions.map(function(region){
                         return _this.mapsvg.getRegion(region.id);
@@ -736,13 +776,24 @@ SVGElement.prototype.getTransformToElement = SVGElement.prototype.getTransformTo
             items = this.database.getLoaded();
 
             if(this.database.table == 'regions'){
+
+                var f = {};
+                if(_this.mapsvg.getData().options.menu.filterout.field){
+                    f.field = _this.mapsvg.getData().options.menu.filterout.field;
+                    f.val   = _this.mapsvg.getData().options.menu.filterout.val;
+                }
+
                 items = items.filter(function(item){
+                    var ok = true;
                     var status = _this.mapsvg.getData().options.regionStatuses;
                    if(status[item.status]){
-                       return !status[item.status].disabled;
-                   }else{
-                       return true;
+                       ok = !status[item.status].disabled;
                    }
+
+                   if(ok && f.field){
+                       ok = (item[f.field] != f.val);
+                   }
+                   return ok;
                 });
             }
         // }
@@ -848,6 +899,8 @@ SVGElement.prototype.getTransformToElement = SVGElement.prototype.getTransformTo
         var _this = this;
         if(on){
             this.container.removeClass('closed');
+            this.menuBtn.addClass('active');
+            this.mapBtn.removeClass('active');
         }else{
             this.container.toggleClass('closed');
             if(this.container.hasClass('closed')){
@@ -856,11 +909,13 @@ SVGElement.prototype.getTransformToElement = SVGElement.prototype.getTransformTo
                     _this.updateScroll();
                 }
             }else{
-                if(MapSVG.isPhone && this.container.height() < 600){
-                    _this.mapsvg.getData().$wrap.css('height','600px');
+                if(MapSVG.isPhone && this.container.height() < 400){
+                    _this.mapsvg.getData().$wrap.css('height','400px');
                     _this.updateScroll();
                 }
             }
+            this.menuBtn.removeClass('active');
+            this.mapBtn.addClass('active');
         }
 
         this.updateTopShift();
@@ -881,7 +936,7 @@ SVGElement.prototype.getTransformToElement = SVGElement.prototype.getTransformTo
 
     MapSVG.DetailsController.prototype.getToolbarTemplate = function(){
         if(this.withToolbar)
-            return '<div class="mapsvg-details-close"></div>';
+            return '<div class="mapsvg-popover-close mapsvg-details-close"></div>';
         else
             return '';
     };
@@ -896,7 +951,7 @@ SVGElement.prototype.getTransformToElement = SVGElement.prototype.getTransformTo
 
     MapSVG.DetailsController.prototype.setEventHandlers = function(){
         var _this = this;
-        this.view.on('click','.mapsvg-details-close',function(){
+        this.view.on('click touchend','.mapsvg-popover-close',function(){
             _this.destroy();
             _this.events && _this.events['closed'] && _this.events['closed'].call(_this, _this.mapsvg);
         });
@@ -906,6 +961,7 @@ SVGElement.prototype.getTransformToElement = SVGElement.prototype.getTransformTo
      * Popover View Controller
      */
     MapSVG.PopoverController = function(options){
+        options.autoresize = true;
         MapSVG.Controller.call(this, options);
         this.point = options.point;
         this.yShift = options.yShift;
@@ -931,22 +987,15 @@ SVGElement.prototype.getTransformToElement = SVGElement.prototype.getTransformTo
     MapSVG.PopoverController.prototype.init = function(){
     };
 
-    MapSVG.PopoverController.prototype.viewReadyToFill = function(){
-        var _this = this;
-        this.resizeSensor = new MapSVG.ResizeSensor(this.contentSizer[0], function(){
-            _this.adjustHeight();
-            _this.updateScroll();
-            _this.events['resize'] && _this.events['resize'].call(_this, _this.mapsvg);
-        });
-    };
-
     MapSVG.PopoverController.prototype.viewDidLoad = function(){
+        MapSVG.Controller.prototype.viewDidLoad.call(this);
         var _this = this;
         this.adjustPosition();
         this.container.toggleClass('mapsvg-popover-animate', true);
         this.container.toggleClass('mapsvg-popover-visible', true);
         _this.adjustHeight();
         _this.updateScroll();
+        this.resizeSensor.setScroll();
         this.events && this.events['shown'] && this.events['shown'].call(_this, _this.mapsvg);
     };
     MapSVG.PopoverController.prototype.adjustHeight = function() {
@@ -955,8 +1004,8 @@ SVGElement.prototype.getTransformToElement = SVGElement.prototype.getTransformTo
     };
     MapSVG.PopoverController.prototype.adjustPosition = function() {
         var _this = this;
-        var pos = _this.mapsvg.convertSVGToPixel([_this.point.x, _this.point.y]);
-        pos[1] -= _this.yShift;
+        var pos   = _this.mapsvg.convertSVGToPixel([_this.point.x, _this.point.y]);
+        pos[1]   -= _this.yShift;
         _this.container.css({
             'transform': 'translateX(-50%) translate(' + pos[0] + 'px,' + pos[1]+ 'px)'
         });
@@ -967,7 +1016,7 @@ SVGElement.prototype.getTransformToElement = SVGElement.prototype.getTransformTo
         var _this = this;
         $('body').off('.popover.mapsvg');
 
-        this.view.on('click','.mapsvg-popover-close',function(){
+        this.view.on('click touchend','.mapsvg-popover-close',function(){
             _this.close();
         });
 
@@ -984,11 +1033,14 @@ SVGElement.prototype.getTransformToElement = SVGElement.prototype.getTransformTo
         if((this.container.data('popover-id')!= this.id) || !_this.container.is(':visible'))
             return;
         _this.destroy();
+        if(_this.mapObject instanceof MapSVG.Region){
+            _this.mapsvg.deselectRegion(_this.mapObject);
+        }
+
         _this.events && _this.events['closed'] && _this.events['closed'].call(_this);
     };
     MapSVG.PopoverController.prototype.destroy = function() {
         var _this = this;
-        _this.resizeSensor.destroy();
         _this.container.toggleClass('mapsvg-popover-animate', false);
         _this.container.toggleClass('mapsvg-popover-visible', false);
         MapSVG.Controller.prototype.destroy.call(this);
@@ -1863,7 +1915,8 @@ SVGElement.prototype.getTransformToElement = SVGElement.prototype.getTransformTo
                 }
             },
             detailsViewLocation: 'overDirectory',
-            noResultsText: 'No results found'
+            noResultsText: 'No results found',
+            filterout: {field:'',cond:'=',val:''}
         },
         database: {
             pagination: {
@@ -1884,6 +1937,9 @@ SVGElement.prototype.getTransformToElement = SVGElement.prototype.getTransformTo
                     showPopover: false,
                     showPopoverFor: 'region',
                     goToLink: false
+                },
+                touch: {
+                    showPopover: false
                 }
             },
             marker: {
@@ -1891,6 +1947,9 @@ SVGElement.prototype.getTransformToElement = SVGElement.prototype.getTransformTo
                     showDetails: false,
                     showPopover: false,
                     goToLink: false
+                },
+                touch: {
+                    showPopover: false
                 }
             },
             directoryItem: {
@@ -1980,12 +2039,15 @@ SVGElement.prototype.getTransformToElement = SVGElement.prototype.getTransformTo
                         _data.$layersControlListWrap = $('<div class="mapsvg-layers-list-wrap"></div>').appendTo(_data.$layersControl);
                         _data.$layersControlListNano = $('<div class="nano"></div>').appendTo(_data.$layersControlListWrap);
                         _data.$layersControlList = $('<div class="mapsvg-layers-list nano-content"></div>').appendTo(_data.$layersControlListNano);
-                        _data.$layersControl.appendTo(_data.$map);
+                        _data.$layersControl.appendTo(_data.$wrap);
                     }
                     _data.$layersControlLabel.html(_data.options.layersControl.label);
                     _data.$layersControlList.empty();
-                    _data.$layersControl.removeClass('mapsvg-top-left mapsvg-top-right mapsvg-bottom-left mapsvg-bottom-right')
+                    _data.$layersControl.removeClass('mapsvg-top-left mapsvg-top-right mapsvg-bottom-left mapsvg-bottom-right');
                     _data.$layersControl.addClass('mapsvg-'+_data.options.layersControl.position);
+                    if(!_data.editMode && _data.options.menu.on && !_data.options.menu.customContainer && _data.options.layersControl.position.indexOf('left')!==-1){
+                        _data.$layersControl.css('left', _data.options.menu.width);
+                    }
                     // if(!_data.options.layersControl.expanded && !_data.$layersControl.hasClass('closed')){
                     //     _data.$layersControl.addClass('closed')
                     // }
@@ -2427,10 +2489,10 @@ SVGElement.prototype.getTransformToElement = SVGElement.prototype.getTransformTo
             setBeforeLoad: function(h){_data.options.beforeLoad = h || undefined;},
             setAfterLoad: function(h){_data.options.afterLoad = h || undefined;},
             setPopoverShown: function(h){_data.options.popoverShown = h || undefined;},
-            on: function(event, handler){
-                _data.eventHandlers = _data.eventHandlers || {};
-                _data.eventHandlers[event] = handler;
-            },
+            // on: function(event, handler){
+            //     _data.eventHandlers = _data.eventHandlers || {};
+            //     _data.eventHandlers[event] = handler;
+            // },
             setMarkerEditHandler : function(handler){
                 _data.markerEditHandler = handler;
             },
@@ -2623,7 +2685,7 @@ SVGElement.prototype.getTransformToElement = SVGElement.prototype.getTransformTo
                 _data.$popover.css({
                     width: _data.options.popovers.width + (_data.options.popovers.width == 'auto' ? '' : 'px'),
                     'max-width': _data.options.popovers.maxWidth + '%',
-                    'max-height': _data.options.popovers.maxHeight*_data.$map.outerHeight()/100+'px'
+                    'max-height': _data.options.popovers.maxHeight*_data.$wrap.outerHeight()/100+'px'
                 });
 
 
@@ -2771,23 +2833,23 @@ SVGElement.prototype.getTransformToElement = SVGElement.prototype.getTransformTo
                     _this.setViewBox([xySW[0], xyNE[1], width, height]);
 
             },
-            // redraw: function(){
-            //     _data.$map.css({
-            //         width: _data.$map.width(),
-            //         height: _data.$map.width() / _data.whRatio
-            //     });
-            //     // if(!MapSVG.browser.ie) {
-            //     //     _data.$map.css({
-            //     //         width: 'auto',
-            //     //         height: 'auto'
-            //     //     });
-            //     // }else{
-            //         _data.$map.css({
-            //             width: 'auto'
-            //         });
-            //     // }
-            //     _this.updateSize();
-            // },
+            redraw: function(){
+                _data.$wrap.css({
+                    width: _data.$wrap.width(),
+                    height: _data.$wrap.width() / _data.whRatio
+                });
+                if(!MapSVG.browser.ie) {
+                    _data.$wrap.css({
+                        width: 'auto',
+                        height: 'auto'
+                    });
+                }else{
+                    _data.$wrap.css({
+                        width: 'auto'
+                    });
+                }
+                _this.updateSize();
+            },
             setPadding: function(options){
                 options = options || _data.options.padding;
                 for(var i in options){
@@ -2887,7 +2949,7 @@ SVGElement.prototype.getTransformToElement = SVGElement.prototype.getTransformTo
                             _this.setViewBox(_data.viewBox);
                         }
                         _data.$popover && _data.$popover.css({
-                            'max-height': _data.options.popovers.maxHeight*_data.$map.outerHeight()/100+'px'
+                            'max-height': _data.options.popovers.maxHeight*_data.$wrap.outerHeight()/100+'px'
                         });
                         _this.updateSize();
                     });
@@ -3257,16 +3319,22 @@ SVGElement.prototype.getTransformToElement = SVGElement.prototype.getTransformTo
                                 this.bounds_ = bounds;
                                 this.map_ = map;
                                 this.setMap(map);
+                                this.prevCoords = {
+                                    sw: {x:0,y:0},
+                                    sw2: {x:0,y:0},
+                                    ne: {x:0,y:0},
+                                    ne2: {x:0,y:0}
+                                };
                             }
                             USGSOverlay.prototype.onAdd = function() {
 
-                                // var div = document.createElement('div');
-                                // div.style.borderStyle = 'none';
-                                // div.style.borderWidth = '0px';
-                                // div.style.position = 'absolute';
+                                var div = document.createElement('div');
+                                div.style.borderStyle = 'none';
+                                div.style.borderWidth = '0px';
+                                div.style.position = 'absolute';
                                 // div.style.background = 'rgba(255,0,0,.5)';
-                                //
-                                // this.div_ = div;
+
+                                this.div_ = div;
                                 // Add the element to the "overlayLayer" pane.
                                 // var panes = this.getPanes();
                                 // panes.overlayLayer.appendChild(div);
@@ -3274,23 +3342,69 @@ SVGElement.prototype.getTransformToElement = SVGElement.prototype.getTransformTo
 
                             USGSOverlay.prototype.draw = function() {
                                 var overlayProjection = this.getProjection();
-                                var sw  = overlayProjection.fromLatLngToDivPixel(this.bounds_.getSouthWest());
-                                var ne  = overlayProjection.fromLatLngToDivPixel(this.bounds_.getNorthEast());
-                                var sw2 = overlayProjection.fromLatLngToContainerPixel(this.bounds_.getSouthWest());
-                                var ne2 = overlayProjection.fromLatLngToContainerPixel(this.bounds_.getNorthEast());
-                                var scale = (ne2.x - sw2.x)/_data.svgDefault.viewBox[2];
+
+                                var geoSW = this.bounds_.getSouthWest();
+                                var geoNE = this.bounds_.getNorthEast();
+
+                                var coords = {};
+
+                                coords.sw  = overlayProjection.fromLatLngToDivPixel(geoSW);
+                                coords.ne  = overlayProjection.fromLatLngToDivPixel(geoNE);
+                                coords.sw2 = overlayProjection.fromLatLngToContainerPixel(geoSW);
+                                coords.ne2 = overlayProjection.fromLatLngToContainerPixel(geoNE);
+
+                                // check if map on border between 180/-180 longitude
+                                // if(ne.x < sw.x){
+                                //     sw.x = sw.x - overlayProjection.getWorldWidth();
+                                // }
+                                // console.log('NOW sw:'+sw.x+' and ne:'+ne.x+'and W-width:'+overlayProjection.getWorldWidth());
+
+                                // if(ne2.x < sw2.x){
+                                //     sw2.x = sw2.x - overlayProjection.getWorldWidth();
+                                // }
+
+                                var ww = overlayProjection.getWorldWidth();
+
+                                if(this.prevCoords.sw){
+
+                                    if(coords.ne.x < coords.sw.x){
+                                        if(Math.abs(this.prevCoords.sw.x - coords.sw.x) > Math.abs(this.prevCoords.ne.x - coords.ne.x)){
+                                            coords.sw.x = coords.sw.x - ww;
+                                        }else{
+                                            coords.ne.x = coords.ne.x + ww;
+                                        }
+                                        if(Math.abs(this.prevCoords.sw2.x - coords.sw2.x) > Math.abs(this.prevCoords.ne2.x - coords.ne2.x)){
+                                            coords.sw2.x = coords.sw2.x - ww;
+                                        }else{
+                                            coords.ne2.x = coords.ne2.x + ww;
+                                        }
+                                    }
+
+                                }
+                                for (var i in this.prevCoords){
+                                }
+                                this.prevCoords = coords;
+
+
+
+                                var scale = (coords.ne2.x - coords.sw2.x)/_data.svgDefault.viewBox[2];
+
+                                // console.log('NOW sw:'+coords.sw.x+' and ne:'+coords.ne.x+'and W-width:'+ww+' scale:'+scale);
+                                console.log('NOW sw2:'+coords.sw2.x+' and ne2:'+coords.ne2.x+'and scale:'+scale+' and ww='+ww);
+
+                                // var scale = (ne.x - sw.x)/_data.svgDefault.viewBox[2];
                                 var vb = [
-                                    _data.svgDefault.viewBox[0] - sw2.x/scale,
-                                    _data.svgDefault.viewBox[1] - ne2.y/scale,
+                                    _data.svgDefault.viewBox[0] - coords.sw2.x/scale,
+                                    _data.svgDefault.viewBox[1] - coords.ne2.y/scale,
                                     _data.$map.width()/scale,
                                     _data.$map.outerHeight()/scale
                                 ];
                                 _this.setViewBox(vb);
-                                // var div = this.div_;
-                                // div.style.left   = sw.x + 'px';
-                                // div.style.top    = ne.y + 'px';
-                                // div.style.width  = (ne.x - sw.x) + 'px';
-                                // div.style.height = (sw.y - ne.y) + 'px';
+                                var div = this.div_;
+                                div.style.left   = coords.sw.x + 'px';
+                                div.style.top    = coords.ne.y + 'px';
+                                div.style.width  = (coords.ne.x - coords.sw.x) + 'px';
+                                div.style.height = (coords.sw.y - coords.ne.y) + 'px';
                             };
 
                             var southWest = new google.maps.LatLng(_data.geoViewBox.bottomLat, _data.geoViewBox.leftLon);
@@ -3389,6 +3503,7 @@ SVGElement.prototype.getTransformToElement = SVGElement.prototype.getTransformTo
 
                 _this.detailsController = new MapSVG.DetailsController({
                     color: _data.options.colors.detailsView,
+                    autoresize: MapSVG.isPhone ? false : _data.options.detailsView.autoresize,
                     container: _data.$details,
                     template: obj instanceof Region ?  _data.templates.detailsViewRegion : _data.templates.detailsView,
                     mapsvg: _this,
@@ -4138,7 +4253,6 @@ SVGElement.prototype.getTransformToElement = SVGElement.prototype.getTransformTo
                 $(document).off('mousemove.scroll.mapsvg');
                 $(document).off('mouseup.scroll.mapsvg');
 
-
                 // call regionClickHandler if mouse did not move more than 5 pixels
                 if (noClick !== true && Math.abs(_data.scroll.dx)<5 && Math.abs(_data.scroll.dy)<5){
                     // _this.popoverOffHandler(e);
@@ -4198,9 +4312,9 @@ SVGElement.prototype.getTransformToElement = SVGElement.prototype.getTransformTo
                 _data.region_clicked = region;
             },
             touchStart : function (_e,mapsvg){
-                if($(_e.target).hasClass('mapsvg-popover') || $(_e.target).closest('.mapsvg-popover').length ){
-                    return true;
-                }
+                // if($(_e.target).hasClass('mapsvg-popover') || $(_e.target).closest('.mapsvg-popover').length ){
+                //     return true;
+                // }
                 _e.preventDefault();
                 // _e.stopPropagation();
 
@@ -4221,11 +4335,18 @@ SVGElement.prototype.getTransformToElement = SVGElement.prototype.getTransformTo
                     _this.scrollStart(_e,mapsvg);
                 }
 
+                $(document).on('touchmove.scroll.mapsvg', function(e){
+                    e.preventDefault(); _this.touchMove(e,_this);
+                }).on('touchend.scroll.mapsvg', function(e){
+                    e.preventDefault(); _this.touchEnd(e,_this);
+                });
+
+
             },
             touchMove : function (_e, mapsvg){
-                if($(_e.target).hasClass('mapsvg-popover') || $(_e.target).closest('.mapsvg-popover').length ){
-                    return true;
-                }
+                // if($(_e.target).hasClass('mapsvg-popover') || $(_e.target).closest('.mapsvg-popover').length ){
+                //     return true;
+                // }
                 _e.preventDefault();
                 var e = _e.originalEvent;
 
@@ -4253,9 +4374,9 @@ SVGElement.prototype.getTransformToElement = SVGElement.prototype.getTransformTo
                 }
             },
             touchEnd : function (_e, mapsvg){
-                if($(_e.target).hasClass('mapsvg-popover') || $(_e.target).closest('.mapsvg-popover').length ){
-                    return true;
-                }
+                // if($(_e.target).hasClass('mapsvg-popover') || $(_e.target).closest('.mapsvg-popover').length ){
+                //     return true;
+                // }
                 _e.preventDefault();
                 var e = _e.originalEvent;
                 if(_data.touchZoomStart){
@@ -4264,6 +4385,11 @@ SVGElement.prototype.getTransformToElement = SVGElement.prototype.getTransformTo
                 }else if(_data.isScrolling){
                     _this.scrollEnd(_e, mapsvg);
                 }
+
+                $(document).off('touchmove.scroll.mapsvg');
+                $(document).off('touchend.scroll.mapsvg');
+
+
             },
             markersGroupHide : function(group){
                 for(var i in _data.markers[group]){
@@ -4501,10 +4627,13 @@ SVGElement.prototype.getTransformToElement = SVGElement.prototype.getTransformTo
                     if(!_data.editMode && actions.region.click.showDetails){
                         _this.loadDetailsView(region);
                     }
+
                     if(actions.region.click.showPopover){
-                        var passingObject = actions.region.click.showPopoverFor == 'region' ? region : region.objects[0];
-                        _this.showPopover(passingObject);
+                        _this.showPopover(region);
+                    }else if(e.type.indexOf('touch')!==-1 && actions.region.touch.showPopover){
+                        _this.showPopover(region);
                     }
+
                     if(!_data.editMode && actions.region.click.goToLink){
                         var linkParts = actions.region.click.linkField.split('.');
                         var url;
@@ -4567,6 +4696,8 @@ SVGElement.prototype.getTransformToElement = SVGElement.prototype.getTransformTo
                     if(!_data.editMode && actions.marker.click.showDetails)
                         _this.loadDetailsView(passingObject);
                     if(actions.marker.click.showPopover){
+                        _this.showPopover(passingObject);
+                    }else if(e.type.indexOf('touch')!==-1 && actions.marker.touch.showPopover){
                         _this.showPopover(passingObject);
                     }
                     if(!_data.editMode && actions.marker.click.goToLink){
@@ -4797,10 +4928,14 @@ SVGElement.prototype.getTransformToElement = SVGElement.prototype.getTransformTo
                                 }
                             }
                             _data.events['shown.popover'] && _data.events['shown.popover'].call(this);
+                            _data.popoverShowingFor = mapObject;
                             _this.trigger('popoverShown');
                         },
                         'closed': function(){
                             _data.options.popovers.resetViewboxOnClose && _this.viewBoxReset(true);
+                            if(mapObject instanceof Region){
+                                _data.popoverShowingFor = null;
+                            }
                             _data.events['closed.popover'] && _data.events['closed.popover'].call(this);
                             _this.trigger('popoverClosed');
                         },
@@ -4856,7 +4991,9 @@ SVGElement.prototype.getTransformToElement = SVGElement.prototype.getTransformTo
                         name = 'tooltipMarker';
                         data = this.object;
                     }
-                    _this.showTooltip(_data.templates[name](data));
+                    if(_data.popoverShowingFor !== this){
+                        _this.showTooltip(_data.templates[name](data));
+                    }
                 }
 
                 if(_data.options.menu.on && !_data.editMode){
@@ -5056,6 +5193,14 @@ SVGElement.prototype.getTransformToElement = SVGElement.prototype.getTransformTo
                 } else {
 
                     _data.$map.on('touchstart.common.mapsvg mousedown.common.mapsvg', function(e){
+
+                        if($(e.target).hasClass('mapsvg-popover')||$(e.target).closest('.mapsvg-popover').length){
+                            return;
+                        }
+                        if(e.type=='touchstart'){
+                            e.preventDefault();
+                        }
+
                         if(e.target && $(e.target).attr('class') && $(e.target).attr('class').indexOf('mapsvg-region')!=-1){
                             var obj = _this.getRegion($(e.target).attr('id'));
                             _this.scrollRegionClickHandler.call(_this, e, obj);
@@ -5069,17 +5214,11 @@ SVGElement.prototype.getTransformToElement = SVGElement.prototype.getTransformTo
                         if(e.type=='mousedown'){
                             _this.scrollStart(e,_this);
                         }else{
-                            e.preventDefault();
                             _this.touchStart(e,_this);
                         }
-                    }).on('touchmove.common.mapsvg', function(e){
-                        e.preventDefault(); _this.touchMove(e,_this);
-                    }).on('touchend.common.mapsvg', function(e){
-                        e.preventDefault(); _this.touchEnd(e,_this);
                     });
 
                 }
-
             },
             addLayer: function(name){
                 _data.layers[name] = $('<div class="mapsvg-layer mapsvg-layer-'+name+'"></div>');
@@ -5249,11 +5388,16 @@ SVGElement.prototype.getTransformToElement = SVGElement.prototype.getTransformTo
                             $('body').append(_data.$details);
                         }else{
                             _data.$wrap.append(_data.$details);
-                            if(_data.options.menu.on && !_data.options.menu.customContainer && _data.options.detailsView.location == 'near'){
-                                _data.$details.css({left: _data.options.menu.width});
-                                _data.$details.addClass('near');
-                            }else if(_data.options.detailsView.location == 'top'){
-                                _data.$details.addClass('top');
+                            if(!_data.options.menu.customContainer){
+                                if(_data.options.menu.on && _data.options.detailsView.location == 'near'){
+                                    _data.$details.css({left: _data.options.menu.width});
+                                    _data.$details.addClass('near');
+                                }else if(!_data.options.menu.on || _data.options.detailsView.location == 'top'){
+                                    _data.$details.addClass('top');
+                                }
+                                if(_data.options.detailsView.margin){
+                                    _data.$details.css('margin',_data.options.detailsView.margin);
+                                }
                             }
                         }
                     }else{
@@ -5463,6 +5607,17 @@ SVGElement.prototype.getTransformToElement = SVGElement.prototype.getTransformTo
 
                         _data.menuDatabase = _data.options.menu.source == 'regions' ? _this.regionsDatabase : _this.database;
                         _this.setMenu();
+
+                        if(!_data.editMode && _data.options.menu.filterout.field){
+                            var f = {};
+                            f[_data.options.menu.filterout.field] = _data.options.menu.filterout.val;
+                            if(_data.options.menu.source == 'regions'){
+                                // _this.regionsDatabase.query.setFilterOut(f);
+                            }else{
+                                _this.database.query.setFilterOut(f);
+                            }
+                        }
+
 
                         _this.setEventHandlers();
 

@@ -84,7 +84,7 @@
         var jsp = this.contentWrap.data('jsp');
         jsp.reinitialise();
 
-        this.contentWrap.find('.jspPane').css({'top': 0});
+        // this.contentWrap.find('.jspPane').css({'top': 0});
         setTimeout(function(){
             jsp.reinitialise();
         }, 500);
@@ -202,10 +202,14 @@
                     on ? $(selector).show() : $(selector).hide();
                 if(selectorReverse)
                     on ? $(selectorReverse).hide() : $(selectorReverse).show();
+                if(_this.scrollable)
+                    _this.updateScroll();
             }).on('click','button.mapsvg-toggle-visibility',function(e){
                 e.preventDefault();
                 var selector = $(this).data('toggle-visibility');
                 $(selector).toggle();
+                if(_this.scrollable)
+                    _this.updateScroll();
             }).on('click','.disabled', function(e){
                 e.preventDefault();
                 return false;

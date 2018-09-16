@@ -5,8 +5,9 @@ Plugin URI: http://mapsvg.com
 Description: Interactive Vector Maps (SVG), Google maps, Image maps.
 Author: Roman S. Stepanov
 Author URI: http://codecanyon.net/user/RomanCode
-Version: 4.0.5
+Version: 4.1.3
 */
+
 
 if ( ! defined( 'ABSPATH' ) ) exit; // Exit if accessed directly
 
@@ -25,9 +26,9 @@ define('MAPSVG_MAPS_UPLOADS_URL', $upload_dir['baseurl'] . '/mapsvg/');
 define('MAPSVG_MAPS_URL', MAPSVG_PLUGIN_URL . 'maps/');
 define('MAPSVG_PINS_DIR', realpath(MAPSVG_PLUGIN_DIR . '/markers'));
 define('MAPSVG_PINS_URL', MAPSVG_PLUGIN_URL . 'markers/');
-define('MAPSVG_VERSION', '4.0.5');
-define('MAPSVG_ASSET_VERSION', '4.0.5'.(MAPSVG_DEBUG?rand():''));
-define('MAPSVG_JQUERY_VERSION', '9.0.6');
+define('MAPSVG_VERSION', '4.1.3');
+define('MAPSVG_ASSET_VERSION', '4.1.3'.(MAPSVG_DEBUG?rand():''));
+define('MAPSVG_JQUERY_VERSION', '9.1.2');
 define('MAPSVG_DB_VERSION', '1.0');
 define('MAPSVG_TABLE_NAME',  'mapsvg');
 
@@ -430,6 +431,10 @@ function mapsvg_save( $data ){
         die();
 
     $data_js   = stripslashes($data['mapsvg_data']);
+    // Decode encoded data (select / table / database - words blocked by Apache mod_sec):
+    $data_js = str_replace("!mapsvg-encoded-slct", "select",   $data_js);
+    $data_js = str_replace("!mapsvg-encoded-tbl",  "table",    $data_js);
+    $data_js = str_replace("!mapsvg-encoded-db",   "database", $data_js);
 
     $postarr = array(
     	'post_type'    => 'mapsvg',
@@ -580,6 +585,11 @@ function _mapsvg_save_schema($map_id, $_table, $schema, $skip_db_update = false)
 
 function mapsvg_save_schema(){
     $schema_json = stripslashes($_POST['schema']);
+
+    $schema_json = str_replace("!mapsvg-encoded-slct", "select",   $schema_json);
+    $schema_json = str_replace("!mapsvg-encoded-tbl",  "table",    $schema_json);
+    $schema_json = str_replace("!mapsvg-encoded-db",   "database", $schema_json);
+
     $schema      = json_decode($schema_json, true);
     _mapsvg_save_schema((int)$_POST['map_id'], $_POST['table'], $schema);
     die();
@@ -959,8 +969,9 @@ function mapsvg_set_regions_table($map_id, $svg_file_path, $prefix){
 
     $root = ABSPATH;
     $root = wp_normalize_path($root);
-    list($junk,$important_stuff) = explode("wp-content",$svg_file_path);
-    $important_stuff = $root.'wp-content'.$important_stuff;
+
+    list($junk,$important_stuff) = explode(basename(WP_CONTENT_DIR),$svg_file_path);
+    $important_stuff = WP_CONTENT_DIR.$important_stuff;
 
     $map_svg = simplexml_load_file($important_stuff);
 
@@ -1007,9 +1018,17 @@ function mapsvg_set_regions_table($map_id, $svg_file_path, $prefix){
         $t_compare[] = $id_row->region_title;
     }
 
-//    if($region_ids != $r_compare) {
-//        $wpdb->get_results('DELETE FROM ' . mapsvg_table_name($map_id, 'regions') . ' WHERE id NOT IN (\'(' . implode('\',\'', $region_ids) . ')\')');
-//    }
+    $diff = array_diff($r_compare, $region_ids);
+
+    $table = mapsvg_table_name($map_id, 'regions');
+
+    foreach($diff as $id){
+        $wpdb->query('DELETE FROM ' . $table . ' WHERE id =\'' .$id.'\'');
+    }
+
+    //    if($region_ids != $r_compare) {
+    //        $wpdb->get_results('DELETE FROM ' . mapsvg_table_name($map_id, 'regions') . ' WHERE id NOT IN (\'(' . implode('\',\'', $region_ids) . ')\')');
+    //    }
 
     if($region_titles != $t_compare || ($region_ids != $r_compare)){
         if(!empty($regions)){
@@ -1163,7 +1182,7 @@ function mapsvg_encode_data($map_id, $table, $data){
             case 'region':
 //                $titles = $wpdb->get_results('SELECT id, region_title as title FROM '.mapsvg_table_name($map_id, 'regions').' WHERE id IN (\''.implode('\',\'', $data[$key]).'\')');
 //                echo 'SELECT id, region_title as title FROM '.mapsvg_table_name($map_id, 'regions').' WHERE id IN (\''.implode('\',\'', $data[$key]).'\')';
-                $_data[$key] = json_encode($data[$key]);
+                $_data[$key] = json_encode($data[$key], JSON_UNESCAPED_UNICODE);
                 break;
             case 'status':
                 $key_text = $key.'_text';
@@ -1175,7 +1194,7 @@ function mapsvg_encode_data($map_id, $table, $data){
             case 'radio':
                 $key_text = $key.'_text';
 
-                $_data[$key] = isset($db_multi[$key]) && $db_multi[$key] ? json_encode($data[$key]) :  $value;
+                $_data[$key] = isset($db_multi[$key]) && $db_multi[$key] ? json_encode($data[$key], JSON_UNESCAPED_UNICODE) :  $value;
 
 
                 if(isset($db_options[$key][$value]))
@@ -1187,7 +1206,7 @@ function mapsvg_encode_data($map_id, $table, $data){
             case 'image':
             case 'marker':
                 if(is_array($data[$key]))
-                    $_data[$key] = json_encode($data[$key]);
+                    $_data[$key] = json_encode($data[$key], JSON_UNESCAPED_UNICODE);
                 else
                     $_data[$key] = $data[$key];
                 break;
@@ -1410,6 +1429,7 @@ function mapsvg_data_get_all(){
     $start = ($page-1)*$perpage;
 
     $filters = isset($_GET['filters']) ? $_GET['filters'] : null;
+    $filterout = isset($_GET['filterout']) ? $_GET['filterout'] : null;
     $search  = isset($_GET['search']) ? $_GET['search'] : null;
     $search_fallback  = isset($_GET['searchFallback']) ? $_GET['searchFallback'] : false;
 
@@ -1449,6 +1469,15 @@ function mapsvg_data_get_all(){
 //            }
         }
     }
+    if(isset($filterout) && !empty($filterout) && is_array($filterout)){
+        foreach($filterout as $key=>$value){
+            if($value!=''){
+                        $filters_sql[] = '`'.$key.'`!=\''.esc_sql($value).'\'';
+            }
+        }
+    }
+
+
     if(isset($search) && !empty($search)){
 
 //        $searchable_fields = $wpdb->get_var("SELECT GROUP_CONCAT( DISTINCT column_name )
@@ -2643,7 +2672,8 @@ function mapsvg_print_2( $atts ){
     if (empty($post->ID))
         return 'Map not found, please check "id" parameter in your shortcode.';
 
-    $data  = '<div id="mapsvg-'.$post->ID.'" class="mapsvg"></div>';
+    $data  = '<div id="mapsvg-'.$post->ID.'" class="mapsvg"><div class="mapsvg-copyright">Powered by <a href="http://mapsvg.com/?utm_source=mapsvg_lite&utm_medium=copyright-link&utm-campaign=MapSVG-Lite">MapSVG</a></div></div>';
+
     $script = '<script type="text/javascript">';
 
     if(!empty($atts['selected'])){
@@ -2673,8 +2703,10 @@ function mapsvg_download_svg()
     $bounds = implode(' ',$_POST['bounds']);
 
     $png = $_POST['png'];
+    $width = (int)$_POST['width'];
+    $height = (int)$_POST['height'];
     $filename = 'mapsvg' . ($_POST['map_id']?'-'.$_POST['map_id']:'') . '.svg';
-    list($width, $height, $type, $attr) = getimagesize($png);
+//    list($width, $height, $type, $attr) = getimagesize($png);
 
     $mapsvg_error = mapsvg_check_upload_dir();
 
@@ -2692,9 +2724,6 @@ function mapsvg_download_svg()
     xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
     xmlns:svg="http://www.w3.org/2000/svg"
     xmlns="http://www.w3.org/2000/svg"
-    xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
-    xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
-    version="1.1"
     width="' . $width . '"
     height="' . $height . '"
     mapsvg:geoViewBox="'.$bounds.'"
@@ -2707,7 +2736,7 @@ function mapsvg_download_svg()
         $file = fopen($target_file, 'w');
         fwrite($file, $svg);
         fclose($svg);
-        $svg_file_path = MAPSVG_MAPS_UPLOADS_URL . $filename;;
+        $svg_file_path = str_replace($_SERVER['DOCUMENT_ROOT'],'',MAPSVG_MAPS_UPLOADS_DIR) . DIRECTORY_SEPARATOR . $filename;;
         echo MAPSVG_PLUGIN_URL."gm_download.php?file=".$svg_file_path;
         die();
 //            $path_s = ltrim(str_replace('\\','/',str_replace(MAPSVG_MAPS_UPLOADS_DIR,'',$target_file)),'/');

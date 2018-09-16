@@ -76,13 +76,12 @@
                             Show popover
                         </label>
                     </div>
-
                     <!--<select class="form-control mapsvg-select2" name="actions[region][click][showPopoverFor]" data-live="change">-->
                     <!--<option value="databaseObject"  {{#ifeq actions.region.click.showPopoverFor "databaseObject"}}selected{{/ifeq}}>Database object associated with the region</option>-->
                     <!--<option value="region"  {{#ifeq actions.region.click.showPopoverFor "region"}}selected{{/ifeq}}>Region</option>-->
                     <!--</select>-->
                     <p class="help-block">
-                        <i>Region</i> object is  passed into <a href="#" class="mapsvg-template-link" data-template="popoverRegion"><i>Region popover template</i></a>.
+                        <i>Region</i> object is  passed to <a href="#" class="mapsvg-template-link" data-template="popoverRegion"><i>Region popover template</i></a>.
                     </p>
                     <p class="help-block">
                         It is recommended to turn on <em>Settings > Popovers > Center map on popover</em> and <em>Settings > Scroll</em> options to always show popovers in center of the map.
@@ -159,19 +158,17 @@
 
             </div>
 
-            <div class="form-group" style="display: none;">
+            <div class="form-group">
                 <label class="col-sm-3 control-label">Region touch</label>
                 <div class="col-sm-9">
                     <div class="checkbox">
                         <label>
-                            <input type="checkbox" name="actions[region][touch][tooltipToPopover]" {{#if actions.region.click.tooltipToPopover}}checked{{/if}} data-live="change"/>
-                            Show tooltip content in a popover
+                            <input type="checkbox" name="actions[region][touch][showPopover]" {{#if actions.region.touch.showPopover}}checked{{/if}} data-live="change"/>
+                            Show popover
                         </label>
                     </div>
                     <p class="help-block">
-                        Touch-devices don't have <em>mouseover</em> event which is used to show tooltips -
-                        but you can show contents of a tooltip in a popover on <em>touch</em> event.
-                        Use this only if you don't have popovers or details view.
+                        <i>Region</i> object is  passed to <a href="#" class="mapsvg-template-link" data-template="popoverRegion"><i>Region popover template</i></a>.
                     </p>
                 </div>
             </div>
@@ -193,7 +190,7 @@
                         </label>
                     </div>
                     <p class="help-block">
-                        <i>Database object</i> which holds the Marker is  passed into <a href="#" class="mapsvg-template-link" data-template="popoverMarker"><i>DB Object popover template</i></a> .
+                        Parent <i>Database object</i> of the Marker is  passed to <a href="#" class="mapsvg-template-link" data-template="popoverMarker"><i>DB Object popover template</i></a> .
                     </p>
                     <p class="help-block">
                         It is recommended to turn on <em>Settings > Popovers > Center map on popover</em> and <em>Settings > Scroll</em> options to always show popovers in center of the map.
@@ -226,6 +223,21 @@
                         </div>
                     </div>
 
+                </div>
+            </div>
+
+            <div class="form-group">
+                <label class="col-sm-3 control-label">Marker touch</label>
+                <div class="col-sm-9">
+                    <div class="checkbox">
+                        <label>
+                            <input type="checkbox" name="actions[marker][touch][showPopover]" {{#if actions.marker.touch.showPopover}}checked{{/if}} data-live="change"/>
+                            Show popover
+                        </label>
+                    </div>
+                    <p class="help-block">
+                        Parent <i>Database Object</i> of the Marker is passed to <a href="#" class="mapsvg-template-link" data-template="popoverRegion"><i>Region popover template</i></a>.
+                    </p>
                 </div>
             </div>
 
