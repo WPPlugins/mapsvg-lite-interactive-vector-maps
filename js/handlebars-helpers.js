@@ -143,6 +143,9 @@ Handlebars.registerHelper('if_string', function(v1, options) {
 Handlebars.registerHelper('toString', function(object) {
     return object!=undefined ? MapSVG.convertToText(object) : "";
 });
+Handlebars.registerHelper('jsonToString', function(object) {
+    return object!=undefined ? JSON.stringify(object) : "";
+});
 Handlebars.registerHelper('stripUnderscores', function(object) {
     return object!=undefined ? replace(/_/g, " ") : "";
 });

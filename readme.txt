@@ -4,38 +4,26 @@ Donate link: http://mapsvg.com/
 Tags: map, vector, svg, interactive, floorplan, directory, filters, image maps, google maps
 Requires at least: 4.0.0
 Tested up to: 4.9
-Stable tag: 4.1.3
-Version: 4.1.3
+Stable tag: 4.2.1
+Version: 4.2.1
 License: GPLv2 or later
 License URI: http://www.gnu.org/licenses/gpl-2.0.html
 
-All-in-one plugin: SVG vector maps, Google maps, Image maps.
+All-in-one WordPress map plugin: vector maps, Google maps, Image maps.
 
 == Description ==
 
-* [MapSVG Homepage](http://mapsvg.com/)
+* [Demo](http://mapsvg.com/)
 * [Tutorials](http://mapsvg.com/tutorials/)
 
-All-in-one plugin: SVG vector maps, Google maps, Image maps.
+All-in-one WordPress map plugin: vector maps, Google maps, Image maps.
 
-* Turn any SVG image into an interactive map
-* SVG maps of all countries of the world are included
-* Create Google Maps
-* Create image Maps
-* Create floorplans
-* Add markers
-* Map editor with Live Preview
-
-Please note that Lite version has some limitations:
-
-* No Directory
-* No Search
-* No Filters
-* No Details View
-* Limited custom field types
-* No HTML support for tooltips/popovers, just plain text
-* No [Choropleth maps](https://en.wikipedia.org/wiki/Choropleth_map)
-* Markers can be added only manually by clicking on a map
+* Turn any vector of jpeg/png image into an interactive map
+* Maps of all countries of the world are included
+* Google Maps + vector overlays
+* Image Maps
+* Markers
+* Fantastic map editor with live preview
 
 == Installation ==
 

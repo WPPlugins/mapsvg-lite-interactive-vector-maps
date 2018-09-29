@@ -1037,7 +1037,7 @@ SVGElement.prototype.getTransformToElement = SVGElement.prototype.getTransformTo
             _this.mapsvg.deselectRegion(_this.mapObject);
         }
 
-        _this.events && _this.events['closed'] && _this.events['closed'].call(_this);
+        _this.events && _this.events['closed'] && _this.events['closed'].call(_this, _this.mapsvg);
     };
     MapSVG.PopoverController.prototype.destroy = function() {
         var _this = this;
@@ -1088,7 +1088,7 @@ SVGElement.prototype.getTransformToElement = SVGElement.prototype.getTransformTo
         }
     };
     MapObject.prototype.getBBox = function(){
-        // var _data = this.mapsvg.getData();
+        var _data = this.mapsvg.getData();
         // var xoffset = _data.$map.offset().left;
         // var yoffset = _data.$map.offset().top;
         //
@@ -1097,7 +1097,7 @@ SVGElement.prototype.getTransformToElement = SVGElement.prototype.getTransformTo
         // var y = (this.node[0].getBoundingClientRect().top - yoffset + jQuery('body').scrollTop())/_data.scale   + _data.viewBox[1];
         // var w = this.node[0].getBoundingClientRect().width/_data.scale;
         // var h = this.node[0].getBoundingClientRect().height/_data.scale;
-        var bbox = this instanceof Marker ? {x: this.x, y: this.y, width: this.default.width, height: this.default.height} : this.node[0].getBBox();
+        var bbox = this instanceof Marker ? {x: this.x, y: this.y, width: this.default.width/_data.scale, height: this.default.height/_data.scale} : this.node[0].getBBox();
         bbox = $.extend(true, {}, bbox);
         // var globalToLocal = this.node[0].getTransformToElement(this.mapsvg.getData().$svg[0]).inverse();
         // var inObjectSpace = globalPoint.matrixTransform( globalToLocal );
@@ -1147,8 +1147,8 @@ SVGElement.prototype.getTransformToElement = SVGElement.prototype.getTransformTo
         // var h = this.node[0].getBoundingClientRect().height/_data.scale;
         // var bbox = this.node[0].getBBox();
         var bbox = this.getBBox();
-        var sw = this.mapsvg.convertSVGToGeo(bbox.x, (bbox.y + bbox.height));
-        var ne = this.mapsvg.convertSVGToGeo((bbox.x + bbox.width), bbox.y);
+        var sw = this.mapsvg.convertSVGToGeo(bbox[0], (bbox[1] + bbox[3]));
+        var ne = this.mapsvg.convertSVGToGeo((bbox[0] + bbox[2]), bbox[1]);
 
         return {sw: sw,ne: ne};
     };
@@ -1213,7 +1213,7 @@ SVGElement.prototype.getTransformToElement = SVGElement.prototype.getTransformTo
     };
     MapObject.prototype.getCenterLatLng = function(yShift){
         yShift = yShift ? yShift : 0;
-        var bbox = this.node[0].getBBox();
+        var bbox = this.getBBox();
         var x = bbox.x + bbox.width/2;
         var y = bbox.y + bbox.height/2 - yShift;
         var latlng = this.mapsvg.convertSVGToGeo(x,y);
@@ -1977,7 +1977,9 @@ SVGElement.prototype.getTransformToElement = SVGElement.prototype.getTransformTo
             loaded: false,
             center: 'auto', // or {lat: 12, lon: 13}
             type: 'roadmap',
-            minZoom: 1
+            minZoom: 1,
+            style: 'default',
+            styleJSON: []
         },
         groups: [],
         floors: [],
@@ -2732,6 +2734,7 @@ SVGElement.prototype.getTransformToElement = SVGElement.prototype.getTransformTo
             },
             setViewBox : function(v,skipAdjustments){
 
+
                 if(typeof v == 'string'){
                     v = v.trim().split(' ');
                 }
@@ -2819,6 +2822,7 @@ SVGElement.prototype.getTransformToElement = SVGElement.prototype.getTransformTo
                 }
                     var ne = [googleMapBounds.getNorthEast().lat(), googleMapBounds.getNorthEast().lng()];
                     var sw = [googleMapBounds.getSouthWest().lat(), googleMapBounds.getSouthWest().lng()];
+
                     var xyNE = _this.convertGeoToSVG(ne);
                     var xySW = _this.convertGeoToSVG(sw);
 
@@ -3306,7 +3310,8 @@ SVGElement.prototype.getTransformToElement = SVGElement.prototype.getTransformTo
                                 scaleControl: false,
                                 scrollwheel: false,
                                 streetViewControl: false,
-                                zoomControl: false
+                                zoomControl: false,
+                                styles: options.styleJSON
 
                             });
                             var overlay;
@@ -3336,11 +3341,13 @@ SVGElement.prototype.getTransformToElement = SVGElement.prototype.getTransformTo
 
                                 this.div_ = div;
                                 // Add the element to the "overlayLayer" pane.
-                                // var panes = this.getPanes();
-                                // panes.overlayLayer.appendChild(div);
+                                var panes = this.getPanes();
+                                panes.overlayLayer.appendChild(div);
                             };
 
                             USGSOverlay.prototype.draw = function() {
+                                if (_data.isScrolling) return;
+
                                 var overlayProjection = this.getProjection();
 
                                 var geoSW = this.bounds_.getSouthWest();
@@ -3385,12 +3392,7 @@ SVGElement.prototype.getTransformToElement = SVGElement.prototype.getTransformTo
                                 }
                                 this.prevCoords = coords;
 
-
-
                                 var scale = (coords.ne2.x - coords.sw2.x)/_data.svgDefault.viewBox[2];
-
-                                // console.log('NOW sw:'+coords.sw.x+' and ne:'+coords.ne.x+'and W-width:'+ww+' scale:'+scale);
-                                console.log('NOW sw2:'+coords.sw2.x+' and ne2:'+coords.ne2.x+'and scale:'+scale+' and ww='+ww);
 
                                 // var scale = (ne.x - sw.x)/_data.svgDefault.viewBox[2];
                                 var vb = [
@@ -3432,23 +3434,28 @@ SVGElement.prototype.getTransformToElement = SVGElement.prototype.getTransformTo
                                     setTimeout(function() {
                                         _data.$map.removeClass('mapsvg-google-map-loading');
                                         _data.$map.removeClass('mapsvg-fade-in');
-                                        _data.googleMaps.overlay.draw();
+                                        // _data.googleMaps.overlay.draw();
                                         if(!_data.options.googleMaps.center || !_data.options.googleMaps.zoom) {
                                             _data.options.googleMaps.center = _data.googleMaps.map.getCenter().toJSON();
                                             _data.options.googleMaps.zoom = _data.googleMaps.map.getZoom();
                                         }
+                                        _this.trigger('googleMapsLoaded');
                                     }, 300);
                                 }, 1);
                             });
                             setTimeout(function(){
-                                _data.googleMaps.map.addListener('bounds_changed',function(){
-                                    // _data.googleMaps.overlay.draw();
-                                    setTimeout(function(){
-                                        if (!_data.isScrolling)
-                                            _data.googleMaps.overlay.draw();
-                                            // _this.setViewBoxByGoogleMapBounds();
-                                    },100);
-                                });
+                                // _data.googleMaps.map.addListener('bounds_changed',function(){
+                                //     console.log('changed');
+                                //     // _data.googleMaps.overlay.draw();
+                                //     if (!_data.isScrolling)
+                                //     setTimeout(function(){
+                                //         if (!_data.isScrolling) {
+                                //             null;
+                                //         }
+                                //             // _data.googleMaps.overlay.draw();
+                                //             // _this.setViewBoxByGoogleMapBounds();
+                                //     },2);
+                                // });
                                 // _data.googleMaps.map.addListener('zoom_changed',function(){
                                 //     setTimeout(function(){
                                 //         _this.trigger('zoom');
@@ -3489,7 +3496,28 @@ SVGElement.prototype.getTransformToElement = SVGElement.prototype.getTransformTo
                     if(typeof callback == 'function')
                         callback();
                 };
-                _data.googleMapsScript.src = 'https://maps.googleapis.com/maps/api/js?key='+_data.options.googleMaps.apiKey+'&v=3.31';//+'&callback=initMap';
+                var drawing = '';
+                if(_data.options.googleMaps.drawingTools){
+                    drawing = '&libraries=drawing';
+                }
+                _data.googleMapsScript.src = 'https://maps.googleapis.com/maps/api/js?key='+_data.options.googleMaps.apiKey+drawing;//+'&callback=initMap';
+
+                document.head.appendChild(_data.googleMapsScript);
+            },
+            loadGoogleMapsDrawing : function(callback, fail){
+                window.gm_authFailure = function() {
+                    if(MapSVG.GoogleMapBadApiKey){
+                        MapSVG.GoogleMapBadApiKey();
+                    }else{
+                        alert("Google maps API key is incorrect.");
+                    }
+                };
+                _data.googleMapsScript = document.createElement('script');
+                _data.googleMapsScript.onload = function(){
+                    MapSVG.googleMapsApiLoaded = true;
+                    if(typeof callback == 'function')
+                        callback();
+                };
 
                 document.head.appendChild(_data.googleMapsScript);
             },
@@ -3512,18 +3540,18 @@ SVGElement.prototype.getTransformToElement = SVGElement.prototype.getTransformTo
                     withToolbar: _data.options.detailsView.location != 'custom',
                     width: _data.options.detailsView.width,
                     events: {
-                            'shown': function(){
+                            'shown': function(mapsvg){
                                 if(_data.events['shown.detailsView']) {
-                                    _data.events['shown.detailsView'].call(_this, _this);
+                                    _data.events['shown.detailsView'].call(this, _this);
                                 }
                                 _this.trigger('detailsShown');
                             },
-                            'closed' : function(){
+                            'closed' : function(mapsvg){
                             _this.deselectAllRegions();
                             // _this.controlles.
                             _data.controllers && _data.controllers.directory && _data.controllers.directory.deselectItems();
                             if(_data.events['closed.detailsView']){
-                                _data.events['closed.detailsView'].call(_this, _this);
+                                _data.events['closed.detailsView'].call(this, _this);
                             }
                             _this.trigger('detailsClosed');
                         }
@@ -3612,9 +3640,12 @@ SVGElement.prototype.getTransformToElement = SVGElement.prototype.getTransformTo
             },
             // destroy
             destroy : function(){
+                if(_data.controllers && _data.controllers.directory){
+                    _data.controllers.directory.mobileButtons.remove();
+                }
                 _data.$map.empty().insertBefore(_data.$wrap).attr('style','').removeClass('mapsvg mapsvg-responsive');
                 _data.$wrap.remove();
-                delete instances[_data.$map.attr('id')];
+                instances[_data.$map.attr('id')] = undefined;
                 return _this;
             },
             getData : function(){
@@ -3799,13 +3830,24 @@ SVGElement.prototype.getTransformToElement = SVGElement.prototype.getTransformTo
 
                 zoomToLevel = zoomToLevel!=undefined ? parseInt(zoomToLevel) : false;
 
+                if(typeof region == 'string') {
+                    region = _this.getRegion(region);
+                }
+
+
 
                 if(_data.googleMaps.map) {
-                    var bounds = region.getGeoBounds();
-                    var southWest = new google.maps.LatLng(bounds.sw[0], bounds.sw[1]);
-                    var northEast = new google.maps.LatLng(bounds.ne[0], bounds.ne[1]);
-                    var bounds = new google.maps.LatLngBounds(southWest,northEast);
-                    _data.googleMaps.map.fitBounds(bounds);
+                    if(region instanceof Marker){
+                        var latlng = _this.convertSVGToGeo(region.x, region.y);
+                        _data.googleMaps.map.setZoom(zoomToLevel || 1);
+                        _data.googleMaps.map.setCenter({lat: latlng[0],lng: latlng[1]});
+                    }else{
+                        var bounds = region.getGeoBounds();
+                        var southWest = new google.maps.LatLng(bounds.sw[0], bounds.sw[1]);
+                        var northEast = new google.maps.LatLng(bounds.ne[0], bounds.ne[1]);
+                        var bounds = new google.maps.LatLngBounds(southWest,northEast);
+                        _data.googleMaps.map.fitBounds(bounds);
+                    }
                     return;
                 }
 
@@ -3821,10 +3863,6 @@ SVGElement.prototype.getTransformToElement = SVGElement.prototype.getTransformTo
                 // }else{
 
                 var bbox = [], viewBox, viewBoxPrev = [];
-
-                if(typeof region == 'string') {
-                    region = _this.getRegion(region);
-                }
 
                 if(typeof region == 'object' && region.length !== undefined){
                 // multiple objects
@@ -3858,6 +3896,20 @@ SVGElement.prototype.getTransformToElement = SVGElement.prototype.getTransformTo
                 }else{
                 // single object
                     bbox = region.getBBox();
+                }
+
+                if(region instanceof Marker){
+                    _data.zoomLevel = zoomToLevel || 1;
+                    var vb = _data.zoomLevels[_data.zoomLevel].viewBox;
+
+                    _this.setViewBox([
+                        region.x-vb[2]/2,
+                        region.y-vb[3]/2,
+                        vb[2],
+                        vb[3]
+                    ]);
+                    _data._scale = _data.zoomLevels[_data.zoomLevel]._scale;
+                    return;
                 }
 
                 var viewBoxPrev = [];
@@ -4186,7 +4238,6 @@ SVGElement.prototype.getTransformToElement = SVGElement.prototype.getTransformTo
                         });
                     }
                 }
-
                 //else
                 //    $('body').on('touchmove.scroll.mapsvg', _this.scrollMove).on('touchmove.scroll.mapsvg', function(e){_this.scrollEnd(e,mapsvg);});
             },
@@ -4203,7 +4254,24 @@ SVGElement.prototype.getTransformToElement = SVGElement.prototype.getTransformTo
                 // TODO: на каждый зум лев считать допустимые translate xy при данном scale
                 if(_this.panBy((_data.scroll.gx - ce.clientX),(_data.scroll.gy - ce.clientY))){
                     if(_data.googleMaps.map){
-                        _data.googleMaps.map.panBy((_data.scroll.gx - ce.clientX),(_data.scroll.gy - ce.clientY));
+                        // var coords = _this.getCenter();
+                        // _data.googleMaps.map.setCenter(coords);
+                        // _data.googleMaps.map.panBy((_data.scroll.gx - ce.clientX),(_data.scroll.gy - ce.clientY));
+                        var point = _data.googleMaps.map.getCenter();
+
+                        // var overlay = new google.maps.OverlayView();
+                        // overlay.draw = function() {};
+                        // overlay.setMap(_data.googleMaps.map);
+
+                        var projection = _data.googleMaps.overlay.getProjection();
+
+                        var pixelpoint = projection.fromLatLngToDivPixel(point);
+                        pixelpoint.x += _data.scroll.gx - ce.clientX;
+                        pixelpoint.y += _data.scroll.gy - ce.clientY;
+
+                        point = projection.fromDivPixelToLatLng(pixelpoint);
+
+                        _data.googleMaps.map.setCenter(point);
                     }
                 }
 
@@ -4248,6 +4316,7 @@ SVGElement.prototype.getTransformToElement = SVGElement.prototype.getTransformTo
                 // _data.scroll.ty = (_data.scroll.ty - _data.scroll.dy);
 
                 _data.isScrolling = false;
+                _data.googleMaps && _data.googleMaps.overlay && _data.googleMaps.overlay.draw();
                 _data.$map.removeClass('scrolling');
                 $(document).off('keyup.scroll.mapsvg');
                 $(document).off('mousemove.scroll.mapsvg');
@@ -4629,9 +4698,21 @@ SVGElement.prototype.getTransformToElement = SVGElement.prototype.getTransformTo
                     }
 
                     if(actions.region.click.showPopover){
-                        _this.showPopover(region);
+                        if(actions.region.click.zoom){
+                            setTimeout(function(){
+                                _this.showPopover(region);
+                            },400);
+                        }else{
+                            _this.showPopover(region);
+                        }
                     }else if(e.type.indexOf('touch')!==-1 && actions.region.touch.showPopover){
-                        _this.showPopover(region);
+                        if(actions.region.click.zoom){
+                            setTimeout(function(){
+                                _this.showPopover(region);
+                            },400);
+                        }else{
+                            _this.showPopover(region);
+                        }
                     }
 
                     if(!_data.editMode && actions.region.click.goToLink){
@@ -4676,10 +4757,12 @@ SVGElement.prototype.getTransformToElement = SVGElement.prototype.getTransformTo
                             if(map_id){
                                 var container = !MapSVG.parseBoolean(actions.region.click.showAnotherMapSameContainer) ? $('#'+actions.region.click.showAnotherMapContainerId) : _data.$map;
                                 jQuery.get(ajaxurl, {action:"mapsvg_get",id: map_id},function(data){
+                                    // var prevoptions = $.extend({}, container.mapSvg().getData().options);
                                     if(container.find('svg').length)
-                                        container.mapSvg().destroy(); 
+                                        container.mapSvg().destroy();
                                     eval('var options = '+data);
-                                    container.mapSvg(options); 
+                                    container.mapSvg(options);
+                                    // container.mapSvg().setPrevMap(prevoptions);
                                 });
                             }
                         }
@@ -4690,15 +4773,31 @@ SVGElement.prototype.getTransformToElement = SVGElement.prototype.getTransformTo
 
                     var passingObject = region.databaseObject;
 
+                    if(actions.marker.click.zoom) {
+                        _this.zoomTo(region, actions.marker.click.zoomToLevel);
+                    }
+
                     if((_data.editMode || _data.options.menu.on) && actions.marker.click.filterDirectory)
                         _this.database.getAll({filters: {id: region.databaseObject.id}});
 
                     if(!_data.editMode && actions.marker.click.showDetails)
                         _this.loadDetailsView(passingObject);
                     if(actions.marker.click.showPopover){
-                        _this.showPopover(passingObject);
+                        if(actions.marker.click.zoom){
+                            setTimeout(function(){
+                                _this.showPopover(passingObject);
+                            },500);
+                        }else{
+                            _this.showPopover(passingObject);
+                        }
                     }else if(e.type.indexOf('touch')!==-1 && actions.marker.touch.showPopover){
-                        _this.showPopover(passingObject);
+                        if(actions.marker.click.zoom){
+                            setTimeout(function(){
+                                _this.showPopover(passingObject);
+                            },500);
+                        }else{
+                            _this.showPopover(passingObject);
+                        }
                     }
                     if(!_data.editMode && actions.marker.click.goToLink){
                         var linkParts = actions.marker.click.linkField.split('.');
@@ -4920,23 +5019,23 @@ SVGElement.prototype.getTransformToElement = SVGElement.prototype.getTransformTo
                     scrollable: true,
                     withToolbar: true,
                     events: {
-                        'shown': function(){
+                        'shown': function(mapsvg){
                             if(_data.options.popovers.centerOn){
                                 var shift = this.container.height()/2;
                                 if(_data.options.popovers.centerOn && !(MapSVG.isPhone && _data.options.popovers.mobileFullscreen)){
                                     _this.centerOn(mapObject, shift);
                                 }
                             }
-                            _data.events['shown.popover'] && _data.events['shown.popover'].call(this);
+                            _data.events['shown.popover'] && _data.events['shown.popover'].call(this, _this);
                             _data.popoverShowingFor = mapObject;
                             _this.trigger('popoverShown');
                         },
-                        'closed': function(){
+                        'closed': function(mapsvg){
                             _data.options.popovers.resetViewboxOnClose && _this.viewBoxReset(true);
                             if(mapObject instanceof Region){
                                 _data.popoverShowingFor = null;
                             }
-                            _data.events['closed.popover'] && _data.events['closed.popover'].call(this);
+                            _data.events['closed.popover'] && _data.events['closed.popover'].call(this, mapsvg);
                             _this.trigger('popoverClosed');
                         },
                         'resize': function(){

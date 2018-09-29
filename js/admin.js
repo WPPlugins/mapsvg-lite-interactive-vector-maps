@@ -808,8 +808,6 @@
                     }
                     _data.options.mapsvg_options.googleMaps.apiKey = _data.options.mapsvg_google_api_key;
                     msvg = $("#mapsvg").mapSvg(_data.options.mapsvg_options);
-                    window.mapsvg = msvg;
-                    window.madmin = _this;
                     return _this;
 
                 }else{
@@ -971,6 +969,7 @@
                     var _w = window;
 
                     // blank space fix
+                    /*
                     var transform=$(".gm-style>div:first>div").css("transform")
                     var comp=transform.split(",") //split up the transform matrix
                     var mapleft=parseFloat(comp[4]) //get left value
@@ -980,10 +979,14 @@
                         "left":mapleft,
                         "top":maptop
                     });
+                    */
 
-                    html2canvas($('#mapsvg-google-map-fullscreen'), {
+
+
+                    html2canvas($('#mapsvg-google-map-fullscreen > div > div.gm-style > div:nth-child(1)')[0], {
                         useCORS: true,
                         onrendered: function(canvas) {
+
                             var dataUrl = canvas.toDataURL("image/png");
                             var bounds = _this.gm.getBounds().toJSON();
                             bounds = [bounds.west, bounds.north, bounds.east, bounds.south];
@@ -992,11 +995,12 @@
                                 location.href=(data);
                             });
                             // blank space fix back
+                            /*
                             $(".gm-style>div:first>div").css({
                                 left:0,
                                 top:0,
                                 "transform":transform
-                            })
+                            })*/
                         }
                     });
                 }).on('click','#mapsvg-gm-close', function(){

@@ -5,7 +5,7 @@ Plugin URI: http://mapsvg.com
 Description: Interactive Vector Maps (SVG), Google maps, Image maps.
 Author: Roman S. Stepanov
 Author URI: http://codecanyon.net/user/RomanCode
-Version: 4.1.3
+Version: 4.2.1
 */
 
 
@@ -26,9 +26,9 @@ define('MAPSVG_MAPS_UPLOADS_URL', $upload_dir['baseurl'] . '/mapsvg/');
 define('MAPSVG_MAPS_URL', MAPSVG_PLUGIN_URL . 'maps/');
 define('MAPSVG_PINS_DIR', realpath(MAPSVG_PLUGIN_DIR . '/markers'));
 define('MAPSVG_PINS_URL', MAPSVG_PLUGIN_URL . 'markers/');
-define('MAPSVG_VERSION', '4.1.3');
-define('MAPSVG_ASSET_VERSION', '4.1.3'.(MAPSVG_DEBUG?rand():''));
-define('MAPSVG_JQUERY_VERSION', '9.1.2');
+define('MAPSVG_VERSION', '4.2.1');
+define('MAPSVG_ASSET_VERSION', '4.2.1'.(MAPSVG_DEBUG?rand():''));
+define('MAPSVG_JQUERY_VERSION', '9.2.0');
 define('MAPSVG_DB_VERSION', '1.0');
 define('MAPSVG_TABLE_NAME',  'mapsvg');
 
@@ -254,7 +254,8 @@ function mapsvg_add_jscss_admin($hook_suffix){
     	wp_enqueue_style('main.css');
 
 
-        wp_enqueue_script('select2', MAPSVG_PLUGIN_URL . 'js/select2.full.min.js', array('jquery'), '4.0',true);
+        wp_register_script('select2', MAPSVG_PLUGIN_URL . 'js/select2.full.min.js', array('jquery'), '4.0.3',true);
+        wp_enqueue_script('select2');
         wp_register_style('select2', MAPSVG_PLUGIN_URL . 'css/select2.min.css');
     	wp_enqueue_style('select2');
 
@@ -311,6 +312,8 @@ function mapsvg_add_jscss_admin($hook_suffix){
         
         wp_register_script('bootstrap-datepicker', MAPSVG_PLUGIN_URL . 'js/bootstrap-datepicker.min.js', array('bootstrap'), '1.6.4.2');
         wp_enqueue_script('bootstrap-datepicker');
+        wp_register_script('bootstrap-datepicker-locales', MAPSVG_PLUGIN_URL . 'js/datepicker-locales/locales.js', array('bootstrap','bootstrap-datepicker'), '1.0');
+        wp_enqueue_script('bootstrap-datepicker-locales');
         wp_register_style('bootstrap-datepicker', MAPSVG_PLUGIN_URL . 'css/bootstrap-datepicker.min.css', array('bootstrap'), '1.6.4.2');
         wp_enqueue_style('bootstrap-datepicker');
 
@@ -362,7 +365,8 @@ function mapsvg_print( $atts ){
     if (empty($post->ID))
     return 'Map not found, please check "id" parameter in your shortcode.';
 
-    $data    = '<div id="mapsvg-'.$post->ID.'" class="mapsvg"></div>';
+    $data  = '<div id="mapsvg-'.$post->ID.'" class="mapsvg"><div class="mapsvg-copyright">Powered by <a href="http://mapsvg.com/?utm_source=mapsvg_lite&utm_medium=copyright-link&utm-campaign=MapSVG-Lite">MapSVG</a></div></div>';
+
     $script  = "<script type=\"text/javascript\">";
     $script .= "jQuery(document).ready(function(){";
     $script .= "MapSVG.version = '".MAPSVG_VERSION."';\n";
@@ -1472,12 +1476,10 @@ function mapsvg_data_get_all(){
     if(isset($filterout) && !empty($filterout) && is_array($filterout)){
         foreach($filterout as $key=>$value){
             if($value!=''){
-                        $filters_sql[] = '`'.$key.'`!=\''.esc_sql($value).'\'';
+                $filters_sql[] = '`'.$key.'`!=\''.esc_sql($value).'\'';
             }
         }
     }
-
-
     if(isset($search) && !empty($search)){
 
 //        $searchable_fields = $wpdb->get_var("SELECT GROUP_CONCAT( DISTINCT column_name )
@@ -2672,8 +2674,7 @@ function mapsvg_print_2( $atts ){
     if (empty($post->ID))
         return 'Map not found, please check "id" parameter in your shortcode.';
 
-    $data  = '<div id="mapsvg-'.$post->ID.'" class="mapsvg"><div class="mapsvg-copyright">Powered by <a href="http://mapsvg.com/?utm_source=mapsvg_lite&utm_medium=copyright-link&utm-campaign=MapSVG-Lite">MapSVG</a></div></div>';
-
+    $data  = '<div id="mapsvg-'.$post->ID.'" class="mapsvg"></div>';
     $script = '<script type="text/javascript">';
 
     if(!empty($atts['selected'])){

@@ -453,9 +453,16 @@
                     {{#each options}}
                             <optgroup label="{{title}}">{{title}}</optgroup>
                         {{#if options}}
-                            {{#each options}}
-                                    <option value="{{value}}" {{#ifeq value ../value}}selected{{/ifeq}}>{{label}}</option>
-                            {{/each}}
+                            {{#unless ../multiselect}}
+                                {{#each options}}
+                                    <option value="{{value}}" {{#ifeq value ../../value}}selected{{/ifeq}}>{{label}}</option>
+                                {{/each}}
+                            {{/unless}}
+                            {{#if ../multiselect}}
+                                {{#each options}}
+                                    <option value="{{value}}" {{#ifselected value ../../value}}selected{{/ifselected}}>{{label}}</option>
+                                {{/each}}
+                            {{/if}}
                         {{/if}}
                         {{#unless options}}
                             <option disabled>empty</option>
@@ -915,7 +922,7 @@
     <div class="form-group">
         <label class="col-sm-3 control-label with-name">{{label}} <div class="field-name">{{_name}}</div></label>
         <div class="col-sm-9">
-            <div class="input-group date" data-provide="datepicker" data-date-language="ru" data-date-autoclose="true" data-date-today-highlight="true">
+            <div class="input-group date" data-provide="datepicker" data-date-language="{{language}}" data-date-autoclose="true" data-date-today-highlight="true">
                 <input type="text" name="{{name}}" class="form-control" value="{{value}}" />
                 <div class="input-group-addon">
                     <i class="fa fa-calendar"></i>

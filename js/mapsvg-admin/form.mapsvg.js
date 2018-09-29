@@ -193,14 +193,19 @@ var pluginRootURL =  myScript.join('/')+'/';
                     $(this).select2('open');
                 });
         }
-        if($().colorpicker) {
-            this.views.result.find('.cpicker').colorpicker().on('changeColor.colorpicker', function (event) {
-                var input = $(this).find('input');
-                if (input.val() == '')
-                    $(this).find('i').css({'background-color': ''});
-            });
+        // if($().colorpicker) {
+        //     this.views.result.find('.cpicker').colorpicker().on('changeColor.colorpicker', function (event) {
+        //         var input = $(this).find('input');
+        //         if (input.val() == '')
+        //             $(this).find('i').css({'background-color': ''});
+        //     });
+            // this.views.edit && this.views.edit.find('.cpicker').colorpicker().on('changeColor.colorpicker', function (event) {
+            //     var input = $(this).find('input');
+            //     if (input.val() == '')
+            //         $(this).find('i').css({'background-color': ''});
+            // });
 
-        }
+        // }
         // if(this.autobr){
         //     this.value = this.value.replace(/\n/g,'<br />');
         //     var updateTextarea = function(codemirror, changeobj){
@@ -911,7 +916,7 @@ var pluginRootURL =  myScript.join('/')+'/';
                 });
         }
         if($().colorpicker) {
-            this.view.find('.cpicker').colorpicker().on('changeColor.colorpicker', function (event) {
+            this.views.edit && this.views.edit.find('.cpicker').colorpicker().on('changeColor.colorpicker', function (event) {
                 var input = $(this).find('input');
                 if (input.val() == '')
                     $(this).find('i').css({'background-color': ''});
@@ -1365,14 +1370,14 @@ var pluginRootURL =  myScript.join('/')+'/';
 
         if(params.type == 'date'){
             MapSVG.datepicker = MapSVG.datepicker || {};
-            if(!MapSVG.datepicker[params.language]){
-                $.get(mapsvg_paths.root+'js/datepicker-locales/bootstrap-datepicker.'+(params.language||'en-GB')+'.min.js', function(data){
-                   eval(data);
-                });
-                // var script = document.createElement('script');
-                // script.src = mapsvg_paths.root+'js/datepicker-locales/bootstrap-datepicker.'+params.language+'.min.js';
-                MapSVG.datepicker[params.language] = true;
-            }
+            // if(!MapSVG.datepicker[params.language]){
+            //     $.get(mapsvg_paths.root+'js/datepicker-locales/bootstrap-datepicker.'+(params.language||'en-GB')+'.min.js', function(data){
+            //        eval(data);
+            //     });
+            //     // var script = document.createElement('script');
+            //     // script.src = mapsvg_paths.root+'js/datepicker-locales/bootstrap-datepicker.'+params.language+'.min.js';
+            //     MapSVG.datepicker[params.language] = true;
+            // }
         }
         var formElement = new FormElement(params, _this);
         _this.formControls.push(formElement);

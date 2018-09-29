@@ -230,8 +230,6 @@
         fields = fields.replace(/table/g,"!mapsvg-encoded-tbl");
         fields = fields.replace(/database/g,"!mapsvg-encoded-db");
 
-        console.log(fields);
-
         return $.post(ajaxurl, {action: 'mapsvg_save_schema', schema: fields, map_id: this.map_id, table: this.table}).done(function(){
             _this.trigger('change');
         });
