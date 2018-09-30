@@ -5,7 +5,7 @@ Plugin URI: http://mapsvg.com
 Description: Interactive Vector Maps (SVG), Google maps, Image maps.
 Author: Roman S. Stepanov
 Author URI: http://codecanyon.net/user/RomanCode
-Version: 4.2.1
+Version: 4.2.2
 */
 
 
@@ -26,8 +26,8 @@ define('MAPSVG_MAPS_UPLOADS_URL', $upload_dir['baseurl'] . '/mapsvg/');
 define('MAPSVG_MAPS_URL', MAPSVG_PLUGIN_URL . 'maps/');
 define('MAPSVG_PINS_DIR', realpath(MAPSVG_PLUGIN_DIR . '/markers'));
 define('MAPSVG_PINS_URL', MAPSVG_PLUGIN_URL . 'markers/');
-define('MAPSVG_VERSION', '4.2.1');
-define('MAPSVG_ASSET_VERSION', '4.2.1'.(MAPSVG_DEBUG?rand():''));
+define('MAPSVG_VERSION', '4.2.2');
+define('MAPSVG_ASSET_VERSION', '4.2.2'.(MAPSVG_DEBUG?rand():''));
 define('MAPSVG_JQUERY_VERSION', '9.2.0');
 define('MAPSVG_DB_VERSION', '1.0');
 define('MAPSVG_TABLE_NAME',  'mapsvg');

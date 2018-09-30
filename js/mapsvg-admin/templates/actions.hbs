@@ -5,56 +5,56 @@
                 <label class="col-sm-3 control-label">Region click</label>
                 <div class="col-sm-9">
 
-                        <div class="checkbox">
-                            <label>
-                                <input type="checkbox" name="actions[region][click][filterDirectory]" {{#if actions.region.click.filterDirectory}}checked{{/if}} data-live="change"/>
-                                Filter directory by Region
-                            </label>
-                        </div>
+                    <div class="checkbox">
+                        <label>
+                            <input type="checkbox" name="actions[region][click][filterDirectory]" {{#if actions.region.click.filterDirectory}}checked{{/if}} data-live="change"/>
+                            Filter directory by Region
+                        </label>
+                    </div>
 
-                        <div class="checkbox">
-                            <label>
-                                <input type="checkbox" name="actions[region][click][zoom]" {{#if actions.region.click.zoom}}checked{{/if}} data-live="change"/>
-                                Zoom to Region
-                            </label>
-                        </div>
-                        <div class="mapsvg-form-subgroup">
-                            Zoom level
-                                <select class="form-control mapsvg-select2" name="actions[region][click][zoomToLevel]"  data-live="change" >
-                                    <option value="">Auto</option>
-                                    <option>1</option>
-                                    <option>2</option>
-                                    <option>3</option>
-                                    <option>4</option>
-                                    <option>5</option>
-                                    <option>6</option>
-                                    <option>7</option>
-                                    <option>8</option>
-                                    <option>9</option>
-                                    <option>10</option>
-                                    <option>11</option>
-                                    <option>12</option>
-                                    <option>13</option>
-                                    <option>14</option>
-                                    <option>15</option>
-                                    <option>16</option>
-                                    <option>17</option>
-                                    <option>18</option>
-                                    <option>19</option>
-                                    <option>20</option>
-                                </select>
-                        </div>
+                    <div class="checkbox">
+                        <label>
+                            <input type="checkbox" name="actions[region][click][zoom]" {{#if actions.region.click.zoom}}checked{{/if}} data-live="change"/>
+                            Zoom to Region
+                        </label>
+                    </div>
+                    <div class="mapsvg-form-subgroup">
+                        Zoom level
+                        <select class="form-control mapsvg-select2" name="actions[region][click][zoomToLevel]"  data-live="change" >
+                            <option value="">Auto</option>
+                            <option>1</option>
+                            <option>2</option>
+                            <option>3</option>
+                            <option>4</option>
+                            <option>5</option>
+                            <option>6</option>
+                            <option>7</option>
+                            <option>8</option>
+                            <option>9</option>
+                            <option>10</option>
+                            <option>11</option>
+                            <option>12</option>
+                            <option>13</option>
+                            <option>14</option>
+                            <option>15</option>
+                            <option>16</option>
+                            <option>17</option>
+                            <option>18</option>
+                            <option>19</option>
+                            <option>20</option>
+                        </select>
+                    </div>
 
-                        <div class="checkbox">
-                            <label>
-                                <input type="checkbox" disabled="disabled" name="actions[region][click][showDetails]" {{#if actions.region.click.showDetails}}checked{{/if}} data-live="change"/>
-                                <span style="color: #999;">Show details view (Available in <a href="http://mapsvg.com">Premium version</a>)</span>
-                            </label>
-                            <!--<select class="form-control mapsvg-select2" name="actions[region][click][showDetailsFor]" data-live="change">-->
-                                <!--<option value="databaseObject"  {{#ifeq actions.region.click.showDetailsFor "databaseObject"}}selected{{/ifeq}}>Database object associated with the region</option>-->
-                                <!--<option value="region"  {{#ifeq actions.region.click.showDetailsFor "region"}}selected{{/ifeq}}>Region</option>-->
-                            <!--</select>-->
-                        </div>
+                    <div class="checkbox">
+                        <label>
+                            <input type="checkbox" disabled="disabled" name="actions[region][click][showDetails]" {{#if actions.region.click.showDetails}}checked{{/if}} data-live="change"/>
+                            <span style="color: #999;">Show details view (Available in <a href="http://mapsvg.com">Premium version</a>)</span>
+                        </label>
+                        <!--<select class="form-control mapsvg-select2" name="actions[region][click][showDetailsFor]" data-live="change">-->
+                        <!--<option value="databaseObject"  {{#ifeq actions.region.click.showDetailsFor "databaseObject"}}selected{{/ifeq}}>Database object associated with the region</option>-->
+                        <!--<option value="region"  {{#ifeq actions.region.click.showDetailsFor "region"}}selected{{/ifeq}}>Region</option>-->
+                        <!--</select>-->
+                    </div>
 
 
                     <!--<div class="checkbox">-->
@@ -78,8 +78,8 @@
                         </label>
                     </div>
                     <!--<select class="form-control mapsvg-select2" name="actions[region][click][showPopoverFor]" data-live="change">-->
-                        <!--<option value="databaseObject"  {{#ifeq actions.region.click.showPopoverFor "databaseObject"}}selected{{/ifeq}}>Database object associated with the region</option>-->
-                        <!--<option value="region"  {{#ifeq actions.region.click.showPopoverFor "region"}}selected{{/ifeq}}>Region</option>-->
+                    <!--<option value="databaseObject"  {{#ifeq actions.region.click.showPopoverFor "databaseObject"}}selected{{/ifeq}}>Database object associated with the region</option>-->
+                    <!--<option value="region"  {{#ifeq actions.region.click.showPopoverFor "region"}}selected{{/ifeq}}>Region</option>-->
                     <!--</select>-->
                     <p class="help-block">
                         <i>Region</i> object is  passed to <a href="#" class="mapsvg-template-link" data-template="popoverRegion"><i>Region popover template</i></a>.
@@ -90,13 +90,13 @@
                     </p>
                     <div class="checkbox">
                         <label>
-                            <input type="checkbox" name="actions[region][click][goToLink]" {{#if actions.region.click.goToLink}}checked{{/if}} data-live="change"/>
-                            Go to link
+                            <input type="checkbox" disabled="disabled"/>
+                            <span style="color: #999;">Go to link (Available in <a href="http://mapsvg.com">Premium version</a>)</span>
                         </label>
                     </div>
                     <div class="mapsvg-form-subgroup">
                         Field with URL:
-                        <select class="form-control mapsvg-select2" name="actions[region][click][linkField]" data-live="change">
+                        <select disabled="disabled" class="form-control mapsvg-select2" name="actions[region][click][linkField]" data-live="change">
                             <option value="">...</option>
                             {{#if regionFields}}
                                 <optgroup label="Region">
@@ -151,7 +151,7 @@
                             </label>
                             <input class="form-control" type="text" name="actions[region][click][showAnotherMapContainerId]" value="{{actions.region.click.showAnotherMapContainerId}}" data-live="keyup"/>
                         </div>
-                     </div>
+                    </div>
 
 
 
@@ -233,13 +233,13 @@
 
                     <div class="checkbox">
                         <label>
-                            <input type="checkbox" name="actions[marker][click][goToLink]" {{#if actions.marker.click.goToLink}}checked{{/if}} data-live="change"/>
-                            Go to link
+                            <input type="checkbox" disabled="disabled" {{#if actions.marker.click.goToLink}}checked{{/if}} data-live="change"/>
+                            <span style="color: #999;">Go to link (Available in <a href="http://mapsvg.com">Premium version</a>)</span>
                         </label>
                     </div>
                     <div class="mapsvg-form-subgroup">
                         Field with URL:
-                        <select class="form-control mapsvg-select2" name="actions[marker][click][linkField]" data-live="change">
+                        <select disabled="disabled" class="form-control mapsvg-select2" name="actions[marker][click][linkField]" data-live="change">
                             <option value="">...</option>
                             {{#if databaseFields}}
                                 <optgroup label="Database Object">
@@ -349,13 +349,13 @@
 
                     <div class="checkbox">
                         <label>
-                            <input type="checkbox" name="actions[directoryItem][click][goToLink]" {{#if actions.directoryItem.click.goToLink}}checked{{/if}} data-live="change"/>
-                            Go to link
+                            <input type="checkbox" disabled="disabled" {{#if actions.directoryItem.click.goToLink}}checked{{/if}} data-live="change"/>
+                            <span style="color: #999;">Go to link (Available in <a href="http://mapsvg.com">Premium version</a>)</span>
                         </label>
                     </div>
                     <div class="mapsvg-form-subgroup">
                         Field with URL:
-                        <select class="form-control mapsvg-select2" name="actions[directoryItem][click][linkField]" data-live="change">
+                        <select disabled="disabled" class="form-control mapsvg-select2" name="actions[directoryItem][click][linkField]" data-live="change">
                             <option value="">...</option>
                             {{#if regionFields}}
                                 <optgroup label="Region">
