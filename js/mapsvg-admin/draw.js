@@ -955,44 +955,11 @@
                     }
                 });
 
-                $.post(ajaxurl, {action: 'mapsvg_save_svg', map_id: _this.mapsvg.id, body: newSVG[0].outerHTML.replace(/geoViewBox/ig,'mapsvg:geoViewBox'), filepath: _this.filepath})
+
+                $.post(ajaxurl, {action: 'mapsvg_save_svg', map_id: _this.mapsvg.id, body: newSVG[0].outerHTML.replace(/\sgeoViewBox/ig,' mapsvg:geoViewBox'), filepath: _this.filepath})
                     .done(function(data){
                         newSVG = null;
-                        // Commit changes
-                        /*
-                        if(_this.changes.length){
-                            _this.mapsvg.regionsDatabase.getAll().done(function(){
 
-                            });
-                            _this.changes.forEach(function(change){
-                                switch (change.action) {
-                                    case "create":
-                                        _this.mapsvg.regionAdd(change.data);
-                                        break;
-                                    case "delete":
-                                        _this.mapsvg.regionDelete(_this.getObjectId(change.data));
-                                        break;
-                                    case "update":
-                                        var region = _this.mapsvg.getRegion(_this.getObjectId(change.data));
-                                        // TODO путаница с newId oldId realId???
-                                        if(region){
-                                            if(change.dataNew.id != undefined && change.dataNew.id==""){
-                                                _this.mapsvg.regionDelete(_this.getObjectId(change.dataOld.id));
-                                            }else{
-                                                region.update(change.dataNew);
-                                            }
-                                        }else{
-                                            var region = _this.mapsvg.regionAdd(change.data);
-
-                                        }
-                                        break;
-                                    default:
-                                        break;
-                                }
-                            });
-
-                        }
-                         */
                         _this.changed = false;
                         _this.changes = [];
                         _this.mapsvg.regionsDatabase.getAll().done(function(){
@@ -1008,12 +975,6 @@
     };
     MapSVGAdminDrawController.prototype.close = function(){
         var _this = this;
-
-
-        // _this.map.off('click.draw.mapsvg');
-        // _this.map.off('dblclick.draw.mapsvg');
-
-
     };
     MapSVGAdminDrawController.prototype.undo = function() {
         var _this = this;
