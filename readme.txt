@@ -3,9 +3,9 @@ Contributors: oyatek
 Donate link: http://mapsvg.com/
 Tags: map, vector, svg, interactive, floorplan, directory, filters, image maps, google maps
 Requires at least: 4.0.0
-Tested up to: 5.0
-Stable tag: 4.2.3.1
-Version: 4.2.3.1
+Tested up to: 5.2
+Stable tag: 4.2.4
+Version: 4.2.4
 License: GPLv2 or later
 License URI: http://www.gnu.org/licenses/gpl-2.0.html
 

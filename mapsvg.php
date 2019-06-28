@@ -5,7 +5,7 @@ Plugin URI: http://mapsvg.com
 Description: Interactive Vector Maps (SVG), Google maps, Image maps.
 Author: Roman S. Stepanov
 Author URI: http://codecanyon.net/user/RomanCode
-Version: 4.2.3.1
+Version: 4.2.4
 */
 
 
@@ -26,8 +26,8 @@ define('MAPSVG_MAPS_UPLOADS_URL', $upload_dir['baseurl'] . '/mapsvg/');
 define('MAPSVG_MAPS_URL', MAPSVG_PLUGIN_URL . 'maps/');
 define('MAPSVG_PINS_DIR', realpath(MAPSVG_PLUGIN_DIR . '/markers'));
 define('MAPSVG_PINS_URL', MAPSVG_PLUGIN_URL . 'markers/');
-define('MAPSVG_VERSION', '4.2.3.1');
-define('MAPSVG_ASSET_VERSION', '4.2.3.1'.(MAPSVG_DEBUG?rand():''));
+define('MAPSVG_VERSION', '4.2.4');
+define('MAPSVG_ASSET_VERSION', '4.2.4'.(MAPSVG_DEBUG?rand():''));
 define('MAPSVG_JQUERY_VERSION', '9.2.0');
 define('MAPSVG_DB_VERSION', '1.0');
 define('MAPSVG_TABLE_NAME',  'mapsvg');
@@ -751,6 +751,13 @@ function mapsvg_conf(){
     // Check user rights
     if(!current_user_can('edit_posts'))
         die();
+
+    if(isset($_GET['action']) && $_GET['action']=='download_google_map'){
+        mapsvg_download_google_map(); // forces SVG download and dies
+        die();
+    }
+
+
 
     $file         = null;
     $map_chosen   = false;
@@ -2706,7 +2713,7 @@ function mapsvg_download_svg()
     $png = $_POST['png'];
     $width = (int)$_POST['width'];
     $height = (int)$_POST['height'];
-    $filename = 'mapsvg' . ($_POST['map_id']?'-'.$_POST['map_id']:'') . '.svg';
+    $filename = 'mapsvg' . (isset($_POST['map_id'])?'-'.$_POST['map_id']:'') . '.svg';
 //    list($width, $height, $type, $attr) = getimagesize($png);
 
     $mapsvg_error = mapsvg_check_upload_dir();
@@ -2723,26 +2730,24 @@ function mapsvg_download_svg()
     xmlns:dc="http://purl.org/dc/elements/1.1/"
     xmlns:cc="http://creativecommons.org/ns#"
     xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"
-    xmlns:svg="http://www.w3.org/2000/svg"
+    xmlns:svg="http://www.w3.org/2000/svg"  
     xmlns="http://www.w3.org/2000/svg"
-    width="' . $width . '"
-    height="' . $height . '"
+    width="' . $width*20 . '"
+    height="' . $height*20 . '"
     mapsvg:geoViewBox="'.$bounds.'"
 >
 ';
 
-        $svg .= '<image id="mapsvg-google-map-background" xlink:href="' . $png . '"  x="0" y="0" height="' . $height . '" width="' . $width . '"></image>';
+        $svg .= '<image id="mapsvg-google-map-background" xlink:href="' . $png . '"  x="0" y="0" height="' . $height*20 . '" width="' . $width*20 . '"></image>';
         $svg .= '</svg>';
 
         $file = fopen($target_file, 'w');
-        fwrite($file, $svg);
-        fclose($svg);
-        $svg_file_path = str_replace($_SERVER['DOCUMENT_ROOT'],'',MAPSVG_MAPS_UPLOADS_DIR) . DIRECTORY_SEPARATOR . $filename;;
-        echo MAPSVG_PLUGIN_URL."gm_download.php?file=".$svg_file_path;
+        $res = fwrite($file, $svg);
+        fclose($file);
+
+        echo admin_url('plugins.php?page=mapsvg-config')."&action=download_google_map&noheader=true";
         die();
-//            $path_s = ltrim(str_replace('\\','/',str_replace(MAPSVG_MAPS_UPLOADS_DIR,'',$target_file)),'/');
-//            $url = '?page=mapsvg-config&map_id=new&map='.parse_url(MAPSVG_MAPS_UPLOADS_URL . $path_s, PHP_URL_PATH);
-//            $svg_file_path = MAPSVG_MAPS_UPLOADS_URL. "/tmp/".$filename;;
+
     }
 }
 
@@ -2797,5 +2802,36 @@ function mapsvg_save_google_api_key () {
 }
 add_action('wp_ajax_mapsvg_save_google_api_key', 'mapsvg_save_google_api_key');
 
+
+function url_get_contents ($url) {
+    if (function_exists('curl_exec')){
+        $conn = curl_init($url);
+        curl_setopt($conn, CURLOPT_SSL_VERIFYPEER, true);
+        curl_setopt($conn, CURLOPT_FRESH_CONNECT,  true);
+        curl_setopt($conn, CURLOPT_RETURNTRANSFER, 1);
+        $url_get_contents_data = (curl_exec($conn));
+        curl_close($conn);
+    } else if(ini_get('allow_url_fopen')){
+        $url_get_contents_data = file_get_contents($url);
+    }else{
+        $url_get_contents_data = json_encode(array('status'=>'PHP_SETTINGS_ERROR','error_message'=>'Can\'t connect to remote server. Please enable "allow_url_fopen" option in php.ini settings or install cURL.'));
+    }
+    return $url_get_contents_data;
+}
+
+
+function mapsvg_download_google_map(){
+
+    $url = MAPSVG_MAPS_UPLOADS_URL.'mapsvg.svg?nocache='.rand();
+    if($response = url_get_contents($url)){
+        header('Content-type: image/svg+xml');
+        header("Content-Disposition: attachment; filename=mapsvg.svg");
+        echo $response;
+
+    }else{
+        echo 'Can\'t start automatic download. You need to enable "allow_url_fopen" option in php.ini settings or install cURL. <br />To download the file manually right-click on the link and choose "Save the link as...": <a href="'.$url.'">'.$url.'</a>';
+        die();
+    }
+}
 
 ?>
