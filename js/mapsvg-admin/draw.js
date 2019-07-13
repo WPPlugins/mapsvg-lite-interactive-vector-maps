@@ -331,7 +331,7 @@
         if(_this.readOnly){
             $('body').on('click.mapsvg-save-copy', '#mapsvg-save-svg-copy',function(){
                 $(this)._button('loading');
-                $.post(ajaxurl, {action: 'mapsvg_svg_copy', filepath: _this.filepath})
+                $.post(ajaxurl, {action: 'mapsvg_svg_copy', filepath: _this.filepath, _wpnonce: mapsvg_nonce.nonce})
                     .done(function(data){
                         data = jQuery.parseJSON(data);
                         if(data.filepath){
@@ -956,7 +956,7 @@
                 });
 
 
-                $.post(ajaxurl, {action: 'mapsvg_save_svg', map_id: _this.mapsvg.id, body: newSVG[0].outerHTML.replace(/\sgeoViewBox/ig,' mapsvg:geoViewBox'), filepath: _this.filepath})
+                $.post(ajaxurl, {action: 'mapsvg_save_svg', _wpnonce: mapsvg_nonce.nonce, map_id: _this.mapsvg.id, body: newSVG[0].outerHTML.replace(/\sgeoViewBox/ig,' mapsvg:geoViewBox'), filepath: _this.filepath})
                     .done(function(data){
                         newSVG = null;
 

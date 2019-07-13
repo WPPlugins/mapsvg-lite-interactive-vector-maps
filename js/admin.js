@@ -247,7 +247,7 @@
             if(_this.mapsvgCssChanged)
                 data.css = _this.mapsvgCss;
 
-            return $.post(ajaxurl, {action: 'mapsvg_save',_wpnonce: _data.options._wpnonce, data: data}, function(id){
+            return $.post(ajaxurl, {action: 'mapsvg_save',_wpnonce: mapsvg_nonce.nonce, data: data}, function(id){
                 if($.isNumeric(id)){
                     var t = _data.options._wpnonce.split('-');
                     t[1] = id;
@@ -937,7 +937,7 @@
                     $("#save-api-key").on('click', function() {
                         var key = $('#mapsvg-google-api-key').val();
                         if(key && key.length){
-                            $.post(ajaxurl, {action: 'mapsvg_save_google_api_key',key: key}).done(function(data){
+                            $.post(ajaxurl, {action: 'mapsvg_save_google_api_key',key: key, _wpnonce: mapsvg_nonce.nonce,}).done(function(data){
                                 data = JSON.parse(data);
                                 if(data.ok){
                                     $('#myModal').modal('hide');

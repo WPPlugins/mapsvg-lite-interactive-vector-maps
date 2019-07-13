@@ -5,7 +5,7 @@ Plugin URI: http://mapsvg.com
 Description: Interactive Vector Maps (SVG), Google maps, Image maps.
 Author: Roman S. Stepanov
 Author URI: http://codecanyon.net/user/RomanCode
-Version: 4.2.4
+Version: 4.2.5
 */
 
 
@@ -26,8 +26,8 @@ define('MAPSVG_MAPS_UPLOADS_URL', $upload_dir['baseurl'] . '/mapsvg/');
 define('MAPSVG_MAPS_URL', MAPSVG_PLUGIN_URL . 'maps/');
 define('MAPSVG_PINS_DIR', realpath(MAPSVG_PLUGIN_DIR . '/markers'));
 define('MAPSVG_PINS_URL', MAPSVG_PLUGIN_URL . 'markers/');
-define('MAPSVG_VERSION', '4.2.4');
-define('MAPSVG_ASSET_VERSION', '4.2.4'.(MAPSVG_DEBUG?rand():''));
+define('MAPSVG_VERSION', '4.2.5');
+define('MAPSVG_ASSET_VERSION', '4.2.5'.(MAPSVG_DEBUG?rand():''));
 define('MAPSVG_JQUERY_VERSION', '9.2.0');
 define('MAPSVG_DB_VERSION', '1.0');
 define('MAPSVG_TABLE_NAME',  'mapsvg');
@@ -196,6 +196,10 @@ function mapsvg_add_jscss_admin($hook_suffix){
         wp_enqueue_media();
 
         wp_register_script('admin.mapsvg', MAPSVG_PLUGIN_URL . 'js/admin.js', array('jquery'), MAPSVG_ASSET_VERSION);
+
+        wp_localize_script('admin.mapsvg','mapsvg_nonce', array(
+            'nonce'      => wp_create_nonce( 'mapsvg_ajax_nonce' )
+        ));
         wp_enqueue_script('admin.mapsvg');
 
         wp_enqueue_script('controller.admin.mapsvg', MAPSVG_PLUGIN_URL . 'js/mapsvg-admin/controller.js', array('mapsvg','admin.mapsvg'), MAPSVG_ASSET_VERSION);
@@ -428,8 +432,7 @@ function mapsvg_get_map($id, $format = 'object'){
 function mapsvg_save( $data ){
     global $wpdb;
 
-    // Check nonce
-//    check_ajax_referer('ajax_mapsvg_save-'.$_POST['data']['map_id']);
+
     // Check user rights
     if(!current_user_can('edit_posts'))
         die();
@@ -484,11 +487,12 @@ function mapsvg_save( $data ){
         $post_id = $postarr['ID'];
 
         // may be reload SVG file
-        mapsvg_set_regions_table($post_id, $data['source'], $data['region_prefix']);
+        $prefix = isset($data['region_prefix']) ? $data['region_prefix'] : '';
+        mapsvg_set_regions_table($post_id, $data['source'], $prefix);
         update_post_meta($post_id, 'mapsvg_svg_file', $data['source']);
 
         if(isset($data['region_prefix'])){
-            update_post_meta($post_id, 'mapsvg_region_prefix', $data['region_prefix']);
+            update_post_meta($post_id, 'mapsvg_region_prefix', $prefix);
         }
 
     }else{
@@ -523,24 +527,11 @@ function mapsvg_get_schema($map_id, $table){
     return $wpdb->get_var("SELECT fields FROM ".$wpdb->prefix."mapsvg_schema WHERE table_name LIKE '%mapsvg_".$table."_".$map_id."'");
 }
 function _mapsvg_get_schema(){
-    echo mapsvg_get_schema((int)$_GET['map_id'], $_GET['table']);
+    echo mapsvg_get_schema((int)$_GET['map_id'], mapsvg_sanitize_table($_GET['table']));
     die();
 }
 add_action('wp_ajax_mapsvg_get_schema', '_mapsvg_get_schema');
 add_action('wp_ajax_nopriv_mapsvg_get_schema', '_mapsvg_get_schema');
-
-
-function mapsvg_query(){
-    global $wpdb;
-    $res = $wpdb->get_results(stripslashes($_POST['query']));
-    if($wpdb->last_error)
-        echo $wpdb->last_error;
-    else
-        echo json_encode($res);
-    die();
-}
-add_action('wp_ajax_mapsvg_query', 'mapsvg_query');
-
 
 
 function _mapsvg_save_schema($map_id, $_table, $schema, $skip_db_update = false){
@@ -587,7 +578,14 @@ function _mapsvg_save_schema($map_id, $_table, $schema, $skip_db_update = false)
         mapsvg_set_db($map_id, $table_type, $schema, $prev_schema);
 }
 
+function mapsvg_sanitize_table($table){
+    return $table == 'regions' ? 'regions' : 'database';
+}
 function mapsvg_save_schema(){
+
+    check_ajax_referer("mapsvg_ajax_nonce");
+
+    // $_POST['schema'] is a JSON string:
     $schema_json = stripslashes($_POST['schema']);
 
     $schema_json = str_replace("!mapsvg-encoded-slct", "select",   $schema_json);
@@ -595,7 +593,8 @@ function mapsvg_save_schema(){
     $schema_json = str_replace("!mapsvg-encoded-db",   "database", $schema_json);
 
     $schema      = json_decode($schema_json, true);
-    _mapsvg_save_schema((int)$_POST['map_id'], $_POST['table'], $schema);
+
+    _mapsvg_save_schema((int)$_POST['map_id'], mapsvg_sanitize_table($_POST['table']), $schema);
     die();
 }
 add_action('wp_ajax_mapsvg_save_schema', 'mapsvg_save_schema');
@@ -606,6 +605,7 @@ function mapsvg_delete($id, $ajax){
 
     // Check nonce
     check_ajax_referer( 'ajax_mapsvg_delete-'.$id);
+    
     // Check user rights
     if(!current_user_can('delete_posts'))
         die();
@@ -642,10 +642,10 @@ function ajax_mapsvg_update() {
     if(!empty($_POST['id']) && !empty($_POST['update_to'])){
         $params = array();
         if(isset($_POST['disabledRegions']))
-            $params['disabledRegions'] = $_POST['disabledRegions'];
+            $params['disabledRegions'] = (array)$_POST['disabledRegions']; // "disabledRegions" is array
         if(isset($_POST['disabledColor']))
-            $params['disabledColor'] = $_POST['disabledColor'];
-        echo mapsvg_update_map($_POST['id'], $_POST['update_to'], $params);
+            $params['disabledColor'] = $_POST['disabledColor']; // color in various formats
+        echo mapsvg_update_map((int)$_POST['id'], $_POST['update_to'], $params);
     }
     die();
 }
@@ -656,7 +656,7 @@ function mapsvg_copy($id, $new_title){
     global $wpdb;
 
     // Check nonce
-    check_ajax_referer( 'ajax_mapsvg_copy-'.$_POST['id']);
+    check_ajax_referer( 'ajax_mapsvg_copy-'.(int)$_POST['id']);
     // Check user rights
 
 
@@ -731,15 +731,10 @@ function mapsvg_remove_empty($arr){
     return $arr;
 }
 
-/**
- * Import data from excel
- */
-function mapsvg_import_csv($uploaded_file){
-    require(MAPSVG_PLUGIN_DIR . 'csvparser.php');
-    $csv  = new MapsvgCsvParser($uploaded_file);
-    return $csv->getData(); 
-}
 
+function mapsvg_sanitize_path($path){
+    return str_replace('../','',$path);
+}
 
 /**
  * Settings page in Admin Panel
@@ -758,23 +753,25 @@ function mapsvg_conf(){
     }
 
 
-
     $file         = null;
     $map_chosen   = false;
     $svg_file_path = "";
     $svg_file_url_path = "";
     if (isset($_GET['path']) && isset($_GET['package'])){
+
+        $path = mapsvg_sanitize_path($_GET['path']);
+
         if($_GET['package'] == 'default'){
-            $svg_file_path     = MAPSVG_MAPS_DIR."/".$_GET['path'];
-            $svg_file_url_path = parse_url(MAPSVG_MAPS_URL . $_GET['path'], PHP_URL_PATH);
+            $svg_file_path     = MAPSVG_MAPS_DIR."/".$path;
+            $svg_file_url_path = parse_url(MAPSVG_MAPS_URL . $path, PHP_URL_PATH);
         }elseif($_GET['package']=='uploads'){
-            $svg_file_path     = MAPSVG_MAPS_UPLOADS_DIR."/".$_GET['path'];
-            $svg_file_url_path = parse_url(MAPSVG_MAPS_UPLOADS_URL . $_GET['path'], PHP_URL_PATH);
+            $svg_file_path     = MAPSVG_MAPS_UPLOADS_DIR."/".$path;
+            $svg_file_url_path = parse_url(MAPSVG_MAPS_UPLOADS_URL . $path, PHP_URL_PATH);
         }
     }
 
     // If $_GET['map_id'] is set then we should get map settings from the DB
-    $map_id = isset($_GET['map_id']) ? $_GET['map_id'] : null;
+    $map_id = isset($_GET['map_id']) ? sanitize_key($_GET['map_id']) : null;
 
     // If it's new map - create it in the DB and reload the page
     if($map_id == 'new'){
@@ -984,7 +981,12 @@ function mapsvg_set_regions_table($map_id, $svg_file_path, $prefix){
     list($junk,$important_stuff) = explode(basename(WP_CONTENT_DIR),$svg_file_path);
     $important_stuff = WP_CONTENT_DIR.$important_stuff;
 
-    $map_svg = simplexml_load_file($important_stuff);
+    if(file_exists($important_stuff)){
+        $map_svg = simplexml_load_file($important_stuff);
+    } else {
+        echo 'File does not exists: '.$important_stuff;
+        die();
+    }
 
     $allowed_objects = array(null,'path','ellipse','rect','circle','polygon','polyline');
     $namespaces = $map_svg->getDocNamespaces();
@@ -1063,21 +1065,24 @@ function ajax_mapsvg_save_svg(){
 
     global $wpdb;
 
+    check_ajax_referer("mapsvg_ajax_nonce");
+
     $root = ABSPATH;
     $root = wp_normalize_path($root);
     $svg_file_path = stripslashes($_POST['filepath']);
-    $body = stripslashes($_POST['body']);
+    $body = stripslashes($_POST['body']); // SVG raw data
 
-    list($junk,$important_stuff) = explode("wp-content",$svg_file_path);
-    $filepath = $root.'wp-content'.$important_stuff;
+    list($junk,$important_stuff) = explode(basename(WP_CONTENT_DIR),$svg_file_path);
+    $important_stuff = WP_CONTENT_DIR.$important_stuff;
+    $filepath = $important_stuff;
 
     $f = fopen($filepath, 'w');
     $body = '<?xml version="1.0" encoding="UTF-8" standalone="no"?>'."\n".$body;
     fwrite($f,$body);
     fclose($f);
 
-    mapsvg_set_regions_table($_POST['map_id'], $_POST['filepath'], '');
-    $map = mapsvg_get_map($_POST['map_id']);
+    mapsvg_set_regions_table((int)$_POST['map_id'], $svg_file_path, '');
+    $map = mapsvg_get_map((int)$_POST['map_id']);
 
     if(strpos($map->post_content, 'svgFileVersion:')){
         $parts1    = explode('svgFileVersion:', $map->post_content, 2);
@@ -1100,6 +1105,7 @@ add_action('wp_ajax_mapsvg_save_svg', 'ajax_mapsvg_save_svg');
 
 function ajax_mapsvg_svg_copy(){
 
+    check_ajax_referer("mapsvg_ajax_nonce");
 
     $file = $_POST['filepath'];
     $filename = basename($file);
@@ -1122,8 +1128,8 @@ function ajax_mapsvg_svg_copy(){
 
     $root = ABSPATH;
     $root = wp_normalize_path($root);
-    list($junk,$important_stuff) = explode("wp-content", $file);
-    $file = $root.'wp-content'.$important_stuff;
+    list($junk,$important_stuff) = explode(basename(WP_CONTENT_DIR), $file);
+    $file = WP_CONTENT_DIR.$important_stuff;
 
     $error = mapsvg_check_upload_dir();
 
@@ -1285,7 +1291,7 @@ function mapsvg_decode_data($db_types, $data){
 }
 
 function mapsvg_get_keywords($map_id, $table, $data){
-    $schema = json_decode(mapsvg_get_schema($_POST['map_id'], $table), true);
+    $schema = json_decode(mapsvg_get_schema((int)$_POST['map_id'], $table), true);
     $keywords = array();
     foreach($schema as $field){
         if($field['searchable']=='true' && ($field['type']=='select' || $field['type']=='radio')){
@@ -1298,21 +1304,25 @@ function mapsvg_get_keywords($map_id, $table, $data){
 function mapsvg_data_create(){
     global $wpdb;
 
-    $data   = $_POST['data'] ;//array_intersect_key($_POST['data'], array('map_id','region_id','marker_id','lat','lon','post_id','params'));
-    $data = stripslashes_deep($data);
-    $table  = $_POST['table'];
+    check_ajax_referer("mapsvg_ajax_nonce");
 
-    $_data = mapsvg_encode_data($_POST['map_id'], $table, $data);
-    $wpdb->insert(mapsvg_table_name($_POST['map_id'], $table), $_data);
+    $data   = $_POST['data']; // array that will be sanitazied and validated below by mapsvg_encode_data()
+    $data = stripslashes_deep($data);
+
+    $table  = mapsvg_sanitize_table($_POST['table']);
+    $map_id = (int)$_POST['map_id'];
+
+    $_data = mapsvg_encode_data($map_id, $table, $data);
+    $wpdb->insert(mapsvg_table_name($map_id, $table), $_data);
 
     // Add regions-to-dbObject relations
     $object_id = $wpdb->insert_id;
 
     if($object_id && isset($data['regions']) && is_array($data['regions'])){
         $regions = $data['regions'];
-        $wpdb->delete($wpdb->prefix.'mapsvg_r2d', array('map_id' => $_POST['map_id'], 'object_id'=>$object_id));
+        $wpdb->delete($wpdb->prefix.'mapsvg_r2d', array('map_id' => $map_id, 'object_id'=>$object_id));
         foreach($regions as $region){
-            $wpdb->insert($wpdb->prefix.'mapsvg_r2d', array('map_id'    => $_POST['map_id'],
+            $wpdb->insert($wpdb->prefix.'mapsvg_r2d', array('map_id'    => $map_id,
                                                             'region_id' => $region['id'],
                                                             'object_id' => $object_id));
         }
@@ -1334,10 +1344,15 @@ add_action('wp_ajax_mapsvg_data_create', 'mapsvg_data_create');
 function mapsvg_data_update(){
     global $wpdb;
 
-    $data  = stripslashes_deep($_POST['data']); //array_intersect_key($_POST['data'], array('map_id','region_id','marker_id','lat','lon','post_id','params'));
-    $table = $_POST['table'];
+    check_ajax_referer("mapsvg_ajax_nonce");
 
-    $_data = mapsvg_encode_data($_POST['map_id'], $table, $data);
+    $table = mapsvg_sanitize_table($_POST['table']);
+    $map_id = (int)$_POST['map_id'];
+
+    // $_POST['data'] is an array that will be sanitized below by mapsvg_encode_data():
+    $data  = stripslashes_deep($_POST['data']);
+    $_data = mapsvg_encode_data($map_id, $table, $data);
+
     $data = array();
     $data_id = false;
 
@@ -1352,7 +1367,7 @@ function mapsvg_data_update(){
             $id = esc_sql($id);
         }
         if(!is_array($id)){
-            $data_id = $wpdb->get_var("SELECT id FROM ".mapsvg_table_name($_POST['map_id'], $table)." WHERE id='".esc_sql($id)."'");
+            $data_id = $wpdb->get_var("SELECT id FROM ".mapsvg_table_name($map_id, $table)." WHERE id='".esc_sql($id)."'");
         }else{
             $data_id = true;
         }
@@ -1369,19 +1384,18 @@ function mapsvg_data_update(){
             $id = array($id);
         }
 
-//        $wpdb->update(mapsvg_table_name($_POST['map_id'], $table), mapsvg_encode_data($_POST['map_id'], $table, $data), array('id'=>esc_sql($data['id'])));
-        $wpdb->query('UPDATE '.mapsvg_table_name($_POST['map_id'], $table).' SET '.implode(',',$set).' WHERE id IN (\''.implode('\',\'',$id).'\')');
+        $wpdb->query('UPDATE '.mapsvg_table_name($map_id, $table).' SET '.implode(',',$set).' WHERE id IN (\''.implode('\',\'',$id).'\')');
     }
     else{
-        $wpdb->insert(mapsvg_table_name($_POST['map_id'], $table), mapsvg_encode_data($_POST['map_id'], $table, $data));
+        $wpdb->insert(mapsvg_table_name($map_id, $table), mapsvg_encode_data($map_id, $table, $data));
     }
 
-    if($table=='database' && $data_id && isset($_POST['data']['regions']) && is_array($_POST['data']['regions'])){
-        $regions = $_POST['data']['regions'];
-        $wpdb->delete($wpdb->prefix.'mapsvg_r2d', array('map_id' => $_POST['map_id'], 'object_id'=>$data_id));
+    if($table=='database' && $data_id && isset($data['regions']) && is_array($data['regions'])){
+        $regions = $data['regions'];
+        $wpdb->delete($wpdb->prefix.'mapsvg_r2d', array('map_id' => $map_id, 'object_id'=>$data_id));
         foreach($regions as $region){
             $wpdb->insert($wpdb->prefix.'mapsvg_r2d', array(
-                'map_id'    => $_POST['map_id'],
+                'map_id'    => $map_id,
                 'region_id' => $region['id'],
                 'object_id' => $data_id));
         }
@@ -1394,10 +1408,13 @@ add_action('wp_ajax_mapsvg_data_update', 'mapsvg_data_update');
 
 function mapsvg_data_delete($id){
     global $wpdb;
-    $table = $_POST['table'];
-    $data = stripslashes_deep($_POST['data']);
-    $wpdb->delete(mapsvg_table_name((int)$_POST['map_id'], $table), array('id'=>$data['id']));
-    $wpdb->delete($wpdb->prefix.'mapsvg_r2d', array('map_id'=>$_POST['map_id'], 'object_id'=>$data['id']));
+
+    check_ajax_referer("mapsvg_ajax_nonce");
+
+    $table = mapsvg_sanitize_table($_POST['table']);
+    $id = (int)$_POST['data']['id'];
+    $wpdb->delete(mapsvg_table_name((int)($_POST['map_id']), $table), array('id'=>$id));
+    $wpdb->delete($wpdb->prefix.'mapsvg_r2d', array('map_id'=>$_POST['map_id'], 'object_id'=>$id));
     die();
 }
 add_action('wp_ajax_mapsvg_data_delete', 'mapsvg_data_delete');
@@ -1405,12 +1422,12 @@ add_action('wp_ajax_mapsvg_data_delete', 'mapsvg_data_delete');
 function mapsvg_data_get($id){
     global $wpdb;
 
-    $id = $_POST['data']['id'];
-    $table = $_POST['table'];
+    $id = (int)$_POST['data']['id'];
+    $table = mapsvg_sanitize_table($_POST['table']);
 
     $data = $wpdb->get_row('SELECT * FROM '.mapsvg_table_name($_POST['map_id'], $table).' WHERE id='.$id);
-    if($db_types = mapsvg_get_db_types($_POST['map_id'], $table))
-        $data = mapsvg_decode_data($_POST['map_id'], $table, $data);
+    if($db_types = mapsvg_get_db_types((int)$_POST['map_id'], $table))
+        $data = mapsvg_decode_data((int)$_POST['map_id'], $table, $data);
 
     echo json_encode($data);
     die();
@@ -1421,7 +1438,7 @@ function mapsvg_data_get_all(){
     global $wpdb, $db_schema;
 
     $map_id = (int)$_GET['map_id'];
-    $table  = $_GET['table'];
+    $table  = mapsvg_sanitize_table($_GET['table']);
 
     $table_name = mapsvg_table_name($map_id, $table);
 
@@ -1439,10 +1456,10 @@ function mapsvg_data_get_all(){
 
     $start = ($page-1)*$perpage;
 
-    $filters = isset($_GET['filters']) ? $_GET['filters'] : null;
-    $filterout = isset($_GET['filterout']) ? $_GET['filterout'] : null;
-    $search  = isset($_GET['search']) ? $_GET['search'] : null;
-    $search_fallback  = isset($_GET['searchFallback']) ? $_GET['searchFallback'] : false;
+    $filters = isset($_GET['filters']) ? $_GET['filters'] : null; // will be validated below in this function
+    $filterout = isset($_GET['filterout']) ? $_GET['filterout'] : null; // will be validated below in this function
+    $search  = isset($_GET['search']) ? $_GET['search'] : null; // will be validated below in this function
+    $search_fallback  = isset($_GET['searchFallback']) ? $_GET['searchFallback'] : false; // will be validated below in this function
 
     $fields_schema = json_decode(mapsvg_get_schema($map_id, $table));
     $fields = array();
@@ -1489,22 +1506,6 @@ function mapsvg_data_get_all(){
     }
     if(isset($search) && !empty($search)){
 
-//        $searchable_fields = $wpdb->get_var("SELECT GROUP_CONCAT( DISTINCT column_name )
-//        FROM information_schema.STATISTICS
-//        WHERE table_schema =  '".$wpdb->dbname."'
-//        AND table_name =  '".mapsvg_table_name($map_id, $table)."'
-//        AND index_type =  'FULLTEXT'
-//        LIMIT 0 , 30");
-
-//        $searchable_fields = array();
-//        $schema = json_decode(mapsvg_get_schema($map_id, $table), true);
-//        foreach($schema as $field){
-//            if(isset($field['searchable']) && $field['searchable']===true){
-//                $searchable_fields[] = $field;
-//            }
-//        }
-
-
         $like_fields = array();
         if($searchable_fields){
             if(isset($search_fallback) && $search_fallback){
@@ -1547,10 +1548,7 @@ function mapsvg_data_get_all(){
     $sortDir = 'DESC';
 
     if(isset($_GET['sortBy']) && !empty($_GET['sortBy'])){
-        $sortBy = $table == 'regions' && $_GET['sortBy'] == 'title' ? 'region_title' : $_GET['sortBy'];
-//       if(in_array($_sortBy, $fields)){
-//           $sortBy = $_sortBy;
-//       }
+        $sortBy = $table == 'regions' && $_GET['sortBy'] == 'title' ? 'region_title' : esc_sql($_GET['sortBy']);
     }
     if(isset($_GET['sortDir']) && !empty($_GET['sortDir'])){
        if(in_array(strtolower($_GET['sortDir']), array('desc','asc'))){
@@ -1597,25 +1595,10 @@ function mapsvg_data_get_all(){
 add_action('wp_ajax_mapsvg_data_get_all', 'mapsvg_data_get_all');
 add_action('wp_ajax_nopriv_mapsvg_data_get_all', 'mapsvg_data_get_all');
 
-
-//function mapsvg_data_search(){
-//    global $wpdb;
-//    $query = $_GET['query'];
-//    $map_id = (int)$_GET['map_id'];
-//    $table  = $_GET['table'];
-//    $data = $wpdb->get_results('SELECT * FROM '.mapsvg_table_name($map_id, $table).' m WHERE label LIKE \''.$query.'%\' LIMIT 10;');
-//    foreach ($data as $index=>$object){
-//        $data[$index] = mapsvg_decode_data($map_id, $object);
-//    }
-//
-//    echo json_encode($data);
-//    die();
-//
-//}
-//add_action('wp_ajax_mapsvg_data_search', 'mapsvg_data_search');
-
-
 function ajax_mapsvg_save() {
+
+    check_ajax_referer("mapsvg_ajax_nonce");
+
     if(isset($_POST['data']))
         echo $post_id = mapsvg_save($_POST['data']);
 	die();
@@ -1624,22 +1607,25 @@ add_action('wp_ajax_mapsvg_save', 'ajax_mapsvg_save');
 
 
 function ajax_mapsvg_delete() {
+
     if(isset($_POST['id']))
-        mapsvg_delete($_POST['id'], true);
+        mapsvg_delete((int)$_POST['id'], true);
 	die();
 }
 add_action('wp_ajax_mapsvg_delete', 'ajax_mapsvg_delete');
 
 function ajax_mapsvg_copy() {
+
     if(!empty($_POST['id']) && !empty($_POST['new_name']))
-        echo mapsvg_copy($_POST['id'], $_POST['new_name']);
+        echo mapsvg_copy((int)$_POST['id'], sanitize_title($_POST['new_name']));
 	die();
 }
 add_action('wp_ajax_mapsvg_copy', 'ajax_mapsvg_copy');
 
 function mapsvg_get() {
+
     if(isset($_GET['id'])){
-        $post = mapsvg_get_map($_GET['id']);
+        $post = mapsvg_get_map((int)$_GET['id']);
         if (get_post_type($post)!='mapsvg'){
             echo 'Post type must be "mapsvg"';
             die();
@@ -1665,7 +1651,8 @@ function ajax_mapsvg_get_coords($addr = false){
     if(!empty($addrs)){
         $res = array();
         foreach($addrs as $id=>$a) {
-            $data = json_decode(file_get_contents('http://maps.googleapis.com/maps/api/geocode/json?address=' . urlencode($a['location']) . '&sensor=false'), true);
+            $_response = wp_remote_get( 'https://maps.googleapis.com/maps/api/geocode/json?address=' . urlencode($a['location']) . '&sensor=false');
+            $data = json_decode( wp_remote_retrieve_body($_response), true);
             if ($data['status'] == 'OK') {
                 $mapsvg_try = 0;
                 $res[$id] = array('index='=> $addrs['index'], 'coords'=>$data['results'][0]['geometry']['location']);
@@ -1774,8 +1761,7 @@ add_action ( 'wp_ajax_nopriv_load-content', 'mapsvg_get_post' );
 add_action ( 'wp_ajax_load-content', 'mapsvg_get_post' );
 
 function mapsvg_get_maps () {
-//    $data = get_posts(array('numberposts'=>999, 'post_type'=>'mapsvg');
-//    echo json_encode($data);
+
     $args = array( 'post_type' => 'mapsvg');
     $loop = new WP_Query( $args );
     $array = array();
@@ -1798,12 +1784,13 @@ function mapsvg_get_maps () {
 add_action ( 'wp_ajax_mapsvg_get_maps', 'mapsvg_get_maps' );
 
 function mapsvg_search_posts(){
+
     global $wpdb;
-    $title = $_GET['query'];
-    $post_type = $_GET['post_type'];
+
+    $title = esc_sql($_GET['query']);
+    $post_type = esc_sql($_GET['post_type']);
     $results = $wpdb->get_results("SELECT id, post_title, post_content FROM $wpdb->posts WHERE post_type='".$post_type."' AND post_title LIKE '".$title."%' AND post_status='publish' LIMIT 10");
-//    echo "SELECT id, post_title FROM '.$wpdb->posts.' WHERE post_type='".$post_type."' AND post_title LIKE '".$title."%' LIMIT 10";
-//    echo "\n\n";
+
     foreach($results as $r){
         $r->url = get_permalink($r->id);
         $r->ID = $r->id;
@@ -2190,95 +2177,6 @@ function add_mapsvg_metabox() {
         /* Save post meta on the 'save_post' hook. */
     }
 }
-//add_action( 'add_meta_boxes', 'add_mapsvg_metabox' );
-//add_action( 'save_post', 'mapsvg_save_metabox_fields', 10, 2 );
-
-/* Save the meta box's post metadata. */
-function mapsvg_save_metabox_fields( $post_id, $post ) {
-    global $wpdb;
-
-    if(!$_POST['mapsvg'] && !$_POST['mapsvg_id'])
-        return;
-
-
-    /* Verify the nonce before proceeding. */
-//    if ( !isset( $_POST['smashing_post_class_nonce'] ) || !wp_verify_nonce( $_POST['smashing_post_class_nonce'], basename( __FILE__ ) ) )
-//        return $post_id;
-
-    /* Get the post type object. */
-    $post_type = get_post_type_object( $post->post_type );
-
-    /* Check if the current user has permission to edit the post. */
-//    if ( !current_user_can( $post_type->cap->edit_post, $post_id ) )
-//        return $post_id;
-
-    $data = $_POST['mapsvg'];
-
-    $data = mapsvg_encode_data($_POST['mapsvg_id'], $data);
-    $data['post_id'] = $post_id;
-
-    $table = mapsvg_table_name($_POST['mapsvg_id'], 'database');
-    $obj_id = $wpdb->get_var('SELECT id FROM '.$table.' WHERE post_id='.$post_id);
-
-    if(!$obj_id)
-        $wpdb->insert($table, $data);
-    else
-        $wpdb->update($table, $data, array('id'=>$obj_id));
-
-}
-
-function mapsvg_metabox_template( $post, $box ) {
-    global $mapsvg_inline_script, $wpdb;
-
-    mapsvg_add_jscss_common();
-    mapsvg_add_jscss_metabox();
-
-    $connections = json_decode(get_site_option('mapsvg_to_posts','[]'));
-
-    $map_ids = $connections->{$post->post_type};
-    // TODO multiple maps
-    $map_id = $map_ids[1];
-
-    $map = mapsvg_get_map($map_id);
-
-    if (empty($map->ID))
-        return 'Map with ID '.$map->ID.' not found.';
-
-
-//    $object = $wpdb->get_row('SELECT * FROM '.mapsvg_table_name($map_id, 'database').' WHERE post_id='.$post->ID, ARRAY_A);
-//    if($object)
-//        $object = mapsvg_decode_data($map_id, $object);
-
-
-    $metaboxadmin_options            = array();
-    $metaboxadmin_options['title']   = $map->post_title;
-//    $metaboxadmin_options['schema']  = get_post_meta((int)$map_id, 'mapsvg_schema', true);
-    $metaboxadmin_options['id']      = $map->ID;
-    $metaboxadmin_options['options'] = $map->post_content;
-//    $metaboxadmin_options['dataObject']  = $object;
-    $metaboxadmin_options['markers']  = get_marker_images();
-
-    $style = get_post_meta($map->ID, 'mapsvg_css', true);
-    if($style){
-        $style = '<style>'.$style.'</style>';
-        $mapsvg_inline_script[] = $style;
-    }
-
-    add_action('admin_footer', 'script', 9998);
-
-    include(MAPSVG_PLUGIN_DIR.'/metabox.php');
-};
-
-
-function mapsvg_log($msg){
-    global $wpdb;
-    if(is_array($msg)){
-        $msg = json_encode($msg);
-    }
-    $wpdb->insert('wp_logs', array('message'=>$msg));
-}
-
-//register_activation_hook( __FILE__, 'mapsvg_set_db' );
 
 function mapsvg_update_db_check() {
     global $wpdb;
@@ -2503,10 +2401,10 @@ function mapsvg_conf_2(){
     $map_chosen = false;
     $svg_file_url = "";
     if (isset($_GET['map']))
-        $svg_file_url = $_GET['map'];
+        $svg_file_url = esc_url_raw($_GET['map']);
 
     // If $_GET['map_id'] is set then we should get map's settings and from DB
-    $map_id = isset($_GET['map_id']) ? $_GET['map_id'] : 'new';
+    $map_id = isset($_GET['map_id']) ? sanitize_key($_GET['map_id']) : 'new';
 
     $js_mapsvg_options = "";
     if($map_id && $map_id!='new'){
@@ -2705,21 +2603,20 @@ function mapsvg_print_2( $atts ){
 function mapsvg_download_svg()
 {
 
-    if (!isset($_POST['png']) || !isset($_POST['bounds']))
+    if (!isset($_POST['png']) || !isset($_POST['bounds']) || !is_array($_POST['bounds']))
         die();
 
     $bounds = implode(' ',$_POST['bounds']);
 
-    $png = $_POST['png'];
+    $png = $_POST['png']; // base64 image data
+
     $width = (int)$_POST['width'];
     $height = (int)$_POST['height'];
-    $filename = 'mapsvg' . (isset($_POST['map_id'])?'-'.$_POST['map_id']:'') . '.svg';
-//    list($width, $height, $type, $attr) = getimagesize($png);
+    $filename = 'mapsvg' . (isset($_POST['map_id'])?'-'.(int)$_POST['map_id']:'') . '.svg';
 
     $mapsvg_error = mapsvg_check_upload_dir();
 
     if (!$mapsvg_error) {
-//        $target_file = MAPSVG_MAPS_UPLOADS_DIR . "/tmp/" . $filename;
         $target_file = MAPSVG_MAPS_UPLOADS_DIR . "/" . $filename;
 
         $svg = '';
@@ -2772,8 +2669,6 @@ function mapsvg_upload () {
         $filename = sanitize_file_name(basename($_POST["filename"]));
         $target_file = MAPSVG_MAPS_UPLOADS_DIR . "/".$filename;
 
-//        $file_parts = pathinfo($_FILES['svg_file']['name']);
-
         $file = fopen($target_file, 'w');
         fwrite($file, stripslashes($_POST['data']));
         fclose($file);
@@ -2787,12 +2682,11 @@ add_action('wp_ajax_mapsvg_upload', 'mapsvg_upload');
 
 function mapsvg_save_google_api_key () {
 
+    check_ajax_referer("mapsvg_ajax_nonce");
+
     $key = $_POST['key'];
     if($key){
         update_option('mapsvg_google_api_key', $key);
-//        $t = get_option('mapsvg_google_api_key', '');
-//        set_site_option();
-//        $t = get_site_option('mapsvg_google_api_key');
         echo '{"ok": "1"}';
     }else{
         echo '{"error": "Empty API key"}';
@@ -2803,33 +2697,20 @@ function mapsvg_save_google_api_key () {
 add_action('wp_ajax_mapsvg_save_google_api_key', 'mapsvg_save_google_api_key');
 
 
-function url_get_contents ($url) {
-    if (function_exists('curl_exec')){
-        $conn = curl_init($url);
-        curl_setopt($conn, CURLOPT_SSL_VERIFYPEER, true);
-        curl_setopt($conn, CURLOPT_FRESH_CONNECT,  true);
-        curl_setopt($conn, CURLOPT_RETURNTRANSFER, 1);
-        $url_get_contents_data = (curl_exec($conn));
-        curl_close($conn);
-    } else if(ini_get('allow_url_fopen')){
-        $url_get_contents_data = file_get_contents($url);
-    }else{
-        $url_get_contents_data = json_encode(array('status'=>'PHP_SETTINGS_ERROR','error_message'=>'Can\'t connect to remote server. Please enable "allow_url_fopen" option in php.ini settings or install cURL.'));
-    }
-    return $url_get_contents_data;
-}
-
-
 function mapsvg_download_google_map(){
 
     $url = MAPSVG_MAPS_UPLOADS_URL.'mapsvg.svg?nocache='.rand();
-    if($response = url_get_contents($url)){
+
+    $_response = wp_remote_get( $url);
+    $response = wp_remote_retrieve_body($_response);
+
+    if($response){
         header('Content-type: image/svg+xml');
         header("Content-Disposition: attachment; filename=mapsvg.svg");
         echo $response;
 
     }else{
-        echo 'Can\'t start automatic download. You need to enable "allow_url_fopen" option in php.ini settings or install cURL. <br />To download the file manually right-click on the link and choose "Save the link as...": <a href="'.$url.'">'.$url.'</a>';
+        echo 'Can\'t start automatic download. To download the file manually right-click on the link and choose "Save the link as...": <a href="'.$url.'">'.$url.'</a>';
         die();
     }
 }

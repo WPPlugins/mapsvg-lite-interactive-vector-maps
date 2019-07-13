@@ -230,7 +230,7 @@
         fields = fields.replace(/table/g,"!mapsvg-encoded-tbl");
         fields = fields.replace(/database/g,"!mapsvg-encoded-db");
 
-        return $.post(ajaxurl, {action: 'mapsvg_save_schema', schema: fields, map_id: this.map_id, table: this.table}).done(function(){
+        return $.post(ajaxurl, {action: 'mapsvg_save_schema', schema: fields, map_id: this.map_id, table: this.table, _wpnonce: mapsvg_nonce.nonce}).done(function(){
             _this.trigger('change');
         });
     };
@@ -378,7 +378,7 @@
         var _this = this;
         this.rows.push(data);
         var _data = this.formatData(data);
-        return $.post(ajaxurl, this.actionData('mapsvg_data_create', {data: _data}), null, 'json').done(function(_data){
+        return $.post(ajaxurl, this.actionData('mapsvg_data_create', {data: _data, _wpnonce: mapsvg_nonce.nonce}), null, 'json').done(function(_data){
             data.id = _data.id;
             _this.reindex();
         });
@@ -388,14 +388,14 @@
         if(index!==undefined){
             this.rows[index] = data;
             var _data = this.formatData(data);
-            return $.post(ajaxurl, this.actionData('mapsvg_data_update', {data: _data}), null, 'json');
+            return $.post(ajaxurl, this.actionData('mapsvg_data_update', {data: _data, _wpnonce: mapsvg_nonce.nonce}), null, 'json');
         }
     };
     MapSVG.ServerMySQL.prototype.delete = function(id){
         var _this = this;
         var index = this.index[id];
         this.rows.splice(index,1);
-        return $.post(ajaxurl, this.actionData('mapsvg_data_delete', {data: {id: id}}), null, 'json').done(function(){
+        return $.post(ajaxurl, this.actionData('mapsvg_data_delete', {data: {id: id}, _wpnonce: mapsvg_nonce.nonce}), null, 'json').done(function(){
             _this.reindex();
         });
     };
