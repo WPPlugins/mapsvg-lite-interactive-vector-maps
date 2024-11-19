@@ -28,7 +28,7 @@ class Upgrade
         
 
         // Check if the current map version is outdated
-        if (version_compare($dbVersion, MAPSVG_VERSION, '<')) {
+        if (is_null($dbVersion) || version_compare($dbVersion, MAPSVG_VERSION, '<')) {
             // Get all migration files with version numbers higher than the current version
             $migrations = $this->getPendingMigrations($dbVersion);
 
@@ -90,7 +90,7 @@ class Upgrade
         foreach ($files as $file) {
             $version = basename($file, '.php');
 
-            if (version_compare($version, $currentVersion, '>')) {
+            if (is_null($currentVersion) || version_compare($version, $currentVersion, '>')) {
                 $migrations[$version] = $file;
             }
         }

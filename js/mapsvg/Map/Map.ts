@@ -1299,12 +1299,13 @@ export class MapSVGMap {
     const paginationDir = ["directory", "both"].includes(this.options.database.pagination.showIn)
 
     const paginationEnabledInGeneral =
-      this.options.database.pagination.on &&
-      this.options.database.pagination.perpage !== 0 &&
-      this.options.menu.on
+      this.options.database.pagination.on && this.options.database.pagination.perpage !== 0
 
     const paginationInDirectoryEnabled =
-      paginationDir && paginationEnabledInGeneral && this.controllers.directory
+      paginationDir &&
+      paginationEnabledInGeneral &&
+      this.controllers.directory &&
+      this.options.menu.on
 
     const paginationForDirectory = paginationInDirectoryEnabled ? this.getPagination() : null
     if (this.controllers.directory) {
@@ -2147,6 +2148,10 @@ export class MapSVGMap {
   setRegions(options: RegionOptionsCollection) {
     // Update or add new regions based on incoming options
     for (const [id, regionOptions] of Object.entries(options)) {
+      if (Array.isArray(regionOptions.style)) {
+        console.error("MapSVG: wrong format of region style options.")
+        continue
+      }
       if (this.options.regions[id]) {
         // Update existing region in options
         Object.assign(this.options.regions[id], regionOptions)
@@ -2995,7 +3000,7 @@ export class MapSVGMap {
           e.preventDefault()
         }
         e.stopPropagation()
-        this.viewBoxReset("initial")
+        this.viewBoxReset("custom")
       })
       const zoomResetGroup = $("<div />").addClass("mapsvg-btn-group").appendTo(buttons)
       zoomResetGroup.append(zoomResetButton)
@@ -4349,10 +4354,11 @@ export class MapSVGMap {
     }
 
     const template = templateName
-      ? this.options.templates[templateName]
-      : "type" in obj && obj.isRegion()
-        ? this.options.templates.detailsViewRegion
-        : this.options.templates.detailsView
+? this.options.templates[templateName]
+: "type" in obj && obj.isRegion()
+? this.options.templates.detailsViewRegion
+: this.options.templates.detailsView
+    
 
     this.controllers.detailsView = new DetailsController({
       map: this,
@@ -4431,7 +4437,7 @@ export class MapSVGMap {
    */
   loadFiltersController(container: HTMLElement, modal = false): void {
     if (!this.filtersShouldBeShown()) {
-      this.controllers.filters && this.controllers.filters.destroy()
+      this.controllers.filters?.destroy()
       return
     }
 
@@ -4464,7 +4470,7 @@ export class MapSVGMap {
         this.throttle(this.filtersRepository.reload, 400, this.filtersRepository)
       }
     }
-    this.controllers.filters && this.controllers.filters.destroy()
+    this.controllers.filters?.destroy()
 
     this.controllers.filters = new FiltersController({
       map: this,
@@ -4497,9 +4503,7 @@ export class MapSVGMap {
       searchButtonText: this.options.filters.searchButtonText,
       events: {
         afterRedraw: () => {
-          filtersInDirectory &&
-            this.controllers.directory &&
-            this.controllers.directory?.updateTopShift()
+          filtersInDirectory && this.controllers.directory?.updateTopShift()
         },
         "clear.form": (event) => {
           this.deselectAllRegions()
@@ -6404,13 +6408,13 @@ export class MapSVGMap {
 
     if (actions.marker.click.showPopover) {
       const template = this.options.actions.marker.click.popoverTemplate
-      const delay = actions.marker.click.zoom ? 500 : 0
+      const delay = actions.marker.click.zoom ? 700 : 0
       setTimeout(() => {
         this.showPopover(passingObject, template)
       }, delay)
     } else if (e && e.type.indexOf("touch") !== -1 && actions.marker.touch.showPopover) {
       const template = this.options.actions.marker.click.popoverTemplate
-      const delay = actions.marker.click.zoom ? 500 : 0
+      const delay = actions.marker.click.zoom ? 700 : 0
       setTimeout(() => {
         this.showPopover(passingObject, template)
       }, delay)
@@ -6692,10 +6696,11 @@ export class MapSVGMap {
     }
 
     const template = templateName
-      ? this.options.templates[templateName]
-      : "type" in object && object.isRegion()
-        ? this.options.templates.popoverRegion
-        : this.options.templates.popoverMarker
+? this.options.templates[templateName]
+: "type" in object && object.isRegion()
+? this.options.templates.popoverRegion
+: this.options.templates.popoverMarker
+    
 
     if (this.controllers.popover) this.controllers.popover.destroy()
     this.controllers.popover = new PopoverController({
@@ -6746,7 +6751,7 @@ export class MapSVGMap {
         },
         afterClose: (event) => {
           const { controller } = event.data
-          this.options.popovers.resetViewboxOnClose && this.viewBoxReset("initial")
+          this.options.popovers.resetViewboxOnClose && this.viewBoxReset("custom")
           this.popoverShowingFor = null
           if ("type" in mapObject && mapObject.isRegion()) {
             this.deselectRegion(mapObject)
@@ -6823,6 +6828,7 @@ export class MapSVGMap {
     if (object.isMarker()) {
       if (this.options.actions.marker.mouseover.showTooltip) {
         const template = this.options.actions.marker.mouseover.tooltipTemplate
+        
         this.showTooltip(object, template)
       }
     }
@@ -6830,6 +6836,7 @@ export class MapSVGMap {
     if (object.isRegion()) {
       if (this.options.actions.region.mouseover.showTooltip) {
         const template = this.options.actions.region.mouseover.tooltipTemplate
+        
         this.showTooltip(object, template)
       }
     }

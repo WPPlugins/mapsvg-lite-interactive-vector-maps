@@ -79,26 +79,29 @@ return function () {
 
     $v6UpgradeSchemaTable = function () use ($db) {
 
-        $charset = "default character set utf8\ncollate utf8_unicode_ci";
-
+        $charset = "default character set utf8 collate utf8_unicode_ci";
         $schemaTableName = $db->mapsvg_prefix . "schema";
         $schemaTableExists = $db->get_var('SHOW TABLES LIKE \'' . $schemaTableName . '\'');
 
         if (!$schemaTableExists) {
             $db->query("CREATE TABLE " . $schemaTableName . " (`id` int(11) AUTO_INCREMENT, `title` varchar(255) DEFAULT '', `name` varchar(255) DEFAULT '', `fields` longtext, PRIMARY KEY (id))" . esc_sql($charset));
-            $schemas = $db->get_results("SELECT * FROM " . $db->prefix . "mapsvg_schema");
-            if (!empty($schemas)) {
-                foreach ($schemas as $schema) {
-                    $name = explode("_", $schema->table_name);
-                    if (count($name) > 2) {
-                        $id = $name[count($name) - 1];
-                        $name2 = $name[count($name) - 2];
+            $oldSchemaTableName = $db->prefix . "mapsvg_schema";
+            $oldSchemaTableExists = $db->get_var('SHOW TABLES LIKE \'' . $oldSchemaTableName . '\'');
+            if ($oldSchemaTableExists) {
+                $schemas = $db->get_results("SELECT * FROM " . $db->prefix . "mapsvg_schema");
+                if (!empty($schemas)) {
+                    foreach ($schemas as $schema) {
+                        $name = explode("_", $schema->table_name);
+                        if (count($name) > 2) {
+                            $id = $name[count($name) - 1];
+                            $name2 = $name[count($name) - 2];
 
-                        $name = $name2 . "_" . $id;
+                            $name = $name2 . "_" . $id;
+                        }
+                        $schema->name = $name;
+                        unset($schema->table_name);
+                        $db->insert($schemaTableName, (array)$schema);
                     }
-                    $schema->name = $name;
-                    unset($schema->table_name);
-                    $db->insert($schemaTableName, (array)$schema);
                 }
             }
         }
@@ -109,7 +112,7 @@ return function () {
         $mapsTableName = esc_sql($db->mapsvg_prefix . "maps");
         $map_table_exists = $db->get_var('SHOW TABLES LIKE \'' . $mapsTableName . '\'');
         if (!$map_table_exists) {
-            $charset_collate = "default character set utf8\ncollate utf8_unicode_ci";
+            $charset_collate = "default character set utf8 collate utf8_unicode_ci";
             $db->query("CREATE TABLE " . $mapsTableName . " (`id` int(11) AUTO_INCREMENT, `title` varchar(255) DEFAULT '', `options` longtext DEFAULT '', `svgFilePath` varchar(500), `svgFileLastChanged` int(11) UNSIGNED, `version` varchar(20), `status` tinyint(1) UNSIGNED default 1,`statusChangedAt` timestamp, PRIMARY KEY (id))" . esc_sql($charset_collate));
             $db->query("INSERT INTO " . $mapsTableName . " (`id`, `title`, `options`) SELECT id, post_title, post_content from " . $db->prefix . "posts where post_type='mapsvg'");
         }
@@ -227,7 +230,7 @@ return function () {
     $v6AddSettingsTable = function () use ($db) {
         $settings_table_exists = $db->get_var('SHOW TABLES LIKE \'' . $db->mapsvg_prefix . 'settings\'');
         if (!$settings_table_exists) {
-            $charset = "default character set utf8\ncollate utf8_unicode_ci";
+            $charset = "default character set utf8 collate utf8_unicode_ci";
             $settingsTableNameSanitized = esc_sql($db->mapsvg_prefix . "settings");
             $db->query("CREATE TABLE `" . $settingsTableNameSanitized . "` (`key` varchar(100), `value` varchar(100), PRIMARY KEY (`key`)) " . esc_sql($charset));
             $oldOptions = array('mapsvg_purchase_code', 'mapsvg_google_api_key', 'mapsvg_google_geocoding_api_key');
@@ -245,7 +248,7 @@ return function () {
     $v6AddR2oTable = function () use ($db) {
         $r2o_table_exists = $db->get_var('SHOW TABLES LIKE \'' . $db->mapsvg_prefix . 'r2o\'');
         if (!$r2o_table_exists) {
-            $charset = "default character set utf8\ncollate utf8_unicode_ci";
+            $charset = "default character set utf8 collate utf8_unicode_ci";
             $db->query("CREATE TABLE " . $db->mapsvg_prefix . "r2o (objects_table varchar(100), regions_table varchar(100), region_id varchar(100), object_id int(11), INDEX (objects_table, regions_table, region_id)) " . esc_sql($charset));
             $r2d_table_exists = $db->get_var('SHOW TABLES LIKE \'' . $db->prefix . 'mapsvg_r2o\'');
             if ($r2d_table_exists) {

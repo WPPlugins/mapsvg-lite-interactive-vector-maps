@@ -74,7 +74,6 @@ export class FiltersController extends DetailsController {
 
   viewDidRedraw(): void {
     super.viewDidLoad()
-    const _this = this
 
     this.formBuilder && this.formBuilder.destroy()
     this.formBuilder = new FormBuilder({
@@ -90,7 +89,7 @@ export class FiltersController extends DetailsController {
       searchButtonText: this.searchButtonText,
       editMode: false,
       mapsvg: this.map,
-      data: {}, //this.query,
+      data: this.query.filters,
       admin: false,
       parent: this,
       events: {

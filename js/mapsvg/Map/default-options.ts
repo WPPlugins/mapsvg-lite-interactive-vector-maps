@@ -767,6 +767,7 @@ const DefaultOptions = {
         showDetails: true,
         showDetailsFor: "region",
         detailsViewTemplate: "default",
+        
         filterDirectory: false,
         loadObjects: false,
         showPopover: false,

@@ -51,18 +51,23 @@
     $("#mapsvg-controls-zoomlimit").ionRangeSlider({
       type: "double",
       grid: true,
-      min: -100,
-      max: 100,
-      from_min: -100,
-      from_max: 0,
+      min: 0,
+      max: 22,
+      from_min: 0,
+      from_max: 21,
       to_min: 1,
-      to_max: 100,
+      to_max: 22,
       onFinish: function () {
         var limit = $("#mapsvg-controls-zoomlimit").val().split(";")
         _this.mapsvg.update({ zoom: { limit: [limit[0], limit[1]] } })
       },
       from: zoomLimit[0],
       to: zoomLimit[1],
+    })
+
+    $("#mapsvg-current-zoomlevel").html(_this.mapsvg.zoomLevel)
+    _this.mapsvg.events.on("zoom", function (event) {
+      $("#mapsvg-current-zoomlevel").html(event.map.zoomLevel)
     })
 
     this.view.find(".geo-grid").toggle(this.mapsvg.isGeo())

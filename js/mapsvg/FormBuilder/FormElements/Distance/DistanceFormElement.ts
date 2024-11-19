@@ -206,35 +206,17 @@ export class DistanceFormElement extends FormElement {
     ]
 
     let defOption: FormElementOptions
-    if (this.value) {
-      this.options.forEach((option) => {
-        if (option.value === this.value.length) {
-          defOption = option
-        }
-      })
+    if (!this.value) {
+      this.value = {
+        units: this.distanceUnits,
+        geoPoint: { lat: null, lng: null },
+        // @ts-expect-error length
+        length: this.options.find((o) => o.default)?.length || this.options[0]?.length,
+        address: "",
+        country: this.country,
+      }
     }
-    if (!defOption) {
-      defOption = this.options.find(function (option) {
-        return option.default === true
-      })
-    }
-    if (!defOption) {
-      defOption = this.options[0]
-    }
-    const defLengthOption = this.options.find((opt) => opt.selected === true)
-    this.defaultLength =
-      typeof defOption.value === "string" ? Number(defOption.value) : defOption.value
-    this.setDefaultValue()
-  }
-
-  private setDefaultValue(): void {
-    this.value = {
-      units: this.distanceUnits,
-      geoPoint: { lat: null, lng: null },
-      length: this.defaultLength,
-      address: "",
-      country: this.country,
-    }
+    this.defaultLength = this.value.length
   }
 
   setDomElements(): void {

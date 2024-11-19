@@ -103,6 +103,11 @@ export class SchemaField implements SchemaFieldProps {
     // Assign merged properties to the instance
     Object.assign(this, mergedField)
 
+    if (this.type === "distance") {
+      this.parameterName = "Object.distance"
+      this.parameterNameShort = "distance"
+    }
+
     // Set default values for booleans and parse them
     booleans.forEach((paramName) => {
       this[paramName] = parseBoolean(this[paramName])

@@ -119,7 +119,8 @@ export class FormElement implements FormElementInterface {
 
     if (this.filtersMode) {
       this.parameterName = options.parameterName || ""
-      this.parameterNameShort = this.parameterName.split(".")[1]
+      this.parameterNameShort =
+        this.type === "distance" ? "distance" : this.parameterName.split(".")[1]
       this.name = this.parameterNameShort
       this.placeholder = options.placeholder || ""
       this.templates = {
@@ -388,7 +389,8 @@ export class FormElement implements FormElementInterface {
       ...(this.filtersMode
         ? {
             parameterName: this.parameterName,
-            parameterNameShort: this.parameterName.split(".")[1],
+            parameterNameShort:
+              this.type === "distance" ? "distance" : this.parameterName.split(".")[1],
           }
         : undefined),
     }

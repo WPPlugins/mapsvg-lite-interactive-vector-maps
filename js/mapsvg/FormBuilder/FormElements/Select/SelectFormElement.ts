@@ -97,6 +97,19 @@ export class SelectFormElement extends FormElement {
         .on("select2:focus", function () {
           $(this).mselect2("open")
         })
+        .on("select2:unselecting", function (e) {
+          $(this).data("state", "unselected")
+        })
+        .on("select2:open", function (e) {
+          if ($(this).data("state") === "unselected") {
+            $(this).removeData("state")
+
+            const self = $(this)
+            setTimeout(function () {
+              self.mselect2("close")
+            }, 1)
+          }
+        })
       $(this.domElements.main)
         .find(".select2-selection--multiple .select2-search__field")
         .css("width", "100%")

@@ -10,7 +10,7 @@ return function () {
 
     $addFieldsToSchema = function () use ($db) {
         $schemaTableName = $db->mapsvg_prefix . "schema";
-        $schemaTableExists = $db->get_var("SHOW TABLES LIKE {$schemaTableName}");
+        $schemaTableExists = $db->get_var("SHOW TABLES LIKE '{$schemaTableName}'");
 
         if ($schemaTableExists) {
 
