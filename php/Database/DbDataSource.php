@@ -88,7 +88,7 @@ class DbDataSource implements DataSourceInterface
               $regions_array_fields[] = $rId;
             }
             $regions_sql = implode(' OR ', $regions_array);
-            $filter_regions = "INNER JOIN {$this->db->mapsvg_prefix}r2o r2o ON r2o.objects_table=%s AND r2o.regions_table=%s AND r2o.object_id=id AND ({$$regions_sql})";
+            $filter_regions = "INNER JOIN {$this->db->mapsvg_prefix}r2o r2o ON r2o.objects_table=%s AND r2o.regions_table=%s AND r2o.object_id=id AND ({$regions_sql})";
             $filter_regions_fields = array_merge([$this->source, $regions_table], $regions_array_fields);
           } else if ($field->type === 'location') {
             if (isset($fieldValue['geoPoint']) && !empty($fieldValue['geoPoint']["lat"]) && !empty($fieldValue['geoPoint']["lng"])) {
