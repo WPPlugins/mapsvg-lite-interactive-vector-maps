@@ -61,13 +61,16 @@ class Router
 
 			
 
+
 		});
 
-		add_filter('rest_pre_serve_request', array($this, 'add_nocache_headers_to_my_endpoints'), 10, 4);
+		add_filter('rest_pre_serve_request', array($this, 'add_nocache_headers_and_finish_logger'), 10, 4);
+
+		
 	}
 
 
-	function add_nocache_headers_to_my_endpoints($served, $response, $request, $server)
+	function add_nocache_headers_and_finish_logger($served, $response, $request, $server)
 	{
 
 		if (is_a($response, 'WP_REST_Response') && strpos($request->get_route(), 'mapsvg/v') !== false) {
@@ -75,6 +78,8 @@ class Router
 			header('Expires: Mon, 26 Jul 1997 05:00:00 GMT');
 			header('Pragma: no-cache');
 		}
+
+		
 
 		return $served;
 	}

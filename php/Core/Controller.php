@@ -37,10 +37,8 @@ class Controller
 				echo '<p>Template not found: ' . esc_html($template) . '</p>';
 				echo '</body></html>';
 			}
-
-			Logger::finish();
-			exit;
 		} else {
+
 			return new \WP_REST_Response(json_decode(wp_json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT), $status);
 		}
 	}

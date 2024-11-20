@@ -17,6 +17,8 @@ class Logger
 	const INFO = 'INFO';
 	const DEBUG = 'DEBUG';
 
+	private static bool $isFinalized = false;
+
 	private static function clockworkEnabled()
 	{
 		return self::$clockwork;
@@ -46,7 +48,10 @@ class Logger
 	 */
 	public static function finish()
 	{
-		
+		if (!self::$isFinalized) {
+			
+			self::$isFinalized = true;
+		}
 	}
 
 	/**

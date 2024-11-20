@@ -337,7 +337,7 @@ class Repository implements JsonSerializable
 	/**
 	 * Returns an array of Entities by provided Query
 	 * @param Query $query Query for the database
-	 * @return array<Schema>
+	 * @return array<Schema>3
 	 */
 	public function find(Query $query = null)
 	{

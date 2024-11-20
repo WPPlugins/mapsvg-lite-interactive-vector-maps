@@ -122,7 +122,7 @@ class DbDataSource implements DataSourceInterface
                   $value = "%" . $this->db->esc_like($value) . "%";
                   $filters_sql_fields[] = array_merge($filters_sql_fields, [$value]);
                 }
-                $filters_sql[] = "(" . implode(' AND ', ($fieldValue)) . ")";
+                $filters_sql[] = "(" . implode(' AND ', $fieldValue) . ")";
               } else {
                 $filters_sql[] = "`{$field->name}` LIKE %s";
                 $filters_sql_fields[] = "%" . $this->db->esc_like($fieldValue) . "%";
@@ -135,7 +135,7 @@ class DbDataSource implements DataSourceInterface
                   }, $fieldValue);
                 }
                 $values = implode(', ', array_fill(0, count($fieldValue), '%s'));
-                $filters_sql[] = "`{$field->name}` IN (' . ($values) . ')";
+                $filters_sql[] = "`{$field->name}` IN ({$values})";
                 $filters_sql_fields = array_merge($filters_sql_fields, $fieldValue);
               } else {
                 $filters_sql[] = "`{$field->name}`=%s";
