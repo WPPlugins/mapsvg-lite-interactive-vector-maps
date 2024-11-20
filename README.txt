@@ -3,7 +3,7 @@ Contributors: oyatek
 Tags: map, store locator, google maps, floorplan, image map
 Requires at least: 5.0
 Tested up to: 6.6
-Stable tag: 8.5.15
+Stable tag: 8.5.17
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -134,6 +134,9 @@ In the free version, you can use your WP theme's CSS file to customize the looks
 MapSVG Premium has an embedded CSV editor, which makes style editing more comfortable, because you can see the changes you make in real-time.
 
 == Changelog ==
+
+= 8.5.17 =
+* Fixed: show popover on directory item click
 
 = 8.5.15 =
 * Fixed: filters not working properlywhen "search" button is added to the form
