@@ -4514,9 +4514,9 @@ export class MapSVGMap {
         ) => {
           const { formElement } = event.data
           if (formElement.type === "search") {
-            this.changedSearch()
+            this.changedSearch && this.changedSearch()
           } else {
-            this.changedFields()
+            this.changedFields && this.changedFields()
           }
         },
         "click.btnSearch": () => {
