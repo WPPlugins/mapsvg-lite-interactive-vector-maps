@@ -144,7 +144,11 @@ class Front
 		$divElement = new DOMElement('div', $attributes);
 
 		// Return empty DIV container
-		return $divElement->render();
+		$content = $divElement->render();
+
+										
+
+		return $content;
 	}
 
 	

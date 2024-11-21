@@ -6408,13 +6408,13 @@ export class MapSVGMap {
 
     if (actions.marker.click.showPopover) {
       const template = this.options.actions.marker.click.popoverTemplate
-      const delay = actions.marker.click.zoom ? 700 : 0
+      const delay = actions.marker.click.zoom && this.options.googleMaps.on ? 700 : 0
       setTimeout(() => {
         this.showPopover(passingObject, template)
       }, delay)
     } else if (e && e.type.indexOf("touch") !== -1 && actions.marker.touch.showPopover) {
       const template = this.options.actions.marker.click.popoverTemplate
-      const delay = actions.marker.click.zoom ? 700 : 0
+      const delay = actions.marker.click.zoom && this.options.googleMaps.on ? 700 : 0
       setTimeout(() => {
         this.showPopover(passingObject, template)
       }, delay)
