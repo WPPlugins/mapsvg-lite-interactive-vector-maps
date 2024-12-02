@@ -146,8 +146,6 @@ class Front
 		// Return empty DIV container
 		$content = $divElement->render();
 
-										
-
 		return $content;
 	}
 

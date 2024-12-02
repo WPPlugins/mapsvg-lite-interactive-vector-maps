@@ -75,6 +75,7 @@ enum MapEventType {
   BEFORE_INIT = "beforeInit",
   ZOOM = "zoom",
   AFTER_CHANGE_BOUNDS = "afterChangeBounds",
+  RESIZE = "resize",
 }
 
 export type RegionStylesByStatus = {
@@ -123,6 +124,7 @@ export class MapSVGMap {
   markerOptions: Record<string, unknown> = { src: mapsvgCore.routes.root + "markers/pin1_red.png" }
   middlewares: MiddlewareList
   controllerMiddleWare: MiddlewareHandler
+  private previousPaddingBottom: number = 0
 
   converter: Converter
 
@@ -214,10 +216,6 @@ export class MapSVGMap {
   mapLatBottomDegree: number
 
   /**
-   * Current map zoom level
-   */
-  zoomLevel: number = 0
-  /**
    * The list of all zoom levels, with viewBoxes
    */
   zoomLevels: ArrayIndexed<ZoomLevel>
@@ -230,17 +228,13 @@ export class MapSVGMap {
   scrollStarted: boolean
 
   isScrolling: boolean = false
-  zoomDelta: number
+  zoomDelta: number = 0
   vbStart: boolean
 
   /**
    * Current map scale relative to original size
    */
   scale: number = 1
-  /**
-   * Relative map scale from initial zoom level
-   */
-  _scale: number = 1
   superScale: number
   /**
    * Scroll coordinates
@@ -428,10 +422,6 @@ export class MapSVGMap {
   /**
    * Array of Marker clusters
    */
-  clusters: Record<string, unknown>
-  /**
-   * Array of Marker clusters
-   */
   markersClusters: ArrayIndexed<MarkerCluster> = new ArrayIndexed("id")
   /**
    * Flag indicating first data load
@@ -440,7 +430,7 @@ export class MapSVGMap {
   /**
    * Sets of pre-calculated clusters for every zoom level
    */
-  clustersByZoom: Array<any>
+  clustersFromWorker: Array<MarkerCluster>
   /**
    * An array of selected reion IDs
    */
@@ -457,6 +447,11 @@ export class MapSVGMap {
    * Reference to a Marker currently edited (dragged)
    */
   editingMarker: Marker
+
+  /**
+   * Initial zoom level
+   */
+  initialZoomLevel: number
 
   /**
    * Schema for the map filters (set of fields and their parameters)
@@ -879,12 +874,16 @@ export class MapSVGMap {
       height: Number(height) || this.viewBox.height || this.svgDefault.height,
       responsive,
     }
+    this.setSvgTagViewBox(this.svgDefault.viewBox)
     this.setSize(size.width, size.height, size.responsive)
 
-    // Initial Viewbox
-    if (viewBox && viewBox.length > 0) {
-      this.setViewBox(new ViewBox(viewBox))
-    }
+    const initialViewBox =
+      viewBox && viewBox.length > 0 ? new ViewBox(viewBox) : this.svgDefault.viewBox
+    this.setInitialViewBox(initialViewBox)
+
+    this.setWhRatio(initialViewBox.width / initialViewBox.height)
+    this.setViewBox(initialViewBox)
+    this.initialZoomLevel = this.zoomLevel
 
     // Set converter
     this.converter = new Converter(this)
@@ -1415,8 +1414,7 @@ export class MapSVGMap {
       })
       this.markersClusters.clear()
     }
-    this.clusters = {}
-    this.clustersByZoom = []
+    this.clustersFromWorker = []
   }
 
   /**
@@ -1453,17 +1451,17 @@ export class MapSVGMap {
    * @param zoomLevel
    * @param clusters
    * @private
+   * @ignore
    */
-  addClustersFromWorker(zoomLevel: number, clusters): void {
-    const _this = this
+  addClustersFromWorker(clusters): void {
+    this.clustersFromWorker = []
 
-    _this.clustersByZoom[zoomLevel] = []
     for (const cell in clusters) {
       const markers = clusters[cell].markers.map((marker) => {
         const object = this.objectsRepository.objects.findById(marker.id)
         if (object && object["location"]) return object["location"].marker
       })
-      _this.clustersByZoom[zoomLevel].push(
+      this.clustersFromWorker.push(
         new MarkerCluster(
           {
             markers: markers,
@@ -1471,21 +1469,19 @@ export class MapSVGMap {
             cellX: clusters[cell].cellX,
             cellY: clusters[cell].cellY,
           },
-          _this,
+          this,
         ),
       )
     }
-    if (_this.zoomLevel === zoomLevel) {
-      _this.clusterizeMarkers()
-    }
+
+    this.clusterizeMarkers()
   }
   /**
    * Starts clusterizer worker in a separate thread
    * @private
    */
   async startClusterizer(): Promise<void | boolean> {
-    this.clusters = {}
-    this.clustersByZoom = []
+    this.clustersFromWorker = []
 
     if (!this.objectsRepository || this.objectsRepository.getLoaded().length === 0) {
       return
@@ -1502,14 +1498,27 @@ export class MapSVGMap {
       // Receive messages from postMessage() calls in the Worker
       this.clusterizerWorker.onmessage = (evt) => {
         if (evt.data.clusters) {
-          this.addClustersFromWorker(evt.data.zoomLevel, evt.data.clusters)
+          this.addClustersFromWorker(evt.data.clusters)
         }
       }
       this.events.on(MapEventType.ZOOM, () => {
-        this.clusterizerWorker.postMessage({
-          message: "zoom",
-          zoomLevel: this.zoomLevel,
-        })
+        if (this.clusterizerWorker && this.options.clustering.on) {
+          this.clusterizerWorker.postMessage({
+            message: "zoom",
+            zoomLevel: this.zoomLevel,
+            viewBox: this.viewBox,
+          })
+        }
+      })
+      this.events.on(MapEventType.RESIZE, (event) => {
+        if (this.clusterizerWorker && this.options.clustering.on) {
+          this.clusterizerWorker.postMessage({
+            message: "resize",
+            viewBox: event.data.viewBox,
+            mapWidth: event.data.mapWidth,
+            mapHeight: event.data.mapHeight,
+          })
+        }
       })
     }
 
@@ -1532,10 +1541,10 @@ export class MapSVGMap {
       objects: objectsData,
       cellSize: 50,
       mapWidth: this.containers.map.clientWidth,
-      zoomLevels: this.zoomLevels,
       zoomLevel: this.zoomLevel,
       zoomDelta: this.zoomDelta,
       svgViewBox: this.svgDefault.viewBox,
+      viewBox: this.viewBox,
     })
   }
   /**
@@ -1555,15 +1564,10 @@ export class MapSVGMap {
 
     $(this.containers.map).addClass("no-transitions-markers")
 
-    this.clustersByZoom &&
-      this.clustersByZoom[this.zoomLevel] &&
-      this.clustersByZoom[this.zoomLevel].forEach((cluster) => {
+    if (this.clustersFromWorker.length > 0) {
+      this.clustersFromWorker.forEach((cluster) => {
         // Don't clusterize on google maps with zoom level >= 17
-        if (
-          this.options.googleMaps.on &&
-          this.googleMaps.map &&
-          this.googleMaps.map.getZoom() >= 17
-        ) {
+        if (this.googleMaps.map && this.googleMaps.map.getZoom() >= 17) {
           this.markerAdd(cluster.markers[0])
         } else {
           if (cluster.markers.length > 1) {
@@ -1573,6 +1577,7 @@ export class MapSVGMap {
           }
         }
       })
+    }
 
     if (this.editingMarker) {
       this.markerAdd(this.editingMarker)
@@ -2406,29 +2411,21 @@ export class MapSVGMap {
    * @param {array} viewBox - [x,y,width,height]
    * @private
    */
-  setInitialViewBox(_viewBox) {
-    const viewBox = new ViewBox(_viewBox)
+  setInitialViewBox(viewBox: ViewBox) {
     this._viewBox.update(viewBox)
-    this.setZoomLevels()
-
-    if (this.options.googleMaps.on && this.googleMaps.map) {
-      this.options.googleMaps.center = this.googleMaps.map.getCenter().toJSON()
-      this.options.googleMaps.zoom = this.googleMaps.map.getZoom()
+  }
+  setWhRatio(ratio: number) {
+    this.whRatio = {
+      original: this.svgDefault.viewBox.width / this.svgDefault.viewBox.height,
+      current: ratio,
     }
-    const zoomLevel = this.getZoomLevelByViewBox(viewBox)
-    this.zoomLevel = zoomLevel.zoomLevel
-    this._scale = zoomLevel._scale
   }
   /**
    * Sets viewbox on map start and calculates initial width/height ratio
    * @private
    */
-  setViewBoxOnStart() {
-    this.whRatio = {
-      original: this.svgDefault.viewBox.width / this.svgDefault.viewBox.height,
-      current: this.viewBox.width / this.viewBox.height,
-    }
-    this.containers.svg.setAttribute("viewBox", this.svgDefault.viewBox.toString())
+  setSvgTagViewBox(viewBox: ViewBox) {
+    this.containers.svg.setAttribute("viewBox", viewBox.toString())
 
     // if ((env.getDevice().ios || env.getDevice().android) && this.svgDefault.viewBox.width > 1500) {
     //   this.iosDownscaleFactor = this.svgDefault.viewBox.width > 9999 ? 100 : 10
@@ -2449,44 +2446,32 @@ export class MapSVGMap {
     if (!this.svgFileLoaded) {
       return
     }
+
     let isZooming = false
 
     if (viewBox) {
-      isZooming = viewBox.width != this.viewBox.width || viewBox.height != this.viewBox.height
+      isZooming = this.checkIfZoomIsNeeded(viewBox)
       this.viewBox.update(viewBox)
     }
+    // Calculate new padding
+    const newPaddingBottom = (this.viewBox.height * 100) / this.viewBox.width
 
-    if (!this.vbStart) {
-      this.setViewBoxOnStart()
+    // Only update padding if the change is significant > 1
+    if (Math.abs(newPaddingBottom - this.previousPaddingBottom) > 1) {
+      $(this.containers.map).css({
+        width: "100%",
+        height: "0",
+        "padding-bottom": newPaddingBottom + "%",
+      })
+      this.previousPaddingBottom = newPaddingBottom
     }
-
-    if (this._viewBox.initialized === false) {
-      this.setInitialViewBox(this.viewBox)
-    }
-
-    $(this.containers.map).css({
-      width: "100%",
-      height: "0",
-      "padding-bottom": (this.viewBox.height * 100) / this.viewBox.width + "%",
-    })
 
     this.whRatio.current = this.viewBox.width / this.viewBox.height
 
     this.scale = this.getScale()
     const dim: "width" | "height" =
       this.whRatio.current > this.whRatio.original ? "width" : "height"
-    const dimCapitalized = dim[0].toUpperCase() + dim.slice(1)
 
-    // Calculate superScale based on the ratio of current and original aspect ratios
-    // const currentAspectRatio = this.whRatio.current
-    // const originalAspectRatio = this.whRatio.original
-
-    // if (currentAspectRatio < originalAspectRatio) {
-    //   this.superScale = currentAspectRatio / originalAspectRatio
-    // } else {
-    //   // This is the key change: we now calculate superScale even when the current ratio is smaller
-    //   this.superScale = originalAspectRatio / currentAspectRatio
-    // }
     // Calculate superScale
     const currentAspectRatio = this.whRatio.current
     const originalAspectRatio = this.whRatio.original
@@ -2494,24 +2479,6 @@ export class MapSVGMap {
       currentAspectRatio / originalAspectRatio,
       originalAspectRatio / currentAspectRatio,
     )
-
-    // Ensure superScale is never zero or negative
-    // this.superScale = Math.max(this.superScale, 0.001)
-
-    // this.superScale = this.containers.map[`client${dimCapitalized}`] / this.viewBox[dim]
-    // if (this.whRatio.current > this.whRatio.original) {
-    //   this.superScale = this.whRatio.current / this.whRatio.original
-    // } else {
-    //   this.superScale = 1
-    // }
-    // Calculate superScale based on both width and height ratios
-    // const widthRatio = this.containers.map.clientWidth / this.viewBox.width
-    // const heightRatio = this.containers.map.clientHeight / this.viewBox.height
-    // this.superScale = Math.min(widthRatio, heightRatio)
-
-    // if ((env.getDevice().ios || env.getDevice().android) && this.svgDefault.viewBox.width > 1500) {
-    //   this.superScale *= this.iosDownscaleFactor
-    // }
 
     this.scroll.tx = Math.round((this.svgDefault.viewBox.x - this.viewBox.x) * this.scale)
     this.scroll.ty = Math.round((this.svgDefault.viewBox.y - this.viewBox.y) * this.scale)
@@ -2522,29 +2489,18 @@ export class MapSVGMap {
       // So we just zoom-in and then check if zoom has changed.
       // If it's changed then we set the center point
       const googlePrevZoom = this.googleMaps.map.getZoom()
-      this.googleMaps.map.setZoom(this.getZoomForGoogle())
+
+      if (isZooming) {
+        this.googleFitCurrentGeoBounds()
+      }
       if (googlePrevZoom !== this.googleMaps.map.getZoom()) {
         this.googleMaps.map.setCenter(this.getCenterGeoPoint())
       }
     } else {
-      // Calculate this._scale based on the ratio of default viewBox to current viewBox
-      const widthRatio = this.svgDefault.viewBox.width / this.viewBox.width
-      const heightRatio = this.svgDefault.viewBox.height / this.viewBox.height
-      const _scale = Math.max(widthRatio, heightRatio)
+      const scale = this.getRelativeScale()
 
-      // this.containers.svg.style.transform = "scale(" + this.superScale + ")"
-      // this.containers.scrollpane.style.transform =
-      //   "translate(" + this.scroll.tx + "px," + this.scroll.ty + "px)"
-      this.containers.scrollpane.style.transform =
-        "translate(" +
-        this.scroll.tx +
-        "px, " +
-        this.scroll.ty +
-        "px) " +
-        "scale(" +
-        widthRatio +
-        ")"
-      this.syncZoomLevelWithGoogle()
+      this.containers.scrollpane.style.transform = `translate(${this.scroll.tx}px, ${this.scroll.ty}px) scale(${scale})`
+
       this.events.trigger(MapEventType.AFTER_CHANGE_BOUNDS, {
         center: {
           geoPoint: this.getCenterGeoPoint(),
@@ -2552,6 +2508,7 @@ export class MapSVGMap {
         },
         viewBox: this.viewBox,
         zoomLevel: this.zoomLevel,
+        scale: this._scale,
       })
     }
 
@@ -2559,7 +2516,7 @@ export class MapSVGMap {
 
     if (isZooming) {
       this.adjustStrokes()
-      this.toggleSvgLayerOnZoom()
+      this.throttle(this.toggleSvgLayerOnZoom, 50, this)
       if (this.options.clustering.on) {
         // Google Maps is calling setViewBox 20-30 times per zoom cycle (400ms)
         // until the animation finishes. So we have to use .throttle to avoid calling
@@ -2574,47 +2531,30 @@ export class MapSVGMap {
   }
 
   /**
-   * Google Maps max zoom level is inconsistent for satellite view map type:
-   * depending on the location it can be from 17 to 22.
-   * It's hard to tell if user can zoom in Google Map more before actual zoom occurs.
-   * So we are letting them to zoom and then, if Google Map isn't zoomed then MapSVG and
-   * Google Maps levels would be out of sync.
-   * In this method we check if MapSVG zoom and Google Zoom levels are out of sync
-   * and then synchronize them.
-   */
-  private syncZoomLevelWithGoogle(): void {
-    if (
-      this.googleMaps.map &&
-      this.googleMaps.map.getZoom() !== this.getZoomForGoogle() &&
-      typeof this.zoomDelta !== "undefined"
-    ) {
-      this.zoomLevel = this.googleMaps.map.getZoom() - this.zoomDelta
-    }
-  }
-
-  /**
    * Returns lat,lng coordinates of center of the current view
    */
-  getCenterGeoPoint(fromZeroLevel: boolean = false): GeoPoint | null {
+  getCenterGeoPoint(fromZeroLevel: boolean = false, viewBox?: ViewBox): GeoPoint | null {
     if (!this.isGeo()) {
       return null
     }
     if (!this.converter) {
       return new GeoPoint(0, 0)
     } else {
-      return this.converter.convertSVGToGeo(this.getCenterSvgPoint(fromZeroLevel))
+      return this.converter.convertSVGToGeo(this.getCenterSvgPoint(fromZeroLevel, viewBox))
     }
   }
 
   /**
    * Returns  SVG coordinates of the center of current map position
    */
-  getCenterSvgPoint(fromZeroLevel: boolean = false): SVGPoint {
+  getCenterSvgPoint(fromZeroLevel: boolean = false, viewBox?: ViewBox): SVGPoint {
     if (fromZeroLevel) {
       return new SVGPoint(
         this.svgDefault.viewBox.x + this.svgDefault.viewBox.width / 2,
         this.svgDefault.viewBox.y + this.svgDefault.viewBox.height / 2,
       )
+    } else if (viewBox) {
+      return new SVGPoint(viewBox.x + viewBox.width / 2, viewBox.y + viewBox.height / 2)
     } else {
       return new SVGPoint(
         this.viewBox.x + this.viewBox.width / 2,
@@ -2623,25 +2563,12 @@ export class MapSVGMap {
     }
   }
 
-  /**
-   * Returns zoom level adjusted for Google Maps
-   */
-  getZoomForGoogle(): number {
-    if (typeof this.zoomLevel === "string") {
-      this.zoomLevel = parseInt(this.zoomLevel)
-    }
-    return this.zoomLevel + this.zoomDelta
-  }
   getZoomRange(): { min: number; max: number } {
     const range = { min: 0, max: 0 }
 
-    if (this.options.googleMaps.on) {
-      range.min = Math.max(0, this.options.zoom.limit[0] + this.zoomDelta) - this.zoomDelta
-      range.max = Math.min(22, this.options.zoom.limit[1] + this.zoomDelta) - this.zoomDelta
-    } else {
-      range.min = this.options.zoom.limit[0]
-      range.max = this.options.zoom.limit[1]
-    }
+    range.min = this.options.zoom.limit[0]
+    range.max = this.options.zoom.limit[1]
+
     return range
   }
   /**
@@ -2668,9 +2595,6 @@ export class MapSVGMap {
    */
 
   clusterizeOnZoom(): void {
-    if (this.options.googleMaps.on && this.googleMaps.map && this.zoomDelta) {
-      this.zoomLevel = this.googleMaps.map.getZoom() - this.zoomDelta
-    }
     this.events.trigger(MapEventType.ZOOM)
     this.clusterizeMarkers(true)
   }
@@ -2691,6 +2615,18 @@ export class MapSVGMap {
     method._tId = setTimeout(function () {
       method.apply(scope, params)
     }, delay)
+  }
+  googleFitCurrentGeoBounds(): void {
+    const boundsCurrent = this.getGeoBounds()
+    this.googleMaps.map.fitBounds(
+      {
+        south: boundsCurrent.sw.lat,
+        west: boundsCurrent.sw.lng,
+        north: boundsCurrent.ne.lat,
+        east: boundsCurrent.ne.lng,
+      },
+      0,
+    )
   }
   /**
    * Sets SVG viewBox by Google Maps bounds.
@@ -2737,7 +2673,7 @@ export class MapSVGMap {
     //   $(this.containers.svg).css({ height: this.svgDefault.viewBox.height })
     // }
 
-    if (this.options.googleMaps.on && this.googleMaps.map) {
+    if (this.googleMaps.map) {
       // var center = this.googleMaps.map.getCenter();
       google.maps.event.trigger(this.googleMaps.map, "resize")
       // this.googleMaps.map.setCenter(center);
@@ -2756,13 +2692,16 @@ export class MapSVGMap {
     }
     this.movingItemsAdjustScreenPosition()
     this.adjustStrokes()
+    if (this.options.choropleth.on && this.options.choropleth.bubbleMode) {
+      this.redrawBubbles()
+    }
     setTimeout(() => {
       this.enableAnimation()
     }, 400)
   }
 
   /**
-   * Sets map size.
+   * Sets map container size.
    * Can accept both or just 1 parameter - width or height. The missing parameter will be calcualted.
    * @param {number} width
    * @param {number} height
@@ -2791,18 +2730,6 @@ export class MapSVGMap {
     this.scale = this.getScale()
 
     this.setResponsive(responsive)
-
-    if (this.options.choropleth.on && this.options.choropleth.bubbleMode) {
-      this.redrawBubbles()
-    }
-
-    this.movingItemsAdjustScreenPosition()
-
-    if (!this.resizeSensor) {
-      this.resizeSensor = new ResizeSensor(this.containers.map, () => {
-        this.redraw()
-      })
-    }
 
     if (this.loaded) {
       this.redraw()
@@ -3028,37 +2955,25 @@ export class MapSVGMap {
       $(this.containers.controls).addClass(loc)
     }
   }
+
   /**
-   * Calcualtes map viewBox parameter for each zoom level
-   * @private
+   * Calculates ViewBox for a specific zoom level on demand
+   * @param level - Target zoom level
+   * @param baseViewBox - Optional base ViewBox to calculate from (defaults to svgDefault.viewBox)
+   * @returns ViewBox for the specified zoom level
    */
-  setZoomLevels(): void {
-    if (!this.zoomLevels) {
-      this.zoomLevels = new ArrayIndexed("zoomLevel")
-    } else {
-      this.zoomLevels.clear()
-    }
+  getZoomLevelViewBox(level: number): ViewBox {
+    const viewBox = this.getAdjustedSvgDefaultViewBox()
 
-    // const ratio = this._viewBox.width / this._viewBox.height
-    // const [width, height] = [this.svgDefault.width * ratio, this.svgDefault.height / ratio]
-    let viewBox: ViewBox
-    if (
-      this._viewBox.width < this.svgDefault.viewBox.width &&
-      this._viewBox.height < this.svgDefault.viewBox.height
-    ) {
-      viewBox = this.viewBoxGetBySize(this._viewBox.width, this._viewBox.height)
-    } else {
-      viewBox = this._viewBox
-    }
+    // Calculate scale using the same logic as setZoomLevels
+    const scale =
+      level >= 0
+        ? Math.pow(this.options.zoom.delta, level)
+        : 1 / Math.pow(this.options.zoom.delta, Math.abs(level))
 
-    for (let z = 0; z <= 20; z++) {
-      const _scale = Math.pow(this.options.zoom.delta, Math.abs(z))
-      this.zoomLevels.push({
-        zoomLevel: z + 1,
-        _scale: _scale,
-        viewBox: new ViewBox(0, 0, viewBox.width / _scale, viewBox.height / _scale),
-      })
-    }
+    viewBox.update(0, 0, viewBox.width / scale, viewBox.height / scale)
+
+    return viewBox
   }
   /**
    * Sets mouse pointer cursor style on hover on regions / markers.
@@ -3794,6 +3709,23 @@ export class MapSVGMap {
 
     this.containersCreated = true
 
+    if (!this.resizeSensor) {
+      this.resizeSensor = new ResizeSensor(this.containers.map, () => {
+        this.throttle(
+          () => {
+            this.redraw()
+            this.events.trigger(MapEventType.RESIZE, {
+              viewBox: this.viewBox,
+              mapWidth: this.containers.map.clientWidth,
+              mapHeight: this.containers.map.clientHeight,
+            })
+          },
+          50,
+          this,
+        )
+      })
+    }
+
     this.disableAnimation()
     this.addLayer("markers")
     this.addLayer("labels")
@@ -4045,6 +3977,7 @@ export class MapSVGMap {
             bottom: 0,
             right: 0,
             "z-index": "0",
+            opacity: 1,
           })
           this.googleMaps.map = new google.maps.Map(this.containers.googleMaps, {
             mapTypeId: options.type,
@@ -4066,70 +3999,56 @@ export class MapSVGMap {
 
           this.googleMaps.overlay = this.createGoogleMapOverlay(bounds, this.googleMaps.map)
 
-          let needToSetZoomLevels = false
+          // if (!this.options.googleMaps.center || !this.options.googleMaps.zoom) {
+          this.googleFitCurrentGeoBounds()
+          // } else {
+          //   this.googleMaps.map.setZoom(this.options.googleMaps.zoom)
+          //   this.googleMaps.map.setCenter(this.options.googleMaps.center)
+          // }
 
-          if (!this.options.googleMaps.center || !this.options.googleMaps.zoom) {
-            // var southWest = new google.maps.LatLng(this.geoViewBox.bottomLat, this.geoViewBox.leftLon);
-            // var northEast = new google.maps.LatLng(this.geoViewBox.topLat, this.geoViewBox.rightLon);
-            // var bounds = new google.maps.LatLngBounds(southWest,northEast);
-            this.googleMaps.map.fitBounds(bounds, 0)
-            needToSetZoomLevels = true
-          } else {
-            this.googleMaps.map.setZoom(this.options.googleMaps.zoom)
-            // this.options.googleMaps.center.lat = parseFloat(this.options.googleMaps.center.lat);
-            // this.options.googleMaps.center.lng = parseFloat(this.options.googleMaps.center.lng);
-            this.googleMaps.map.setCenter(this.options.googleMaps.center)
-          }
-          this.googleMaps.initialized = true
           this.googleMaps.maxZoomService = new google.maps.MaxZoomService()
 
           this.googleMaps.map.addListener("idle", () => {
             this.isZooming = false
+            // this.syncZoomLevelWithGoogle()
           })
           google.maps.event.addListenerOnce(this.googleMaps.map, "idle", () => {
             setTimeout(() => {
               $(this.containers.map).addClass("mapsvg-fade-in")
               setTimeout(() => {
+                this.googleMaps.initialized = true
                 $(this.containers.map).removeClass("mapsvg-google-map-loading")
                 $(this.containers.map).removeClass("mapsvg-fade-in")
-                // this.googleMaps.overlay.draw();
                 if (!this.options.googleMaps.center || !this.options.googleMaps.zoom) {
                   this.options.googleMaps.center = this.googleMaps.map.getCenter().toJSON()
                   this.options.googleMaps.zoom = this.googleMaps.map.getZoom()
-                  console.log(JSON.stringify(this.viewBox))
                 }
-                this.zoomDelta = this.options.googleMaps.zoom - this.zoomLevel
                 this.updateGoogleMapsMaxZoom(this.options.googleMaps.center)
-                // if (needToSetZoomLevels) {
-                this.setInitialViewBox(this.viewBox)
-                this.toggleSvgLayerOnZoom()
-                // }
+                this.setViewBoxByGoogleMapsOverlay()
+                this.throttle(this.toggleSvgLayerOnZoom, 50, this)
                 this.events.trigger("afterLoad.googleMaps")
                 this.decrementAfterloadBlockers()
                 this.finalizeMapLoading()
-              }, 300)
+              }, 400)
             }, 1)
           })
           this.events.on("boundsChanged.googleMaps", ({ data }) => {
             this.setViewBoxByGoogleMapsOverlay()
           })
         } else {
-          $(this.containers.map).toggleClass("mapsvg-with-google-map", true)
-          $(this.containers.googleMaps) && $(this.containers.googleMaps).show()
+          this.googleMaps.map.setZoom(this.zoomLevel)
+          this.googleMaps.map.setCenter(this.getCenterGeoPoint())
+          $(this.containers.googleMaps) && $(this.containers.googleMaps).css({ opacity: 1 })
           if (options.type) {
             this.googleMaps.map.setMapTypeId(options.type)
           }
-          this.setViewBoxByGoogleMapsOverlay()
         }
       }
     } else {
-      // TODO: destroy google maps
-      $(this.containers.map).toggleClass("mapsvg-with-google-map", false)
-      $(this.containers.googleMaps) && $(this.containers.googleMaps).hide()
-      this.googleMaps.initialized = false
+      $(this.containers.googleMaps) && $(this.containers.googleMaps).css({ opacity: 0 })
     }
     if (this.converter) {
-      this.converter.setWorldShift(this.options.googleMaps.on)
+      this.converter.setWorldShift(!!this.googleMaps.map)
     }
   }
   createGoogleMapOverlay(bounds, map) {
@@ -4165,6 +4084,12 @@ export class MapSVGMap {
           bounds: this.getPixelBounds(),
           map: this.map_,
         })
+      }
+
+      getScale(): null | number {
+        const bounds = this.getPixelBounds()
+        if (!bounds) return null
+        return (bounds.ne.x - bounds.sw.x) / this.mapsvg.svgDefault.viewBox.width
       }
 
       onAdd(): void {
@@ -4728,7 +4653,7 @@ export class MapSVGMap {
       return
     }
 
-    if (this.options.googleMaps.on && typeof google !== "undefined") {
+    if (this.googleMaps.map) {
       const lats = []
       const lngs = []
 
@@ -4843,6 +4768,41 @@ export class MapSVGMap {
     return scale2 || 1
   }
 
+  getAdjustedSvgDefaultViewBox(): ViewBox {
+    return this.adjustViewBoxToSize(
+      this.svgDefault.viewBox,
+      this.viewBox.width,
+      this.viewBox.height,
+    )
+  }
+
+  /**
+   * Calculates the relative scale of the map.
+   * The relative scale is the ratio of the width of the adjusted SVG default viewBox to the width of the current viewBox.
+   * @returns {number} The relative scale of the map.
+   */
+  getRelativeScale(): number {
+    // const defaultViewBox = this.getAdjustedSvgDefaultViewBox()
+    // return defaultViewBox.width / this.viewBox.width
+    return this.svgDefault.viewBox.width / this.viewBox.width
+  }
+
+  /**
+   * Get relative map scale from initial zoom level
+   */
+  get _scale(): number {
+    return this.getRelativeScale()
+  }
+
+  /**
+   * Current map zoom level
+   */
+  get zoomLevel(): number {
+    return this.googleMaps.map
+      ? this.googleMaps.map.getZoom()
+      : Math.round((Math.log(this._scale) / Math.log(this.options.zoom.delta)) * 10) / 10
+  }
+
   /**
    * Returns current viewBox
    * @returns {ViewBox} ViewBox
@@ -4866,6 +4826,58 @@ export class MapSVGMap {
   }
 
   /**
+   * Adjusts the ViewBox dimensions to match a new width/height ratio while maintaining the center point.
+   * Used when the container size changes and the ViewBox needs to be adjusted accordingly.
+   *
+   * @param viewBox - The ViewBox to adjust
+   * @param width - New container width
+   * @param height - New container height
+   *
+   * Example:
+   * If container changes from 800x600 to 800x400:
+   * - New ratio will be 2:1 (wider)
+   * - ViewBox width will increase to maintain ratio
+   * - Center point stays the same
+   */
+  private adjustViewBoxToSize(viewBox: ViewBox, width: number, height: number): ViewBox {
+    const viewBoxCopy = viewBox.clone()
+    // Get current center point
+    const centerX = viewBoxCopy.x + viewBoxCopy.width / 2
+    const centerY = viewBoxCopy.y + viewBoxCopy.height / 2
+
+    // Calculate new ratio
+    const newRatio = width / height
+    const currentRatio = viewBoxCopy.width / viewBoxCopy.height
+
+    let newWidth: number
+    let newHeight: number
+
+    if (newRatio > currentRatio) {
+      // Width needs to increase
+      newHeight = viewBoxCopy.height
+      newWidth = newHeight * newRatio
+    } else {
+      // Height needs to increase
+      newWidth = viewBoxCopy.width
+      newHeight = newWidth / newRatio
+    }
+
+    // Calculate new top-left corner to maintain center point
+    const newX = centerX - newWidth / 2
+    const newY = centerY - newHeight / 2
+
+    // Update the passed viewBox
+    viewBoxCopy.update({
+      x: newX,
+      y: newY,
+      width: newWidth,
+      height: newHeight,
+    })
+
+    return viewBoxCopy
+  }
+
+  /**
    * Adjusts the size of the map container and viewBox simultaneously.
    * This method is ideal for scenarios where both the map container and viewBox sizes need to be modified.
    * @param {number} width The desired width for the map container
@@ -4873,15 +4885,15 @@ export class MapSVGMap {
    * @returns {ViewBox} The updated viewBox object
    */
   viewBoxSetBySize(width: number, height: number): ViewBox {
-    // const center = this.getCenterSvgPoint()
-
-    this.setSize(width, height)
-    this._viewBox.update(this.viewBoxGetBySize(width, height))
-    this.setViewBox(this._viewBox)
-    $(window).trigger("resize")
     this.setSize(width, height)
 
-    this.setZoomLevels()
+    const viewBoxInitialAdjusted = this.adjustViewBoxToSize(this._viewBox, width, height)
+    this.setInitialViewBox(viewBoxInitialAdjusted)
+
+    const currentViewBox = this.adjustViewBoxToSize(this.viewBox, width, height)
+    this.setViewBox(currentViewBox)
+
+    this.setSize(width, height)
 
     return this.viewBox
   }
@@ -4940,31 +4952,33 @@ export class MapSVGMap {
    * @returns {ViewBox} The new ViewBox after the reset.
    */
   viewBoxReset(type: "custom" | "initial" | "svg" = "custom"): ViewBox {
-    if (this.options.googleMaps.on && this.googleMaps.map) {
+    const viewBox = this.getViewBoxByState(type)
+    if (this.googleMaps.map) {
       switch (type) {
         case "custom": {
-          this.googleMaps.map.setZoom(this.options.googleMaps?.zoom)
-          this.googleMaps.map.panTo(this.options.googleMaps?.center)
+          const bounds = this.getGeoBounds(this._viewBox)
+          const latLngBounds = new google.maps.LatLngBounds(
+            new google.maps.LatLng(bounds.sw),
+            new google.maps.LatLng(bounds.ne),
+          )
+          this.googleMaps.map.fitBounds(latLngBounds, 0)
           break
         }
         case "initial": {
-          this.googleMaps.map.setZoom(1)
-          this.googleMaps.map.panTo(this.getCenterGeoPoint(true))
+          const bounds = this.getGeoBounds(this.svgDefault.viewBox)
+          const latLngBounds = new google.maps.LatLngBounds(
+            new google.maps.LatLng(bounds.sw),
+            new google.maps.LatLng(bounds.ne),
+          )
+          this.googleMaps.map.fitBounds(latLngBounds, 0)
           break
         }
-        // case "svg": {
-        //   this.googleMaps.map.setZoom(1)
-        //   this.googleMaps.map.panTo(this.getCenterGeoPoint(true))
-        //   break
-        // }
         default:
           break
       }
-
-      return
+      return viewBox
     } else {
-      const viewBox = this.getViewBoxByState(type)
-      this.fitViewBox(viewBox)
+      this.setViewBox(viewBox)
       return this.viewBox
     }
   }
@@ -4974,17 +4988,7 @@ export class MapSVGMap {
       case "custom":
         return this._viewBox
       case "initial": {
-        const centeredViewBox = this.zoomLevels[0].viewBox.clone()
-        if (this.whRatio.current > this.whRatio.original) {
-          centeredViewBox.x =
-            this.zoomLevels[0].viewBox.x -
-            (this.zoomLevels[0].viewBox.width - this.svgDefault.viewBox.width) / 2
-        } else if (this.whRatio.current < this.whRatio.original) {
-          centeredViewBox.y =
-            this.zoomLevels[0].viewBox.y -
-            (this.zoomLevels[0].viewBox.height - this.svgDefault.viewBox.height) / 2
-        }
-        return centeredViewBox
+        return this.getAdjustedSvgDefaultViewBox()
       }
       case "svg":
         return this.svgDefault.viewBox
@@ -5010,6 +5014,28 @@ export class MapSVGMap {
     const bottomLat = this.converter.convertSVGToGeo(p4).lat
 
     return [leftLon, topLat, rightLon, bottomLat]
+  }
+
+  /**
+   * Retrieves the geographical boundaries of the map.
+   * @returns {{ sw: GeoPoint; ne: GeoPoint }} - Returns an object with south-west and north-east geographical points.
+   */
+  getGeoBounds(viewBox?: ViewBox): { sw: GeoPoint; ne: GeoPoint } {
+    const v = viewBox ?? this.viewBox
+    const p1 = new SVGPoint(v.x, v.y)
+    const p2 = new SVGPoint(v.x + v.width, v.y)
+    const p3 = new SVGPoint(v.x, v.y)
+    const p4 = new SVGPoint(v.x, v.y + v.height)
+
+    const leftLon = this.converter.convertSVGToGeo(p1).lng
+    const rightLon = this.converter.convertSVGToGeo(p2).lng
+    const topLat = this.converter.convertSVGToGeo(p3).lat
+    const bottomLat = this.converter.convertSVGToGeo(p4).lat
+
+    return {
+      sw: { lng: leftLon, lat: bottomLat },
+      ne: { lng: rightLon, lat: topLat },
+    }
   }
 
   /**
@@ -5045,13 +5071,7 @@ export class MapSVGMap {
    * @param {SVGPoint} center - if provided, zoom will shift the center point
    */
   zoomIn(center?: SVGPoint): void {
-    if (this.canZoom) {
-      this.isZooming = true
-      this.canZoom = false
-      setTimeout(() => {
-        this.isZooming = false
-        this.canZoom = true
-      }, 700)
+    if (this.requestZoom()) {
       this.zoom(this.zoomLevel + 1, center)
     }
   }
@@ -5060,13 +5080,7 @@ export class MapSVGMap {
    * @param {SVGPoint} center Center point (optional)
    */
   zoomOut(center?: SVGPoint): void {
-    if (this.canZoom) {
-      this.isZooming = true
-      this.canZoom = false
-      setTimeout(() => {
-        this.isZooming = false
-        this.canZoom = true
-      }, 700)
+    if (this.requestZoom()) {
       this.zoom(this.zoomLevel - 1, center)
     }
   }
@@ -5109,28 +5123,16 @@ export class MapSVGMap {
    * @private
    */
   zoomToMarkerOrCluster(mapObject: Marker | MarkerCluster, zoomToLevel?: number): boolean {
-    this.zoomLevel = zoomToLevel || 1
-    const foundZoomLevel = this.zoomLevels.get(this.zoomLevel)
-    if (!foundZoomLevel) {
-      return false
-    }
-    const vb = foundZoomLevel.viewBox
-
-    if (this.canZoom) {
-      this.isZooming = true
-      this.canZoom = false
-      setTimeout(() => {
-        this.isZooming = false
-        this.canZoom = true
-      }, 700)
+    if (this.requestZoom()) {
+      const zoomLevel = zoomToLevel ?? 1
+      const newVewBox = this.getZoomLevelViewBox(zoomLevel)
       const vbNew = new ViewBox(
-        mapObject.svgPoint.x - vb.width / 2,
-        mapObject.svgPoint.y - vb.height / 2,
-        vb.width,
-        vb.height,
+        mapObject.svgPoint.x - newVewBox.width / 2,
+        mapObject.svgPoint.y - newVewBox.height / 2,
+        newVewBox.width,
+        newVewBox.height,
       )
       this.setViewBox(vbNew)
-      this._scale = foundZoomLevel._scale
       return true
     }
 
@@ -5194,53 +5196,70 @@ export class MapSVGMap {
     return new ViewBox(_xmin - padding, _ymin - padding, width + padding * 2, height + padding * 2)
   }
 
-  getZoomLevelByViewBox(viewBox: ViewBox, forceZoomLevel?: number): ZoomLevel {
-    let viewBoxNext: ViewBox
-    let foundZoomLevelNumber = 0
-    let foundZoomLevel: ZoomLevel
-    let newViewBox: ViewBox
-
-    for (let i = this.zoomLevels.length - 1; i >= 0; i--) {
-      const zoomLevel = this.zoomLevels[i]
-      // const nextZoomLevel = this.zoomLevels[i + 1]
-      // viewBoxNext = nextZoomLevel && nextZoomLevel.viewBox
-      const viewBoxCurrentLevel = zoomLevel.viewBox
-      // if (viewBoxNext && viewBoxNext.x !== undefined) {
-      //&& zoomLevel.viewBox.fitsInViewBox(viewBox, true)
-      if (viewBox.fitsInViewBox(viewBoxCurrentLevel)) {
-        foundZoomLevelNumber = forceZoomLevel ? forceZoomLevel : zoomLevel.zoomLevel
-        foundZoomLevel = this.zoomLevels.get(foundZoomLevelNumber)
-        break // Exit the loop as soon as found
-      }
-      // }
+  getZoomLevelByViewBox(viewBox: ViewBox, forceZoomLevel?: number): ViewBox {
+    if (forceZoomLevel !== undefined) {
+      return this.getZoomLevelViewBox(forceZoomLevel)
     }
-    return foundZoomLevel
+
+    // Get the ratio between current viewBox and the target viewBox
+    const defaultViewBox = this.getAdjustedSvgDefaultViewBox()
+
+    // Calculate scale for both width and height
+    const scaleWidth = defaultViewBox.width / viewBox.width
+    const scaleHeight = defaultViewBox.height / viewBox.height
+
+    // Use the smaller scale (means more zooming out) to ensure both dimensions fit
+    const scale = Math.min(scaleWidth, scaleHeight)
+    const zoomLevel = Math.floor(Math.log(scale) / Math.log(this.options.zoom.delta))
+
+    return this.getZoomLevelViewBox(zoomLevel)
+  }
+
+  checkIfZoomIsNeeded(viewBox: ViewBox): boolean {
+    return viewBox.width !== this.viewBox.width || viewBox.height !== this.viewBox.height
+  }
+
+  requestZoom(): boolean {
+    if (!this.canZoom) {
+      return false
+    } else {
+      this.isZooming = true
+      this.canZoom = false
+      setTimeout(() => {
+        this.isZooming = false
+        this.canZoom = true
+      }, 700)
+      return true
+    }
   }
 
   fitViewBox(viewBox: ViewBox, forceZoomLevel?: number | null): boolean {
-    const zoomLevel = this.getZoomLevelByViewBox(viewBox, forceZoomLevel)
-    if (zoomLevel) {
-      if (this.canZoom) {
-        this.isZooming = true
-        this.canZoom = false
-        setTimeout(() => {
-          this.isZooming = false
-          this.canZoom = true
-        }, 700)
-        this.zoomLevel = zoomLevel.zoomLevel
-        this._scale = zoomLevel._scale
-        const newViewBox = new ViewBox(
-          viewBox.x - zoomLevel.viewBox.width / 2 + viewBox.width / 2,
-          viewBox.y - zoomLevel.viewBox.height / 2 + viewBox.height / 2,
-          zoomLevel.viewBox.width,
-          zoomLevel.viewBox.height,
-        )
-        this.setViewBox(newViewBox)
-
-        return true
-      }
+    const viewBoxFit = this.getZoomLevelByViewBox(viewBox, forceZoomLevel)
+    if (this.googleMaps.map) {
+      const bounds = this.getGeoBounds(viewBox)
+      const latLngBounds = new google.maps.LatLngBounds(
+        new google.maps.LatLng(bounds.sw),
+        new google.maps.LatLng(bounds.ne),
+      )
+      this.googleMaps.map.fitBounds(latLngBounds, 10)
+      return true
     } else {
-      return false
+      // const zoomIsNeeded = this.checkIfZoomIsNeeded(viewBoxFit)
+      // if (zoomIsNeeded) {
+      //   if (!this.requestZoom()) {
+      //     return false
+      //   }
+      // }
+      const newViewBox = new ViewBox(
+        viewBox.x - viewBoxFit.width / 2 + viewBox.width / 2,
+        viewBox.y - viewBoxFit.height / 2 + viewBox.height / 2,
+        viewBoxFit.width,
+        viewBoxFit.height,
+      )
+      this.enableAnimation()
+      this.setViewBox(newViewBox)
+
+      return true
     }
   }
 
@@ -5308,7 +5327,7 @@ export class MapSVGMap {
         vb.height,
       )
       this.setViewBox(newViewBox)
-    } else if (this.options.googleMaps.on) {
+    } else if (this.googleMaps.map) {
       $(this.containers.map).addClass("scrolling")
       const latLng = centerOnObject.getCenterLatLng(yShift)
       this.googleMaps.map.panTo(latLng)
@@ -5346,7 +5365,9 @@ export class MapSVGMap {
     const isInZoomRange = this.zoomLevel >= zoomRange.min && this.zoomLevel <= zoomRange.max
 
     const goingOutOfZoomRange =
-      isInZoomRange && (zoomLevel > zoomRange.max || zoomLevel < zoomRange.min)
+      isInZoomRange &&
+      (zoomLevel > zoomRange.max ||
+        (zoomLevel < zoomRange.min && zoomLevel < this.initialZoomLevel))
 
     const outOfRangeAndMovingAway =
       !isInZoomRange &&
@@ -5356,20 +5377,14 @@ export class MapSVGMap {
       return
     }
 
-    const scale = Math.pow(2, zoomLevel - this.zoomLevel)
-    this.zoomLevel = zoomLevel
-
-    if (!this.googleMaps.map && !this.zoomLevels.get(zoomLevel)) return
-
     let shift = []
 
     if (this.googleMaps.map) {
+      const scale = Math.pow(2, zoomLevel - this.zoomLevel)
       newViewBox.width /= scale
       newViewBox.height /= scale
     } else {
-      const newZoomLevelInstance = this.zoomLevels.get(zoomLevel)
-      newViewBox = newZoomLevelInstance.viewBox
-      this._scale = newZoomLevelInstance._scale
+      newViewBox = this.getZoomLevelViewBox(zoomLevel)
     }
 
     if (center) {
@@ -5380,8 +5395,7 @@ export class MapSVGMap {
       const oldHeightRatio = this.svgDefault.viewBox.height / this.viewBox.height
       const oldScale = Math.min(oldWidthRatio, oldHeightRatio)
       const zoomFactor = oldScale / newScale //zoomScaleDelta > 0 ? 1 / (newScale / oldScale) : newScale / oldScale
-      // const zoomFactor = 1 / (newZoomLevelInstance._scale / oldZoomLevelInstance._scale) //zoomScaleDelta > 0 ? 1 / zoomScaleDelta : Math.abs(zoomScaleDelta)
-      // Adjust the viewBox x and y coordinates based on the center point and zoom factor
+
       newViewBox.x = this.viewBox.x + (center.x - this.viewBox.x) * (1 - zoomFactor)
       newViewBox.y = this.viewBox.y + (center.y - this.viewBox.y) * (1 - zoomFactor)
     } else {
@@ -5399,7 +5413,6 @@ export class MapSVGMap {
 
   private toggleSvgLayerOnZoom(): void {
     if (
-      this.options.googleMaps.on &&
       this.googleMaps.map &&
       this.options.zoom.hideSvg &&
       this.googleMaps.map.getZoom() >= this.options.zoom.hideSvgZoomLevel
@@ -5792,7 +5805,7 @@ export class MapSVGMap {
       this.scrollStarted = false
       this.isScrolling = false
     }, 100)
-    if (this.googleMaps && this.googleMaps.overlay) {
+    if (this.googleMaps.map && this.googleMaps.overlay) {
       this.googleMaps.overlay.draw()
     }
 
@@ -5816,30 +5829,23 @@ export class MapSVGMap {
 
     this.viewBox.x = this.scroll.vx || this.viewBox.x
     this.viewBox.y = this.scroll.vy || this.viewBox.y
-    this.events.trigger(MapEventType.AFTER_CHANGE_BOUNDS, {
-      center: {
-        geoPoint: this.getCenterGeoPoint(),
-        svgPoint: this.getCenterSvgPoint(),
-      },
-      viewBox: this.viewBox,
-      zoomLevel: this.zoomLevel,
-    })
   }
 
   setViewBoxByGoogleMapsOverlay(): void {
-    const bounds = this.googleMaps.overlay.getPixelBounds()
-    if (!bounds) {
-      return
-    }
-    const scale = (bounds.ne.x - bounds.sw.x) / this.svgDefault.viewBox.width
+    if (!this.googleMaps.initialized) return
 
-    const vb = new ViewBox(
+    const bounds = this.googleMaps.overlay.getPixelBounds()
+    const scale = this.googleMaps.overlay.getScale()
+    if (!scale || !bounds) return
+
+    const viewBox = new ViewBox(
       this.svgDefault.viewBox.x - bounds.sw.x / scale,
       this.svgDefault.viewBox.y - bounds.ne.y / scale,
       this.containers.map.offsetWidth / scale,
       this.containers.map.offsetHeight / scale,
     )
-    this.setViewBox(vb, false)
+
+    this.setViewBox(viewBox, false)
   }
 
   /**
@@ -6329,7 +6335,12 @@ export class MapSVGMap {
     const actions = this.options.actions
 
     if (actions.region.click.zoom) {
-      this.zoomTo(region, parseInt(actions.region.click.zoomToLevel))
+      this.zoomTo(
+        region,
+        typeof actions.region.click.zoomToLevel !== "undefined"
+          ? parseInt(actions.region.click.zoomToLevel)
+          : undefined,
+      )
     }
 
     if (actions.region.click.filterDirectory && this.options.database.on) {
@@ -6392,7 +6403,12 @@ export class MapSVGMap {
     const passingObject = marker.object
 
     if (actions.marker.click.zoom) {
-      this.zoomTo(marker, parseInt(actions.marker.click.zoomToLevel))
+      this.zoomTo(
+        marker,
+        typeof actions.marker.click.zoomToLevel !== "undefined"
+          ? parseInt(actions.marker.click.zoomToLevel)
+          : undefined,
+      )
     }
 
     if (actions.marker.click.filterDirectory && this.options.database.on) {
@@ -6408,13 +6424,13 @@ export class MapSVGMap {
 
     if (actions.marker.click.showPopover) {
       const template = this.options.actions.marker.click.popoverTemplate
-      const delay = actions.marker.click.zoom && this.options.googleMaps.on ? 700 : 0
+      const delay = actions.marker.click.zoom && this.googleMaps.map ? 700 : 0
       setTimeout(() => {
         this.showPopover(passingObject, template)
       }, delay)
     } else if (e && e.type.indexOf("touch") !== -1 && actions.marker.touch.showPopover) {
       const template = this.options.actions.marker.click.popoverTemplate
-      const delay = actions.marker.click.zoom && this.options.googleMaps.on ? 700 : 0
+      const delay = actions.marker.click.zoom && this.googleMaps.map ? 700 : 0
       setTimeout(() => {
         this.showPopover(passingObject, template)
       }, delay)

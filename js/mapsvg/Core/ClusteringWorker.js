@@ -2,6 +2,7 @@ postMessage("Clusterizer is running");
 
 function Clusterizer(options) {
     this.svgViewBox = options.svgViewBox;
+    this.viewBox = options.viewBox
     this.zoomLevels = options.zoomLevels;
     this.zoomDelta = options.zoomDelta;
     this.cellSize = options.cellSize;
@@ -13,83 +14,62 @@ function Clusterizer(options) {
     this.setMapWidth(options.mapWidth);
     this.setObjects(options.objects);
 }
-
+Clusterizer.prototype.setViewBox = function (viewBox) {
+    this.viewBox = viewBox;
+};
 Clusterizer.prototype.setZoomLevel = function (level) {
     this.zoomLevel = level;
-    this.setScale();
 };
-Clusterizer.prototype.setScale = function () {
-    var viewBox = this.zoomLevels.find((i) => i.zoomLevel === this.zoomLevel).viewBox;
-    this.scale = this.mapWidth / viewBox.width || 1;
+Clusterizer.prototype.getScale = function () {
+    return this.mapWidth / this.viewBox.width || 1;
 };
 Clusterizer.prototype.setMapWidth = function (width) {
     this.mapWidth = width;
-    this.setScale();
 };
 Clusterizer.prototype.setObjects = function (objects) {
     this.objects = objects;
 };
 Clusterizer.prototype.convertSVGToPixel = function (x, y) {
-    return { x: (x - this.svgViewBox.x) * this.scale, y: (y - this.svgViewBox.y) * this.scale };
+    const scale = this.getScale();
+    return { x: (x - this.svgViewBox.x) * scale, y: (y - this.svgViewBox.y) * scale };
 };
 Clusterizer.prototype.convertPixelToSVG = function (x, y) {
-    return { x: x / this.scale + this.svgViewBox.x, y: y / this.scale + this.svgViewBox.y };
+    const scale = this.getScale();
+    return { x: x / scale + this.svgViewBox.x, y: y / scale + this.svgViewBox.y };
 };
-Clusterizer.prototype.calculate = function (startZoomLevel, delta) {
+Clusterizer.prototype.calculate = function () {
     var _this = this;
 
-    var zoomLevels = [];
-    for (var i = startZoomLevel; i <= startZoomLevel + delta; i++) {
-        _this.zoomLevels.find((it) => it.zoomLevel === i) &&
-            !_this.markersClustersDict[i] &&
-            zoomLevels.push(i);
-    }
-    for (var i = -1; i >= -delta; i--) {
-        _this.zoomLevels.find((it) => it.zoomLevel === startZoomLevel + i) &&
-            !_this.markersClustersDict[startZoomLevel + i] &&
-            zoomLevels.push(startZoomLevel + i);
-    }
+    _this.markersClustersDict = {};
 
-    zoomLevels.forEach(function (zl) {
-        // TODO This is called 2 times at start, fix it
+    _this.objects &&
+        _this.objects.forEach(function (object, index, array) {
+            var last = _this.objects.length - 1;
 
-        _this.setZoomLevel(zl);
+            var coords = _this.convertSVGToPixel(object.x, object.y);
 
-        _this.markersClustersDict[zl] = {};
+            var cellX = Math.ceil(coords.x / _this.cellSize);
+            var cellY = Math.ceil(coords.y / _this.cellSize);
 
-        _this.objects &&
-            _this.objects.forEach(function (object, index, array) {
-                var last = _this.objects.length - 1;
+            var cluster = _this.markersClustersDict[cellX + "|" + cellY];
 
-                var coords = _this.convertSVGToPixel(object.x, object.y);
+            if (cluster) {
+                cluster.addMarker(object);
+            } else {
+                _this.markersClustersDict[cellX + "|" + cellY] = new MarkersCluster({
+                    clusterizer: _this,
+                    markers: [object],
+                    x: object.x,
+                    y: object.y,
+                });
+            }
 
-                var cellX = Math.ceil(coords.x / _this.cellSize);
-                var cellY = Math.ceil(coords.y / _this.cellSize);
-
-                var cluster = _this.markersClustersDict[zl][cellX + "|" + cellY];
-
-                if (cluster) {
-                    cluster.addMarker(object);
-                } else {
-                    _this.markersClustersDict[zl][cellX + "|" + cellY] = new MarkersCluster({
-                        clusterizer: _this,
-                        markers: [object],
-                        x: object.x,
-                        y: object.y,
-                    });
-                }
-
-                if (index === last) {
-                    postMessage({ clusters: _this.markersClustersDict[zl], zoomLevel: zl });
-                }
-            });
-    });
+            if (index === last) {
+                postMessage({ clusters: _this.markersClustersDict });
+            }
+        });
 };
-// Clusterizer.prototype.addCluster = function (markersCluster) {
-//     _data.layers.markers.append(markersCluster.node);
-//     _data.markersClusters.push(markersCluster);
-//     _data.markersClustersDict[markersCluster.cellX + "|" + markersCluster.cellY] = markersCluster;
-// };
+
 
 function MarkersCluster(options) {
     var _this = this;
@@ -172,17 +152,21 @@ onmessage = function (e) {
         clusterizer = new Clusterizer({
             objects: e.data.objects,
             svgViewBox: e.data.svgViewBox,
+            viewBox: e.data.viewBox,
             zoomLevels: e.data.zoomLevels,
             zoomLevel: e.data.zoomLevel,
             zoomDelta: e.data.zoomDelta,
             mapWidth: e.data.mapWidth,
             cellSize: e.data.cellSize,
         });
-        clusterizer.calculate(e.data.zoomLevel, 3);
+        clusterizer.calculate();
     }
     if (e.data.message == "zoom") {
-        clusterizer.calculate(e.data.zoomLevel, 3);
+        clusterizer.setViewBox(e.data.viewBox)
+        clusterizer.calculate();
     }
-    // postMessage("Clusterizer received data: ");
-    // postMessage("Clusterizer received data: " + JSON.stringify(evt.data));
+    if (e.data.message == "resize") {
+        clusterizer.setMapWidth(e.data.mapWidth)  
+        clusterizer.calculate();      
+    }
 };

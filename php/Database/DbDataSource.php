@@ -374,31 +374,35 @@ class DbDataSource implements DataSourceInterface
     $table = $this->getTableName();
     $values = array();
 
-    $keys = array_keys($data[0]);
-    // Filter $keys to only include valid field names from the schema
+
+    $keys = array();
+    $placeholders_sql_array = array();
     $validFields = $this->schema->getFieldNames();
-    $keys = array_intersect($keys, $validFields);
+    foreach ($data[0] as $key => $value) {
+      if (!in_array($key, $keys) && in_array($key, $validFields)) {
+        $keys[] = $key;
+      }
+    }
 
     $placeholders = array_map(function ($key) {
       return '%s';
     }, $keys);
 
     foreach ($data as $object) {
-      $values2 = array();
+      // Filter $keys to only include valid field names from the schema
       foreach ($keys as $key) {
-        $values2[] = isset($object[$key]) ? $object[$key] : '';
+        $values[] = isset($object[$key]) ? $object[$key] : '';
       }
-      $t = "(" . implode(',', $placeholders) . ")";
-      $values[] = $t;
+      $placeholders_sql_array[] = "(" . implode(',', $placeholders) . ")";
     }
 
-    $values_placeholders = implode(", ", $values);
+    $placeholders_sql = implode(", ", $placeholders_sql_array);
 
-    $k = array();
+    $update_sql_array = array();
     foreach ($keys as $key) {
-      $k[] .= '`' . $key . '`=VALUES(`' . $key . '`)';
+      $update_sql_array[] .= '`' . $key . '`=VALUES(`' . $key . '`)';
     }
-    $update_sql = implode(', ', $k);
+    $update_sql = implode(', ', $update_sql_array);
 
     /**
      * Params in the query:
@@ -408,7 +412,7 @@ class DbDataSource implements DataSourceInterface
      * $update_sql: sanitized
      */
     $query = $this->db->prepare(
-      "INSERT INTO {$this->getTableName()} (`" . implode('`,`', $keys) . "`) VALUES {$values_placeholders} ON DUPLICATE KEY UPDATE {$update_sql}",
+      "INSERT INTO {$this->getTableName()} (`" . implode('`,`', $keys) . "`) VALUES {$placeholders_sql} ON DUPLICATE KEY UPDATE {$update_sql}",
       $values,
     );
 

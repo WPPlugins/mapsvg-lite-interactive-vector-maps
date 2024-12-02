@@ -28,11 +28,12 @@ class Controller
 
 			$templatePath = $dir . '/templates/' . $template . '.php';
 
+
+
 			if (file_exists($templatePath)) {
 				extract($data);
 				include $templatePath;
 			} else {
-				Logger::error("Template not found: " . $templatePath);
 				echo '<!DOCTYPE html><html><head><title>Error</title></head><body>';
 				echo '<p>Template not found: ' . esc_html($template) . '</p>';
 				echo '</body></html>';

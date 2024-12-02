@@ -94,7 +94,7 @@ class PostEditorMapLoader
             }
         }
 
-        // Logger::finish();
+        // 
     }
 
     function deletePostData($postID)

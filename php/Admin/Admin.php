@@ -85,7 +85,7 @@ class Admin
             $this->index($_REQUEST);  // phpcs:ignore WordPress.Security.NonceVerification.Recommended, WordPress.Security.NonceVerification.Missing
         }
 
-        		        
+        
 
         return true;
     }

@@ -137,9 +137,6 @@ const DefaultOptions = {
     mapLoad: `function(data, ctx){
   const { map } = ctx
 
-  // READ-ONLY MODE. Premium feature. Upgrade to unlock.
-  
-
   // Example: Modify map options dynamically before applying them.
   // You can conditionally change map settings based on factors like the current URL,
   // user roles, or other runtime conditions.
@@ -162,8 +159,6 @@ const DefaultOptions = {
     render: `function(data, ctx){
   const { controller } = ctx;
 
-  // READ-ONLY MODE. Premium feature. Upgrade to unlock.
-  
   // This middleware function allows you to modify the data before it is sent to a specific controller.
   // Available controllers: details, popover, tooltip, directory, filters.
   // You can customize the data for different controllers, such as formatting numbers, strings, etc.
@@ -180,8 +175,6 @@ const DefaultOptions = {
 }`,
     request: `function(data, ctx){
   const { request, repository, map } = ctx;
-  
-  // READ-ONLY MODE. Premium feature. Upgrade to unlock.
   
   // This middleware function allows you to modify the request data before it is sent to the server.
   // Use this when you need to interact with a custom API that expects a different query format from MapSVG.
@@ -201,8 +194,6 @@ const DefaultOptions = {
 }`,
     response: `function(data, ctx){
   const { request, response, repository, map } = ctx;
-  
-  // READ-ONLY MODE. Premium feature. Upgrade to unlock.
   
   // This middleware function allows you to modify the response data received from the server.
   // Use this when working with a custom API that returns data in a format different from what MapSVG expects.
@@ -251,8 +242,6 @@ const DefaultOptions = {
     afterInit: `function(event) {
   const { map } = event;
 
-  // READ-ONLY MODE. Premium feature. Upgrade to unlock.
-  
   // This event handler triggers after the map has fully initialized and all data has loaded.
   // It's a good place to execute any custom logic or manipulation that requires the map to be fully set up.
 
@@ -265,8 +254,6 @@ const DefaultOptions = {
     beforeInit: `function(event) {
   const { map } = event;
 
-  // READ-ONLY MODE. Premium feature. Upgrade to unlock.
-  
   // This event handler triggers just before the map begins its initialization process.
   // It's a good place to set up any pre-initialization configurations or modifications.
 
@@ -279,8 +266,6 @@ const DefaultOptions = {
     zoom: `function(event) {
   const { map } = event;
 
-  // READ-ONLY MODE. Premium feature. Upgrade to unlock.
-  
   // This event handler triggers whenever the map is zoomed in or out.
   // It's useful for executing actions based on the zoom level of the map.
 
@@ -297,8 +282,6 @@ const DefaultOptions = {
     afterLoadRegions: `function(event) {
   const { map } = event;
 
-  // READ-ONLY MODE. Premium feature. Upgrade to unlock.
-  
   // This event triggers after all regions from the regionsRepository have been fully loaded onto the map.
   // At this point:
   // - Regions are connected to their respective data objects.
@@ -316,8 +299,6 @@ const DefaultOptions = {
     afterLoadObjects: `function(event) {
   const { map } = event;
 
-  // READ-ONLY MODE. Premium feature. Upgrade to unlock.
-  
   // This event triggers after all objects from the objectsRepository have been fully loaded onto the map.
   // At this point:
   // - Objects are connected to their respective markers and regions.
@@ -339,16 +320,12 @@ const DefaultOptions = {
     "beforeLoad.repository": `function(event) {
   const { map, data: { repository } } = event  
 
-  // READ-ONLY MODE. Premium feature. Upgrade to unlock.
-  
   // Perform actions or logging before the data is fetched from an API source into repository internal storage.
 
 }`,
     "afterLoad.repository": `function(event) {
   const { map, data: { repository } } = event  
 
-  // READ-ONLY MODE. Premium feature. Upgrade to unlock.
-  
   // Perform actions or logging before the data is fetched from an API source into repository internal storage.
 
 }`,
@@ -358,8 +335,6 @@ const DefaultOptions = {
     "click.region": `function(event) {
   const { map, data: { region } } = event
 
-  // READ-ONLY MODE. Premium feature. Upgrade to unlock.
-  
   // Triggered when a region on the map is clicked.
   // You can access the clicked region's data using the 'region' property.
 }`,

@@ -1,4 +1,6 @@
-<?php namespace Clockwork\Support\Vanilla;
+<?php
+
+namespace Clockwork\Support\Vanilla;
 
 use Clockwork\Clockwork as BaseClockwork;
 use Clockwork\Authentication\{NullAuthenticator, SimpleAuthenticator};
@@ -7,7 +9,7 @@ use Clockwork\Helpers\{Serializer, ServerTiming, StackFilter};
 use Clockwork\Request\IncomingRequest;
 use Clockwork\Storage\{FileStorage, RedisStorage, Search, SqlStorage};
 use Clockwork\Web\Web;
-
+use Error;
 use Psr\Http\Message\{ResponseInterface as PsrResponse, ServerRequestInterface as PsrRequest};
 
 // Clockwork integration for vanilla php and unsupported frameworks
@@ -172,7 +174,7 @@ class Clockwork
 		$authenticated = $authenticator->check($this->incomingRequest()->header('HTTP_X_CLOCKWORK_AUTH', ''));
 
 		if ($authenticated !== true) {
-			return $this->response([ 'message' => $authenticated, 'requires' => $authenticator->requires() ], 403);
+			return $this->response(['message' => $authenticated, 'requires' => $authenticator->requires()], 403);
 		}
 
 		return $this->response($this->getMetadata($request));
@@ -211,7 +213,9 @@ class Clockwork
 		}
 
 		if ($data) {
-			$data = is_array($data) ? array_map(function ($item) { return $item->toArray(); }, $data) : $data->toArray();
+			$data = is_array($data) ? array_map(function ($item) {
+				return $item->toArray();
+			}, $data) : $data->toArray();
 		}
 
 		return $data;
@@ -231,17 +235,17 @@ class Clockwork
 		$request = $storage->find($request);
 
 		if (! $request) {
-			return $this->response([ 'message' => 'Request not found.' ], 404);
+			return $this->response(['message' => 'Request not found.'], 404);
 		}
 
 		$token = $this->incomingRequest()->input('_token');
 
 		if (! $request->updateToken || ! $token || ! hash_equals($request->updateToken, $token)) {
-			return $this->response([ 'message' => 'Invalid update token.' ], 403);
+			return $this->response(['message' => 'Invalid update token.'], 403);
 		}
 
 		foreach ($this->incomingRequest()->input as $key => $value) {
-			if (in_array($key, [ 'clientMetrics', 'webVitals' ])) {
+			if (in_array($key, ['clientMetrics', 'webVitals'])) {
 				$request->$key = $value;
 			}
 		}
@@ -261,7 +265,7 @@ class Clockwork
 			'password' => $this->incomingRequest()->input('password', '')
 		]);
 
-		return $this->response([ 'token' => $token ], $token ? 200 : 403);
+		return $this->response(['token' => $token], $token ? 200 : 403);
 	}
 
 	// Returns the Clockwork Web UI as a HTTP response, installs the Web UI on the first run
@@ -285,7 +289,9 @@ class Clockwork
 	protected function serveWebIndex($webPath)
 	{
 		// Note, $asset, $metadataPath and $url are used in the iframe.html.php template
-		$asset = function ($uri) use ($webPath) { return "{$webPath}/{$uri}"; };
+		$asset = function ($uri) use ($webPath) {
+			return "{$webPath}/{$uri}";
+		};
 		$metadataPath = $this->config['api'];
 		$url = "{$webPath}/index.html";
 
@@ -401,10 +407,10 @@ class Clockwork
 			'tracesSkip'  => StackFilter::make()
 				->isNotVendor(array_merge(
 					$this->config['stack_traces']['skip_vendors'],
-					[ 'itsgoingd', 'laravel', 'illuminate' ]
+					['itsgoingd', 'laravel', 'illuminate']
 				))
 				->isNotNamespace($this->config['stack_traces']['skip_namespaces'])
-				->isNotFunction([ 'call_user_func', 'call_user_func_array' ])
+				->isNotFunction(['call_user_func', 'call_user_func_array'])
 				->isNotClass($this->config['stack_traces']['skip_classes']),
 			'tracesLimit' => $this->config['stack_traces']['limit']
 		]);
@@ -435,10 +441,12 @@ class Clockwork
 	}
 
 	// Set a cookie on PSR-7 response or using vanilla php
-	protected function setCookie($name, $value, $expires) {
+	protected function setCookie($name, $value, $expires)
+	{
 		if ($this->psrResponse) {
 			$this->psrResponse = $this->psrResponse->withAddedHeader(
-				'Set-Cookie', "{$name}=" . urlencode($value) . '; expires=' . gmdate('D, d M Y H:i:s T', $expires)
+				'Set-Cookie',
+				"{$name}=" . urlencode($value) . '; expires=' . gmdate('D, d M Y H:i:s T', $expires)
 			);
 		} else {
 			setcookie($name, $value, $expires);
@@ -461,6 +469,7 @@ class Clockwork
 		$data = $json ? json_encode($data, JSON_PARTIAL_OUTPUT_ON_ERROR) : $data;
 		$mimetype = $json ? 'application/json' : $mimetype;
 
+
 		if ($mimetype !== null) $this->setHeader('Content-Type', $mimetype);
 
 		if ($this->psrResponse) {
@@ -469,7 +478,7 @@ class Clockwork
 			return $this->psrResponse;
 		} else {
 			if ($status) http_response_code($status);
-			if ($data !== null) echo $data;
+			if ($data !== null) return $data;
 		}
 	}
 
@@ -500,7 +509,9 @@ class Clockwork
 		return new IncomingRequest([
 			'method'  => $this->psrRequest->getMethod(),
 			'uri'     => $this->psrRequest->getUri()->getPath(),
-			'headers' => array_map(function ($values) { return implode(', ', $values); }, $this->psrRequest->getHeaders()),
+			'headers' => array_map(function ($values) {
+				return implode(', ', $values);
+			}, $this->psrRequest->getHeaders()),
 			'input'   => array_merge(
 				$this->psrRequest->getQueryParams(),
 				(array) $this->psrRequest->getParsedBody(),

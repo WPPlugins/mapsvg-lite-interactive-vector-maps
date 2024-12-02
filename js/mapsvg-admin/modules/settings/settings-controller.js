@@ -65,9 +65,9 @@
       to: zoomLimit[1],
     })
 
-    $("#mapsvg-current-zoomlevel").html(_this.mapsvg.zoomLevel)
+    _this.view.find(".mapsvg-current-zoomlevel").html(this.mapsvg.zoomLevel)
     _this.mapsvg.events.on("zoom", function (event) {
-      $("#mapsvg-current-zoomlevel").html(event.map.zoomLevel)
+      _this.view.find(".mapsvg-current-zoomlevel").html(event.map.zoomLevel)
     })
 
     this.view.find(".geo-grid").toggle(this.mapsvg.isGeo())
@@ -122,7 +122,8 @@
     })
     $("#mapsvg-controls-reset-viewbox").on("click", function (e) {
       e.preventDefault()
-      var v = _this.mapsvg.viewBoxReset("initial")
+      var viewBox = _this.mapsvg.viewBoxReset("initial")
+      _this.setViewBoxControls({ viewBox })
     })
 
     $("#mapsvg-controls-reset-size").on("click", function (e) {
@@ -260,7 +261,7 @@
       }
     }
 
-    if (data.zoomLevel) {
+    if (typeof data.zoomLevel === "number") {
       this.view.find(".initial-position-zoom").html(data.zoomLevel)
     }
     if (data.viewBox) {
