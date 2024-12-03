@@ -15,7 +15,9 @@ export const getDevice = () => {
   return res
 }
 
-export const isPhone = () => window.matchMedia("only screen and (max-width: 812px)").matches
+export const isPhone = () => window.matchMedia("only screen and (max-width: 767px)").matches
+export const isTablet = () =>
+  window.matchMedia("only screen and (min-width: 768px) and (max-width: 1024px)").matches
 export const getBrowser = () => {
   const userAgent = getUserAgent()
   const browser = {

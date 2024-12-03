@@ -23,6 +23,7 @@ import utils, {
   isNumber,
   isPhone,
   isRemoteUrl,
+  isTablet,
   sameDomain,
   splitObjectAndField,
   ucfirst,
@@ -4267,15 +4268,11 @@ export class MapSVGMap {
       })
     }
 
-    const fullscreen =
-      this.options.detailsView.location === "fullscreen" ||
-      (isPhone() && this.options.detailsView.mobileFullscreen)
-
     let detContainer
     if (this.options.detailsView.location === "custom") {
       detContainer = $("#" + this.options.detailsView.containerId)[0]
     } else {
-      detContainer = fullscreen ? $("body")[0] : this.containers[this.options.detailsView.location]
+      detContainer = this.containers[this.options.detailsView.location]
     }
 
     const template = templateName
@@ -4298,7 +4295,7 @@ export class MapSVGMap {
       template,
       state: obj.getData(),
       scrollable: cancelAutoresize || this.shouldBeScrollable(this.options.detailsView.location), //['custom','header','footer'].indexOf(this.options.detailsView.location) === -1,
-      withToolbar: !(isPhone() && this.options.detailsView.mobileFullscreen),
+      withToolbar: !((isPhone() || isTablet()) && this.options.detailsView.mobileFullscreen),
       fullscreen: {
         sm:
           this.options.detailsView.mobileFullscreen ||
@@ -6722,8 +6719,7 @@ export class MapSVGMap {
     this.controllers.popover = new PopoverController({
       map: this,
       parent: this,
-      container:
-        isPhone() && this.options.popovers.mobileFullscreen ? $("body")[0] : this.layers.popovers,
+      container: this.layers.popovers,
       point: point,
       yShift:
         "type" in mapObject && mapObject.isMarker()
@@ -7312,7 +7308,8 @@ export class MapSVGMap {
             $(e.target).hasClass("mapsvg-popover") ||
             $(e.target).closest(".mapsvg-popover").length ||
             $(e.target).hasClass("mapsvg-details-container") ||
-            $(e.target).closest(".mapsvg-details-container").length
+            $(e.target).closest(".mapsvg-details-container").length ||
+            $(e.target).closest(".mapsvg-popover-container").length
           ) {
             // Prevent even dobule firing touchstart+mousedown on clicking popover close button
             if ($(e.target).hasClass("mapsvg-popover-close")) {

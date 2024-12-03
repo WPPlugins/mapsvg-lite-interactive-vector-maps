@@ -1387,52 +1387,61 @@ input[type="checkbox"].ios8-switch-lg:checked + label:after {
   top: 32px;
 } */
 
-@media screen and (min-width: 783px) {
-  .mapsvg-controller-container.mapsvg-fullscreen-lg {
-    position: fixed;
+@media screen and (max-width: 767px) {
+  .mapsvg-controller-container.mapsvg-fullscreen-sm {
+    position: fixed !important;
     top: 0;
     left: 0;
     right: 0;
     bottom: 0;
     z-index: 999999999;
+    width: 100% !important;
+    height: auto !important;
+    max-width: none !important;
+    max-height: none !important;
+    transform: none !important;
+    border: none !important;
+    box-shadow: none !important;
+    margin: 0 !important;
   }
-  .mapsvg-mobile-modal-close {
+  .mapsvg-controller-container.mapsvg-fullscreen-sm .mapsvg-popover-close {
     display: none;
   }
-  .mapsvg-controller-container.mapsvg-fullscreen-lg .mapsvg-popover-close {
+  .mapsvg-controller-container.mapsvg-fullscreen-sm .mapsvg-mobile-modal-close {
     display: block;
   }
 }
 
-@media screen and (min-width: 601px) and (max-width: 782px) {
+@media screen and (min-width: 768px) and (max-width: 1024px) {
   .mapsvg-controller-container.mapsvg-fullscreen-md {
-    position: fixed;
+    position: fixed !important;
     top: 0;
     left: 0;
     right: 0;
     bottom: 0;
     z-index: 999999999;
+    width: 100% !important;
+    height: auto !important;
+    max-width: none !important;
+    max-height: none !important;
+    transform: none !important;
+    border: none !important;
+    box-shadow: none !important;
+    margin: 0 !important;
   }
   .mapsvg-controller-container.mapsvg-fullscreen-md .mapsvg-mobile-modal-close {
-    display: block;
-  }
-  .mapsvg-controller-container.mapsvg-fullscreen-md .mapsvg-popover-close,
-  .mapsvg-controller-container.mapsvg-fullscreen-lg .mapsvg-popover-close {
     display: none;
+  }
+  .mapsvg-controller-container.mapsvg-fullscreen-md .mapsvg-popover-close {
+    display: block;
   }
 }
 
-@media screen and (max-width: 782px) {
-  .mapsvg-controller-view-toolbar {
-    height: 38px;
-    padding: 0;
-  }
+@media screen and (min-width: 1025px) {
   .mapsvg-controller-view-content {
     padding-bottom: 80px;
   }
 
-  .mapsvg-controller-container.mapsvg-fullscreen-sm,
-  .mapsvg-controller-container.mapsvg-fullscreen-md,
   .mapsvg-controller-container.mapsvg-fullscreen-lg {
     position: fixed !important;
     top: 0;
@@ -1445,27 +1454,23 @@ input[type="checkbox"].ios8-switch-lg:checked + label:after {
     max-width: none !important;
     max-height: none !important;
     transform: none !important;
+    border: none !important;
+    box-shadow: none !important;
+    margin: 0 !important;
   }
-  .mapsvg-controller-container.mapsvg-fullscreen-sm .mapsvg-mobile-modal-close,
-  .mapsvg-controller-container.mapsvg-fullscreen-md .mapsvg-mobile-modal-close,
   .mapsvg-controller-container.mapsvg-fullscreen-lg .mapsvg-mobile-modal-close {
-    display: block;
-  }
-  /* 
-  body.admin-bar .mapsvg-controller-container.mapsvg-fullscreen-sm,
-  body.admin-bar .mapsvg-controller-container.mapsvg-fullscreen-md,
-  body.admin-bar .mapsvg-controller-container.mapsvg-fullscreen-lg {
-    top: 46px;
-  } */
-
-  .mapsvg-controller-container.mapsvg-fullscreen-sm .mapsvg-popover-close,
-  .mapsvg-controller-container.mapsvg-fullscreen-md .mapsvg-popover-close,
-  .mapsvg-controller-container.mapsvg-fullscreen-lg .mapsvg-popover-close {
     display: none;
+  }
+
+  .mapsvg-controller-container.mapsvg-fullscreen-lg .mapsvg-popover-close {
+    display: block;
   }
 }
 
 /** CLOSE BUTTON **/
+body.mapsvg-modal-fullscreen {
+  overflow: hidden;
+}
 .mapsvg-popover-close {
   position: absolute;
   display: inline-block;

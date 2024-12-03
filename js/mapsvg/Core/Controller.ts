@@ -8,7 +8,7 @@ import { MapSVGMap } from "../Map/Map"
 import { BaseEventHandler, Events } from "./Events.js"
 import { Middleware, MiddlewareList, MiddlewareType } from "./Middleware"
 import { ResizeSensor } from "./ResizeSensor"
-import { deepMerge, parseBoolean, useId } from "./Utils"
+import { deepMerge, isPhone, isTablet, parseBoolean, useId } from "./Utils"
 import "./controller.css"
 const $ = jQuery
 
@@ -147,6 +147,7 @@ export class Controller implements BaseController {
   options: unknown
   middlewares: MiddlewareList
   position?: "absolute" | "relative" | "fixed"
+  openedFullscreen: boolean = false
 
   constructor(options: ControllerOptions) {
     this.uid = useId()
@@ -315,6 +316,17 @@ export class Controller implements BaseController {
         this.classList.push(`mapsvg-fullscreen-${key}`)
       }
     }
+    // Move modal to
+    if (
+      (isPhone() && this.fullscreen.sm) ||
+      (isTablet() && this.fullscreen.md) ||
+      this.fullscreen.lg
+    ) {
+      this.containers.parent = document.body
+      this.openedFullscreen = true
+      document.body.classList.add("mapsvg-modal-fullscreen")
+    }
+
     this.containers.main = $("<div />")[0]
     this.containers.main.classList.add(...this.classList)
 
@@ -467,15 +479,31 @@ export class Controller implements BaseController {
    * Sets event handlers
    */
   setEventHandlers() {
+    const closeHandler = (e) => {
+      e.preventDefault() // Prevent default browser behavior
+      e.stopPropagation() // Stop event bubbling
+      e.stopImmediatePropagation() // Stop other handlers on same element
+
+      if (e.type === "click" || e.type === "touchend") {
+        this.close()
+      }
+      return false
+    }
     if (this.closable) {
-      $(this.containers.toolbar).on("click touchend", ".mapsvg-popover-close", (e) => {
-        e.stopPropagation()
-        this.close()
-      })
-      $(this.containers.view).on("click touchend", ".mapsvg-mobile-modal-close", (e) => {
-        e.stopPropagation()
-        this.close()
-      })
+      $(this.containers.toolbar).on(
+        "click touchend touchstart mousedown",
+        ".mapsvg-popover-close",
+        (e) => {
+          closeHandler(e)
+        },
+      )
+      $(this.containers.view).on(
+        "click touchend touchstart mousedown",
+        ".mapsvg-mobile-modal-close",
+        (e) => {
+          closeHandler(e)
+        },
+      )
 
       $(window)
         .off("keydown.details.mapsvg-" + this.map.id)
@@ -509,6 +537,9 @@ export class Controller implements BaseController {
     }
     if (this.viewWillClose() === false) {
       return
+    }
+    if (this.openedFullscreen) {
+      document.body.classList.remove("mapsvg-modal-fullscreen")
     }
 
     this.events.trigger(ControllerEvent.BEFORE_CLOSE, { controller: this })

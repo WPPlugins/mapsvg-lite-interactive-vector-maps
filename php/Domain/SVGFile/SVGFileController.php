@@ -14,19 +14,39 @@ class SVGFileController extends Controller
 	 */
 	public static function download($request)
 	{
-		$file_path = MAPSVG_UPLOADS_DIR . DIRECTORY_SEPARATOR . "mapsvg.svg";
-		$response = file_exists($file_path) ? wp_remote_get($file_path) : false;
+		// Initialize WP_Filesystem
+		if (!function_exists('WP_Filesystem')) {
+			require_once ABSPATH . 'wp-admin/includes/file.php';
+		}
 
-		if ($response && !is_wp_error($response)) {
-			$content = wp_remote_retrieve_body($response);
-			header('Content-type: image/svg+xml');
-			header("Content-Disposition: attachment; filename=mapsvg.svg");
-			// This is raw SVG file content so we're not using sanitizing functions here
-			echo $content; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
-			die();
+		WP_Filesystem();
+		global $wp_filesystem;
+
+		if (!$wp_filesystem) {
+			wp_send_json_error('Filesystem access not available', 500);
+			return;
+		}
+
+		$file_path = MAPSVG_UPLOADS_DIR . DIRECTORY_SEPARATOR . "mapsvg.svg";
+
+		if ($wp_filesystem->exists($file_path)) {
+			$file_contents = $wp_filesystem->get_contents($file_path);
+
+			if ($file_contents === false) {
+				wp_send_json_error('Could not read file', 500);
+				return;
+			}
+
+			// Set headers for file download
+			nocache_headers(); // WordPress function to prevent caching
+			header('Content-Type: image/svg+xml');
+			header('Content-Disposition: attachment; filename=mapsvg.svg');
+			header('Content-Length: ' . strlen($file_contents));
+
+			echo $file_contents;
+			exit;
 		} else {
-			echo wp_json_encode($response);
-			die();
+			wp_send_json_error('File not found', 404);
 		}
 	}
 

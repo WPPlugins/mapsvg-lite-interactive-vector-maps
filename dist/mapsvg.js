@@ -1,2 +1,2 @@
-export{y as Map,M as Mapsvg,m as mapsvgCore}from"./Mapsvg-Df6Ng_8C.js";
+export{z as Map,M as Mapsvg,m as mapsvgCore}from"./Mapsvg-DL_WWtrH.js";
 //# sourceMappingURL=mapsvg.js.map
