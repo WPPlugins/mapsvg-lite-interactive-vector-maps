@@ -4,6 +4,14 @@ Handlebars.registerHelper("ifeq", function (v1, v2, options) {
   }
   return options.inverse(this)
 })
+Handlebars.registerHelper("ifselected", function (v1, hash, options) {
+  for (const set of hash) {
+    if (set.value === v1) {
+      return options.fn(this)
+    }
+  }
+  return options.inverse(this)
+})
 Handlebars.registerHelper("getLabel", function (options, fields, fieldName, _options) {
   return fields[fieldName + "_text"]
   // if(options && fields && fieldName && typeof fields[fieldName] !== "undefined"){

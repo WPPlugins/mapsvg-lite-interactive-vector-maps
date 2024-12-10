@@ -247,13 +247,16 @@ return function () {
 
     $v6AddR2oTable = function () use ($db) {
         $r2o_table_exists = $db->get_var('SHOW TABLES LIKE \'' . $db->mapsvg_prefix . 'r2o\'');
+        $copy_r2o_query = "INSERT INTO " . $db->mapsvg_prefix . "r2o (`objects_table`, `regions_table`, `region_id`, `object_id`) SELECT CONCAT('objects_',map_id), CONCAT('regions_',map_id), `region_id`, `object_id` from " . $db->prefix . "mapsvg_r2d";
         if (!$r2o_table_exists) {
             $charset = "default character set utf8 collate utf8_unicode_ci";
             $db->query("CREATE TABLE " . $db->mapsvg_prefix . "r2o (objects_table varchar(100), regions_table varchar(100), region_id varchar(100), object_id int(11), INDEX (objects_table, regions_table, region_id)) " . esc_sql($charset));
             $r2d_table_exists = $db->get_var('SHOW TABLES LIKE \'' . $db->prefix . 'mapsvg_r2o\'');
             if ($r2d_table_exists) {
-                $db->query("INSERT INTO " . $db->mapsvg_prefix . "r2o (`objects_table`, `regions_table`, `region_id`, `object_id`) SELECT CONCAT('objects_',map_id), CONCAT('regions_',map_id), `region_id`, `object_id` from " . $db->prefix . "mapsvg_r2d");
+                $db->query($copy_r2o_query);
             }
+        } elseif (isset($_GET["reload_r2o"])) {
+            $db->query($copy_r2o_query);
         }
     };
 

@@ -238,6 +238,19 @@
           <div class="form-group row mb-3">
               <label class="col-md-3 col-form-label" for="mapsvg-actions-marker-click">Marker click</label>
               <div class="col-md-9">
+                <div class="form-check pt-2">
+                    <input class="form-check-input" type="checkbox" class="form-check-input"
+                           name="actions[marker][click][addIdToUrl]"
+                           id="marker-click-addIdToUrl"
+                           {{#if actions.marker.click.addIdToUrl}}checked{{/if}}
+                           data-live="change">
+                    <label for="marker-click-addIdToUrl" class="form-check-label">
+                        Add DB Object ID to the URL</label>
+                </div>
+                <p class="form-text">Example: <b>example.com/my-map/#/m/db/124</b>
+                    <br>If the user opens this link, the Marker.click event will trigger on map load for the object with ID 124. If the object wasn't loaded initially due to pagination, it will be fetched from the database.
+                </p>
+
                   <div class="form-check pt-2">
                       <input type="checkbox"
                              id="mapsvg-actions-marker-click-showdetails"

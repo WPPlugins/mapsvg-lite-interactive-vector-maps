@@ -211,7 +211,7 @@ export class DistanceFormElement extends FormElement {
         units: this.distanceUnits,
         geoPoint: { lat: null, lng: null },
         // @ts-expect-error length
-        length: this.options.find((o) => o.default)?.length || this.options[0]?.length,
+        length: this.options.find((o) => o.default)?.value || this.options[0]?.value,
         address: "",
         country: this.country,
       }

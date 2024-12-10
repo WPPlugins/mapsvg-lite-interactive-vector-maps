@@ -2966,11 +2966,10 @@ export class MapSVGMap {
   getZoomLevelViewBox(level: number): ViewBox {
     const viewBox = this.getAdjustedSvgDefaultViewBox()
 
+    const delta = this.googleMaps.map ? 2 : this.options.zoom.delta
+
     // Calculate scale using the same logic as setZoomLevels
-    const scale =
-      level >= 0
-        ? Math.pow(this.options.zoom.delta, level)
-        : 1 / Math.pow(this.options.zoom.delta, Math.abs(level))
+    const scale = level >= 0 ? Math.pow(delta, level) : 1 / Math.pow(delta, Math.abs(level))
 
     viewBox.update(0, 0, viewBox.width / scale, viewBox.height / scale)
 
@@ -4614,27 +4613,23 @@ export class MapSVGMap {
     }
     this.fitDelta = Date.now() - this.lastTimeFitWas
 
-    if (
-      this.fitDelta > 1000 &&
-      !this.firstDataLoad &&
-      !this.fitOnDataLoadDone &&
-      this.options.fitMarkers
-    ) {
-      this.fitMarkers()
-      this.fitOnDataLoadDone = true
-    }
-    if (
-      this.firstDataLoad &&
-      (this.options.fitMarkersOnStart ||
-        (this.options.fitMarkers && this.options.database.loadOnStart === false))
-    ) {
-      this.firstDataLoad = false
-      if (this.options.googleMaps.on && !this.googleMaps.map) {
-        this.events.on("afterLoad.googleMaps", () => {
+    if (this.firstDataLoad) {
+      if (
+        this.options.fitMarkersOnStart ||
+        (this.options.fitMarkers && this.options.database.loadOnStart === false)
+      ) {
+        if (this.options.googleMaps.on && !this.googleMaps.map) {
+          this.events.on("afterLoad.googleMaps", () => {
+            this.fitMarkers()
+          })
+        } else {
           this.fitMarkers()
-        })
-      } else {
+        }
+      }
+    } else {
+      if (this.fitDelta > 1000 && !this.fitOnDataLoadDone && this.options.fitMarkers) {
         this.fitMarkers()
+        this.fitOnDataLoadDone = true
       }
     }
 
@@ -4768,8 +4763,8 @@ export class MapSVGMap {
   getAdjustedSvgDefaultViewBox(): ViewBox {
     return this.adjustViewBoxToSize(
       this.svgDefault.viewBox,
-      this.viewBox.width,
-      this.viewBox.height,
+      this.options.width,
+      this.options.height,
     )
   }
 
@@ -4795,9 +4790,13 @@ export class MapSVGMap {
    * Current map zoom level
    */
   get zoomLevel(): number {
-    return this.googleMaps.map
-      ? this.googleMaps.map.getZoom()
-      : Math.round((Math.log(this._scale) / Math.log(this.options.zoom.delta)) * 10) / 10
+    if (this.googleMaps.map) {
+      return this.googleMaps.map.getZoom()
+    } else {
+      const defaultViewBox = this.getAdjustedSvgDefaultViewBox()
+      const _scale = defaultViewBox.width / this.viewBox.width
+      return Math.round((Math.log(_scale) / Math.log(this.options.zoom.delta)) * 10) / 10
+    }
   }
 
   /**
@@ -5350,8 +5349,6 @@ export class MapSVGMap {
    * @param {SVGPoint} [center] - Optional: The center point for zooming
    */
   zoom(zoomLevel: number, center?: SVGPoint): void {
-    let newViewBox = this.viewBox.clone()
-
     const d = zoomLevel > this.zoomLevel ? 1 : -1
 
     const zoomIn = d > 0
@@ -5375,13 +5372,14 @@ export class MapSVGMap {
     }
 
     let shift = []
+    const newViewBox = this.googleMaps.map
+      ? this.viewBox.clone()
+      : this.getZoomLevelViewBox(zoomLevel)
 
     if (this.googleMaps.map) {
       const scale = Math.pow(2, zoomLevel - this.zoomLevel)
       newViewBox.width /= scale
       newViewBox.height /= scale
-    } else {
-      newViewBox = this.getZoomLevelViewBox(zoomLevel)
     }
 
     if (center) {
@@ -5403,9 +5401,16 @@ export class MapSVGMap {
       newViewBox.x = this.viewBox.x + shift[0]
       newViewBox.y = this.viewBox.y + shift[1]
     }
-
     this.shiftViewBoxToScrollBoundaries(newViewBox)
-    this.setViewBox(newViewBox)
+
+    if (this.googleMaps.map) {
+      this.googleMaps.map.setZoom(zoomLevel)
+      if (center) {
+        this.googleMaps.map.setCenter(this.getCenterGeoPoint(false, newViewBox))
+      }
+    } else {
+      this.setViewBox(newViewBox)
+    }
   }
 
   private toggleSvgLayerOnZoom(): void {
@@ -7055,6 +7060,8 @@ export class MapSVGMap {
       this.showLoadingMessage()
       if (typeof this.firstDataLoad === "undefined") {
         this.firstDataLoad = true
+      } else if (this.firstDataLoad === true) {
+        this.firstDataLoad = false
       }
     })
     this.objectsRepository.events.on(RepositoryEvent.FAILED_LOAD, () => {

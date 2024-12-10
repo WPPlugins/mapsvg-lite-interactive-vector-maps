@@ -666,12 +666,7 @@ export class LocationFormElement extends FormElement {
   }
 
   destroy() {
-    if ($().mselect2) {
-      const sel = $(this.domElements.main).find(".mapsvg-select2")
-      if (sel.length) {
-        sel.mselect2("destroy")
-      }
-    }
+    super.destroy()
     this.domElements.markerSelector && $(this.domElements.markerSelector).popover("dispose")
   }
 

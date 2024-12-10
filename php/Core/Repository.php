@@ -666,6 +666,7 @@ class Repository implements JsonSerializable
 		$data_formatted['id'] = $data['id'];
 		$fieldTypes = $this->schema->getFieldTypes();
 
+
 		foreach ($fieldTypes as $field_name => $field_type) {
 			switch ($field_type) {
 				case 'status':
@@ -676,10 +677,12 @@ class Repository implements JsonSerializable
 					break;
 				case 'radio':
 				case 'select':
-					if (strpos($data[$field_name], '[{') === 0) {
-						$data_formatted[$field_name] = json_decode(stripslashes($data[$field_name]));
-					} else {
-						$data_formatted[$field_name] = $data[$field_name];
+					if (!empty($data[$field_name])) {
+						if (strpos($data[$field_name], '[{') === 0) {
+							$data_formatted[$field_name] = json_decode(stripslashes($data[$field_name]));
+						} else {
+							$data_formatted[$field_name] = $data[$field_name];
+						}
 					}
 					if (!empty($data[$field_name . '_text'])) {
 						$data_formatted[$field_name . '_text'] = $data[$field_name . '_text'];

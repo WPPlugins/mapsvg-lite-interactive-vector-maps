@@ -370,19 +370,11 @@ class DbDataSource implements DataSourceInterface
 
   public function import($data)
   {
-    $returnData = array();
-    $table = $this->getTableName();
     $values = array();
-
-
     $keys = array();
     $placeholders_sql_array = array();
-    $validFields = $this->schema->getFieldNames();
-    foreach ($data[0] as $key => $value) {
-      if (!in_array($key, $keys) && in_array($key, $validFields)) {
-        $keys[] = $key;
-      }
-    }
+
+    $keys = array_keys($data[0]);
 
     $placeholders = array_map(function ($key) {
       return '%s';
