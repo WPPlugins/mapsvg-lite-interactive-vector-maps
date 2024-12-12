@@ -110,6 +110,7 @@ class DbDataSource implements DataSourceInterface
             }
           } else {
             if (isset($field->multiselect) && $field->multiselect === true) {
+
               if (is_array($fieldValue)) {
                 foreach ($fieldValue as $index => $v) {
                   if (is_array($v) && isset($v["label"]) && isset($v["value"])) {
@@ -119,13 +120,13 @@ class DbDataSource implements DataSourceInterface
                     $value = $v;
                   }
                   $fieldValue[$index] = "`{$field->name}` LIKE %s";
-                  $value = "%" . $this->db->esc_like($value) . "%";
-                  $filters_sql_fields[] = array_merge($filters_sql_fields, [$value]);
+                  $value = "%\"" . $this->db->esc_like($value) . "\"%";
+                  $filters_sql_fields[] = $value;
                 }
                 $filters_sql[] = "(" . implode(' AND ', $fieldValue) . ")";
               } else {
                 $filters_sql[] = "`{$field->name}` LIKE %s";
-                $filters_sql_fields[] = "%" . $this->db->esc_like($fieldValue) . "%";
+                $filters_sql_fields[] = "%\"" . $this->db->esc_like($fieldValue) . "\"%";
               }
             } else {
               if (is_array($fieldValue)) {
@@ -302,6 +303,7 @@ class DbDataSource implements DataSourceInterface
       // {$sort_sql} -> already sanitized
       $limit_fields
     );
+
     $query_sql = "SELECT {$fields}{$select_distance} FROM `{$this->getTableName()}`
         {$filter_regions}    
         {$filters_sql}
