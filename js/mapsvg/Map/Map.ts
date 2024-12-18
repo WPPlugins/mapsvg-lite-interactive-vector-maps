@@ -4613,24 +4613,19 @@ export class MapSVGMap {
     }
     this.fitDelta = Date.now() - this.lastTimeFitWas
 
-    if (this.firstDataLoad) {
-      if (
-        this.options.fitMarkersOnStart ||
-        (this.options.fitMarkers && this.options.database.loadOnStart === false)
-      ) {
-        if (this.options.googleMaps.on && !this.googleMaps.map) {
-          this.events.on("afterLoad.googleMaps", () => {
-            this.fitMarkers()
-          })
-        } else {
+    const { fitMarkersOnStart, fitMarkers } = this.options
+    const needToFitMarkers =
+      !this.fitOnDataLoadDone && (this.firstDataLoad ? fitMarkersOnStart : fitMarkers)
+
+    if (this.fitDelta > 1000 && needToFitMarkers) {
+      if (this.options.googleMaps.on && !this.googleMaps.map) {
+        this.events.on("afterLoad.googleMaps", () => {
           this.fitMarkers()
-        }
-      }
-    } else {
-      if (this.fitDelta > 1000 && !this.fitOnDataLoadDone && this.options.fitMarkers) {
+        })
+      } else {
         this.fitMarkers()
-        this.fitOnDataLoadDone = true
       }
+      this.fitOnDataLoadDone = true
     }
 
     this.lastTimeFitWas = Date.now()
@@ -7073,8 +7068,8 @@ export class MapSVGMap {
       RepositoryEvent.AFTER_LOAD,
       (event: EventWithData<{ repository: Repository }>) => {
         const { repository } = event.data
-        this.setGlobalDistanceFilter()
         this.fitOnDataLoadDone = false
+        this.setGlobalDistanceFilter()
         this.deleteMarkers()
         this.deleteClusters()
 

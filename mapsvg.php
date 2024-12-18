@@ -3,7 +3,7 @@
 Plugin Name: MapSVG - Vector maps, Image maps, Google Maps
 Plugin URI: https://mapsvg.comhttps://updates.mapsvg.com/?action=info
 Description: Any maps with database integration, filters and search. Use included maps or draw your own. Create vector maps, Google maps, image maps, floor plans, store locators.
-Version: 8.5.27
+Version: 8.5.28
 Requires at least: 5.0
 Requires PHP: 7.4
 Author: Northern Lights Production
@@ -22,7 +22,7 @@ include 'php/Autoloader.php';
 if (!defined('ABSPATH')) exit; // Exit if accessed directly
 
 /** MapSVG version number */
-define('MAPSVG_VERSION', '8.5.27');
+define('MAPSVG_VERSION', '8.5.28');
 /** Prefix for MapSVG tables in the database */
 define('MAPSVG_PREFIX',  'mapsvg6_');
 
