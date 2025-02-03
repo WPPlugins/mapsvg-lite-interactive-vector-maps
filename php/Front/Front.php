@@ -130,7 +130,7 @@ class Front
 			'data-id' => $map->id,
 			'class' => 'mapsvg',
 			'data-autoload' => 'true',
-			'data-load-db' => isset($map->options["database"]) && $map->options["database"]["loadOnStart"] === true ? "true" : "false",
+			'data-load-db' => isset($map->options["database"]) && isset($map->options["database"]["loadOnStart"]) && $map->options["database"]["loadOnStart"] === true ? "true" : "false",
 			'data-loading-text' => isset($map->options["loadingText"])  ? $map->options["loadingText"] : "",
 			'style' => 'width: 100%; height: 0; padding-bottom: ' . $mapPadding . '%'
 		];

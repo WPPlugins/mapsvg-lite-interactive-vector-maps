@@ -588,8 +588,9 @@ export class Repository<T extends Model = Model> implements RepositoryInterface<
 
           data[_this.schema.objectNamePlural] = JSON.stringify(chunk)
 
+          const objectNamePlural = _this.schema.type === "region" ? "regions" : "objects"
           _this.server
-            .post(_this.schema.objectNamePlural + "/" + _this.schema.name + "/import", data)
+            .post(objectNamePlural + "/" + _this.schema.name + "/import", data)
             .done(function (_data) {
               _this.completeChunk(chunks, defer)
             })

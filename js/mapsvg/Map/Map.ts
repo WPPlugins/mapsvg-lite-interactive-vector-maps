@@ -65,6 +65,7 @@ import {
   MapOptions,
   RegionOptionsCollection,
 } from "./OptionsInterfaces/MapOptions"
+import { ToolbarController } from "./Toolbar"
 import { GeoViewBox, ViewBox } from "./ViewBox"
 import { DefaultOptions } from "./default-options"
 import "./map.css"
@@ -347,6 +348,7 @@ export class MapSVGMap {
      * Layers container
      */
     layers?: HTMLElement
+    toolbar?: HTMLElement
     /**
      * Layers controls container
      */
@@ -403,6 +405,7 @@ export class MapSVGMap {
       region?: Tooltip
     }
     filters?: FiltersController
+    toolbar?: ToolbarController
   } = {}
 
   /**
@@ -3726,6 +3729,10 @@ export class MapSVGMap {
       })
     }
 
+    // ADD MOBILE TOOLBAR
+    this.containers.toolbar = $('<div class="mapsvg-map-toolbar"></div>')[0]
+    this.containers.wrapAll.appendChild(this.containers.toolbar)
+
     this.disableAnimation()
     this.addLayer("markers")
     this.addLayer("labels")
@@ -3801,11 +3808,67 @@ export class MapSVGMap {
       ) {
         $(_this.containers.wrapAll).addClass("mapsvg-directory-visible")
       }
+
       $(_this.containers[contName]).toggle(on)
     }
 
     _this.setDetailsView()
   }
+
+  createToolbar() {
+    if (this.controllers.toolbar) {
+      this.controllers.toolbar.destroy()
+    }
+    this.controllers.toolbar = new ToolbarController({
+      map: this,
+      parent: this,
+      container: this.containers.toolbar,
+      state: {
+        active: "map",
+        ...this.options.mobileView,
+      },
+      events: {
+        click: (event) => {
+          const { buttonName } = event.data
+          switch (buttonName) {
+            case "map": {
+              $(this.containers.mapContainer).show()
+              $(this.controllers.directory.containers.parent).hide()
+              if (isPhone()) {
+                $(this.containers.wrap).css("height", "auto")
+                this.controllers.directory.updateScroll()
+              }
+              this.redraw()
+              break
+            }
+            case "menu": {
+              $(this.containers.mapContainer).hide()
+              $(this.controllers.directory.containers.parent).show()
+              if (
+                isPhone() &&
+                $(this.controllers.directory.containers.main).height() <
+                  parseInt(this.controllers.directory.options.minHeight)
+              ) {
+                $(this.containers.wrap).css(
+                  "height",
+                  parseInt(this.controllers.directory.options.minHeight) + "px",
+                )
+                this.controllers.directory.updateScroll()
+              }
+              break
+            }
+            default: {
+              break
+            }
+          }
+
+          this.controllers.directory.updateTopShift()
+        },
+      },
+    })
+    this.controllers.toolbar.init()
+  }
+
   /**
    * Checks if container should be scrollable
    * @param {string} container - mapContainer / leftSidebar / rightSidebar / custom / header / footer
@@ -4304,7 +4367,9 @@ export class MapSVGMap {
           this.options.detailsView.location === "fullscreen",
         lg: this.options.detailsView.location === "fullscreen",
       },
-      position: this.options.detailsView.location === "custom" ? "relative" : "absolute",
+      position: ["custom", "header", "footer"].includes(this.options.detailsView.location)
+        ? "relative"
+        : "absolute",
       events: {
         afterShow: (event) => {
           const { controller } = event.data
@@ -7900,6 +7965,18 @@ export class MapSVGMap {
     setTimeout(() => {
       // this.movingItemsAdjustScreenPosition()
       // this.adjustStrokes()
+      if (isPhone() && this.options.menu.on && this.options.menu.hideOnMobile) {
+        switch (this.options.menu.showFirst) {
+          case "map":
+            this.controllers.toolbar.show("map")
+            break
+          case "directory":
+            this.controllers.toolbar.show("menu")
+            break
+          default:
+            break
+        }
+      }
       setTimeout(() => {
         this.hideLoadingMessage()
         $(this.containers.loading).find(".mapsvg-loading-text").hide()

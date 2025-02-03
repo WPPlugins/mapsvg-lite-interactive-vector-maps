@@ -26,14 +26,14 @@ export enum ControllerEvent {
 }
 
 export interface ControllerOptions {
-  middleware: Middleware[]
+  middleware?: Middleware[]
   classList?: string[]
   container: HTMLElement
   map: MapSVGMap
   parent?: ObjectWithEvents
   opened?: boolean
   closable?: boolean
-  template: string
+  template?: string
   state?: Record<string, unknown>
   options?: unknown
   styles?: Partial<CSSStyleDeclaration>
@@ -45,6 +45,8 @@ export interface ControllerOptions {
   autoresize?: boolean
   scrollable?: boolean
   withToolbar?: boolean
+  noPadding?: boolean
+
   events?: {
     [K in ControllerEvent]?: BaseEventHandler<{ controller: BaseController }>
   } & {
@@ -85,7 +87,7 @@ export interface BaseController {
   map: MapSVGMap
   parent?: ObjectWithEvents
   name: string
-  template: string
+  template?: string
   scrollable: boolean
   withToolbar: boolean
   autoresize: boolean
@@ -101,6 +103,7 @@ export interface BaseController {
   options: unknown
   middlewares: MiddlewareList
   position?: "absolute" | "relative" | "fixed"
+  noPadding?: boolean
 }
 
 export class Controller implements BaseController {
@@ -148,6 +151,7 @@ export class Controller implements BaseController {
   middlewares: MiddlewareList
   position?: "absolute" | "relative" | "fixed"
   openedFullscreen: boolean = false
+  noPadding?: boolean
 
   constructor(options: ControllerOptions) {
     this.uid = useId()
@@ -172,6 +176,7 @@ export class Controller implements BaseController {
     this.template = options.template || ""
     this.scrollable = options.scrollable === undefined ? true : options.scrollable
     this.withToolbar = options.withToolbar === undefined ? true : options.withToolbar
+    this.noPadding = options.noPadding ?? false
     this.autoresize = parseBoolean(options.autoresize)
 
     this.setState(options.state)
@@ -344,7 +349,10 @@ export class Controller implements BaseController {
 
     // Scrollable container
     this.containers.sizer = $("<div />").addClass("mapsvg-auto-height")[0]
-    this.containers.contentView = $("<div />").addClass("mapsvg-controller-view-content")[0]
+    this.containers.contentView = $("<div />").toggleClass(
+      "mapsvg-controller-view-content",
+      !this.noPadding,
+    )[0]
     this.containers.sizer.appendChild(this.containers.contentView)
 
     if (this.scrollable) {

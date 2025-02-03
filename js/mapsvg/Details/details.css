@@ -45,12 +45,12 @@ body.admin-bar .mapsvg-details-container.mapsvg-container-fullscreen {
   position: absolute;
 }
 
-.mapsvg-details-container.mapsvg-relative .mapsvg-controller-view-toolbar {
+/* .mapsvg-details-container.mapsvg-relative .mapsvg-controller-view-toolbar {
   display: none;
 }
 .mapsvg-details-container.mapsvg-relative .mapsvg-mobile-modal-close {
   display: none !important;
-}
+} */
 .mapsvg-details-container .mapsvg-controller-view {
   position: absolute;
   top: 0;
