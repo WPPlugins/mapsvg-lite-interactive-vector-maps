@@ -79,9 +79,14 @@ class Front
 
 	static function add_module_to_mapsvg_script($tag, $handle, $src)
 	{
-		if ("mapsvg" === $handle) {
-			// phpcs:ignore WordPress.WP.EnqueuedResources.NonEnqueuedScript -- This script needs to be loaded as a module
-			$tag = '<script type="module" src="' . esc_url($src) . '" id="mapsvg-js" async></script>';
+		$defer_scripts = ['mapsvg', 'nanoscroller', 'mselect2', 'typeahead', 'bloodhound', 'handlebars', 'handlebars-helpers'];
+		if (in_array($handle, $defer_scripts)) {
+			// phpcs:ignore WordPress.WP.EnqueuedResources.NonEnqueuedScript -- This script needs to be loaded as a module			
+			$tag = '<script ';
+			if ($handle === "mapsvg") {
+				$tag .= 'type="module"';
+			}
+			$tag .= 'src="' . esc_url($src) . '" id="' . $handle . '-js" defer></script>';
 		}
 		return $tag;
 	}

@@ -31,7 +31,6 @@ class Router
 
 		add_action('rest_api_init', function () {
 
-
 			$this->registerMethodCheckRoutes();
 
 			
@@ -69,6 +68,8 @@ class Router
 		// add_action('send_headers', array($this, 'finish_loggeer'), 10);
 	}
 
+		
+
 	// function finish_loggeer($served)
 	// {
 	// 	Logger::sendHeaders();
@@ -86,7 +87,7 @@ class Router
 		return $served;
 	}
 
-	
+
 	public static function methodCheck()
 	{
 		return new \WP_REST_Response(array('message' => 'Method check is available'), 200);
