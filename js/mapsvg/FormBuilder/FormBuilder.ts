@@ -488,6 +488,8 @@ export class FormBuilder {
               : field.value !== undefined
                 ? field.value
                 : null
+          } else if (field.type == "search") {
+            field.value = this.data.search
           } else {
             field.value = this.data[field.parameterNameShort]
           }

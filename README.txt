@@ -3,7 +3,7 @@ Contributors: oyatek
 Tags: map, store locator, google maps, floorplan, image map
 Requires at least: 5.0
 Tested up to: 6.6
-Stable tag: 8.5.31
+Stable tag: 8.5.32
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -173,6 +173,12 @@ MapSVG Premium has an embedded CSV editor, which makes style editing more comfor
 * Fix invisible settings tabs in the Map Editor
 * Fix the flush_rewrite_rules() execution issues
 * Defer JS scripts loading
+
+= 8.5.31 =
+* Fix handle click on HTML links in SVG files
+* Fix duplicate map feature
+* Fix on mobile devices, on directory item click - properly fit markers on google maps
+* Fix keep text search field state on database fetch, when filters are located in directory
 
 
 == Upgrade Notice ==

@@ -214,10 +214,8 @@ class MapsRepository extends Repository
 		$tableNameRegionsOld = $this->db->mapsvg_prefix . $fromMap->getRegions()->getSchema()->name;
 		$tableNameRegionsNew = $this->db->mapsvg_prefix . $newRegionsSchema->name;
 
-		$fields = $this->db->get_results($this->db->prepare(
-			"SHOW COLUMNS FROM %s",
-			$tableNameRegionsOld
-		));
+		$fields = $this->db->get_results("SHOW COLUMNS FROM " . $tableNameRegionsOld);
+
 		foreach ($fields as $field) {
 			$regionFieldNames[] = $field->Field;
 		}

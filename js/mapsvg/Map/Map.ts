@@ -5743,6 +5743,37 @@ export class MapSVGMap {
   getEditingMarker(): Marker {
     return this.editingMarker
   }
+  isLinkClicked(e): boolean {
+    return !!((e.target && $(e.target).is("a")) || $(e.target).closest("a").length)
+  }
+  // Check if clicked element is a link and handle the redirect
+  handleLinkClick(e: JQuery.TriggeredEvent): void {
+    if (this.isLinkClicked(e)) {
+      const htmlLinkElement = $(e.target).is("a") ? e.target : $(e.target).closest("a")[0]
+      const link = $(htmlLinkElement)
+      const href = link.attr("href")
+
+      // Check if it's an external link
+      if (href && href.startsWith("http")) {
+        e.preventDefault() // Prevent default if you want to handle the redirect
+
+        // Check for target="_blank"
+        if (link.attr("target") === "_blank") {
+          window.open(href, "_blank")
+        } else {
+          window.location.href = href
+        }
+      }
+
+      // Optional: handle internal links differently
+      if (href && href.startsWith("#")) {
+        e.preventDefault()
+        // Handle internal navigation
+        // ...
+      }
+    }
+  }
+
   /**
    * Event handler - called when map scroll starts
    * @param e
@@ -5878,6 +5909,12 @@ export class MapSVGMap {
 
     // call regionClickHandler if mouse did not move more than 5 pixels
     if (noClick !== true && Math.abs(this.scroll.dx) < 5 && Math.abs(this.scroll.dy) < 5) {
+      // Usage in your click handler:
+      if (this.isLinkClicked(e)) {
+        this.handleLinkClick(e)
+        return // Exit the handler after processing the link
+      }
+
       if (this.editMarkers.on) this.clickAddsMarker && this.markerAddClickHandler(e)
       else if (this.objectClickedBeforeScroll)
         if (this.objectClickedBeforeScroll.isMarker()) {
@@ -7308,6 +7345,75 @@ export class MapSVGMap {
         $(_this.containers.map).on("touchstart.common.mapsvg", ".mapsvg-marker", function (e) {
           _this.scroll.touchScrollStart = $(window).scrollTop()
         })
+
+        $(_this.containers.map).on(
+          "touchstart.common.mapsvg mousedown.common.mapsvg",
+          function (e: JQuery.TouchEventBase) {
+            if (
+              $(e.target).hasClass("mapsvg-popover") ||
+              $(e.target).closest(".mapsvg-popover").length ||
+              $(e.target).hasClass("mapsvg-details-container") ||
+              $(e.target).closest(".mapsvg-details-container").length ||
+              $(e.target).closest(".mapsvg-popover-container").length
+            ) {
+              // Prevent even dobule firing touchstart+mousedown on clicking popover close button
+              if ($(e.target).hasClass("mapsvg-popover-close")) {
+                if (e.type == "touchstart") {
+                  if (e.cancelable) {
+                    e.preventDefault()
+                  }
+                }
+              }
+              return
+            }
+
+            if (e.type == "touchstart") {
+              if (e.cancelable) {
+                e.preventDefault()
+              }
+            }
+
+            if (
+              _this.scroll.touchScrollStart ||
+              _this.scroll.touchScrollStart !== $(window).scrollTop()
+            ) {
+              return
+            }
+
+            if (_this.isLinkClicked(e)) {
+              _this.handleLinkClick(e)
+              return true // Exit the handler after processing the link
+            }
+
+            // Handle region
+            if (
+              e.target &&
+              $(e.target).attr("class") &&
+              $(e.target).attr("class").indexOf("mapsvg-region") != -1
+            ) {
+              _this.regionClickHandler(e, _this.getRegion($(this).attr("id")))
+            }
+
+            if (
+              e.target &&
+              $(e.target).attr("class") &&
+              $(e.target).attr("class").indexOf("mapsvg-marker") != -1 &&
+              $(e.target).attr("class").indexOf("mapsvg-marker-cluster") === -1
+            ) {
+              const id = e.target.id
+              _this.markerClickHandler.call(this, e, _this.markers.get(id))
+            }
+
+            if (
+              e.target &&
+              $(e.target).attr("class") &&
+              $(e.target).attr("class").indexOf("mapsvg-marker-cluster") !== -1
+            ) {
+              const cluster = $(this).data("cluster")
+              _this.zoomTo(cluster.markers)
+            }
+          },
+        )
 
         $(_this.containers.map).on(
           "touchend.common.mapsvg mouseup.common.mapsvg",

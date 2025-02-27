@@ -89,7 +89,7 @@ export class FiltersController extends DetailsController {
       searchButtonText: this.searchButtonText,
       editMode: false,
       mapsvg: this.map,
-      data: this.query.filters,
+      data: { ...this.query.filters, search: this.query.search },
       admin: false,
       parent: this,
       events: {
