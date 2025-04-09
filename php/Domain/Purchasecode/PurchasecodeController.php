@@ -26,14 +26,14 @@ class PurchasecodeController extends Controller
 
 		if ($response && isset($response['body'])) {
 			$data = json_decode($response['body'], true);
-			if ($response['status'] !== 200) {
+			if ($response['status'] !== "OK") {
 				if (isset($data['error'])) {
 					$error = $data['error'];
 				}
 			}
 		}
 
-		if ($response && $response['status'] === 200) {
+		if ($response && $response['status'] === "OK") {
 			Options::set('purchase_code', $licenseKey);
 			return self::render([], 200);
 		} else {
