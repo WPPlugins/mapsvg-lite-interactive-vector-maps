@@ -1,10 +1,14 @@
 {
   "name": "mapsvg",
-  "version": "8.5.32",
+  "version": "8.5.33",
   "type": "module",
   "main": "dist/mapsvg-front.min.js",
   "module": "dist/mapsvg-front.esm.js",
   "browser": "dist/mapsvg-front.umd.js",
+  "ts-node": {
+    "esm": true,
+    "experimentalSpecifierResolution": "node"
+  },
   "dependencies": {
     "@glidejs/glide": "^3.6.2",
     "@types/codemirror": "5.60.15",
@@ -36,6 +40,7 @@
     "@rollup/plugin-terser": "^0.4.4",
     "@rollup/plugin-typescript": "^12.1.0",
     "@types/google.maps": "3.58.1",
+    "@types/gulp": "^4.0.17",
     "@typescript-eslint/eslint-plugin": "^8.7.0",
     "@typescript-eslint/parser": "^8.7.0",
     "autoprefixer": "^10.4.20",
@@ -45,6 +50,7 @@
     "eslint": "^8.56.0",
     "eslint-config-airbnb": "^19.0.4",
     "eslint-config-prettier": "^9.1.0",
+    "formdata-node": "^6.0.3",
     "gulp": "^5.0.0",
     "gulp-clean-css": "^4.3.0",
     "gulp-concat": "^2.6.1",
@@ -57,6 +63,7 @@
     "postcss": "^8.4.47",
     "postcss-import": "^16.1.0",
     "prettier": "3.3.3",
+    "request": "^2.88.2",
     "rollup": "4.22.4",
     "rollup-plugin-css-only": "^4.5.2",
     "rollup-plugin-delete": "^2.1.0",
@@ -64,6 +71,8 @@
     "rollup-plugin-postcss": "^4.0.2",
     "rollup-plugin-root-import": "^1.0.0",
     "sass": "^1.77.2",
+    "through2": "^4.0.2",
+    "ts-node": "^10.9.2",
     "tslib": "^2.6.2",
     "typedoc": "^0.26.5",
     "typedoc-plugin-markdown": "^4.2.3",
@@ -74,7 +83,7 @@
   },
   "scripts": {
     "format": "prettier-eslint --write \"{,!(node_modules)/**/}*.{ts,js,jsx}\" --trailing-comma es5",
-    "build": "cross-env BABEL_ENV=default NODE_ENV=production webpack && NODE_ENV=production gulp build",
+    "build": "cross-env BABEL_ENV=default NODE_ENV=production webpack && NODE_ENV=production gulp build-local",
     "dev": "cross-env BABEL_ENV=default NODE_ENV=development webpack --watch & NODE_ENV=development rollup -c -w",
     "test": "node test/test.js",
     "pretest": "npm run build",

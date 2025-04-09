@@ -18,23 +18,26 @@ class PurchasecodeController extends Controller
 	public static function update($request)
 	{
 
-		$code = $request['purchase_code'];
+		$licenseKey = $request['purchase_code'];
 
-		$response = Remote::get('https://updates.mapsvg.com/?action=info&purchase_code=' . $code);
+
+		$response = Remote::get(MAPSVG_API_URL . '/licenses/' . $licenseKey . '/validate/' . MAPSVG_PLAN);
+		$error = "Something went wrong";
 
 		if ($response && isset($response['body'])) {
 			$data = json_decode($response['body'], true);
-			if (isset($data['error'])) {
-				$response['error_message'] = $data['error'];
-				unset($response['body']);
+			if ($response['status'] !== 200) {
+				if (isset($data['error'])) {
+					$error = $data['error'];
+				}
 			}
 		}
 
-		if ($response && !isset($response['error_message'])) {
-			Options::set('purchase_code', $code);
+		if ($response && $response['status'] === 200) {
+			Options::set('purchase_code', $licenseKey);
 			return self::render([], 200);
 		} else {
-			return self::render($response, 400);
+			return self::render(["error" => $error], 400);
 		}
 	}
 }

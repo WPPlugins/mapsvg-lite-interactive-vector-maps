@@ -367,7 +367,7 @@ Handlebars.registerHelper("premiumFeatureAlert", function (text, object) {
   return new Handlebars.SafeString(
     `<div class="alert alert-info mapsvg-premium-feature">
       <i class="bi bi-star-fill"></i> Premium feature${additionalTextDom} 
-      <a class="btn btn-xs mx-1 btn-outline-primary" target="_blank" href="https://codecanyon.net/cart/add_items?item_ids=2547255">Upgrade</a>
+      <a class="btn btn-xs mx-1 btn-outline-primary" target="_blank" href="https://mapsvg.com/pricing">Upgrade</a>
     </div>`,
   )
 })

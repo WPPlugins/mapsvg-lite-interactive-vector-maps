@@ -611,7 +611,7 @@ export class FormBuilder {
     const popoverList = popoverTriggerList.map(function (popoverTriggerEl) {
       return new window.bootstrap.Popover(popoverTriggerEl, {
         content:
-          '<i class="bi bi-star-fill"></i> Premium feature <a class="btn btn-xs btn-outline-primary" target="_blank" href="https://mapsvg.com">Upgrade</a>',
+          '<i class="bi bi-star-fill"></i> Premium feature <a class="btn btn-xs btn-outline-primary" target="_blank" href="https://mapsvg.com/pricing">Upgrade</a>',
         html: true,
         trigger: "focus",
         placement: "top",

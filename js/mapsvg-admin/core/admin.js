@@ -954,8 +954,8 @@ function loadDeps() {
             $("#mapsvg-btn-activate").buttonLoading(false)
           })
           .fail(function (data) {
-            if (data.responseJSON.error_message) {
-              $.growl.error({ title: "", message: data.responseJSON.error_message })
+            if (data.responseJSON.error) {
+              $.growl.error({ title: "", message: data.responseJSON.error })
             }
             $("#mapsvg-btn-activate").buttonLoading(false)
           })
