@@ -297,43 +297,95 @@ Handlebars.registerHelper("numberFormat", function (value, options) {
   return (ds ? num.replace(".", ds) : num).replace(new RegExp(re, "g"), "$&" + ts)
 })
 
-Handlebars.registerHelper("shortcode", function (shortcode) {
-  for (const item in this) {
-    shortcode = shortcode.replace(new RegExp("{{" + item + "}}", "g"), this[item])
+Handlebars.registerHelper("shortcode", function (...args) {
+  const options = args.pop()
+  const shortcodeTemplate = args[0]
+  const values = args.slice(1)
+
+  let shortcode = shortcodeTemplate
+
+  const getNestedValue = (obj, path) => {
+    return path.split(".").reduce((current, key) => {
+      return current && current[key] !== undefined ? current[key] : undefined
+    }, obj)
+  }
+
+  const matches = shortcode.match(/{{([^}]+)}}/g) || []
+
+  if (values.length > 0) {
+    // Replace placeholders in order using values[]
+    matches.forEach((match, i) => {
+      const placeholder = match
+      const value = values[i] !== undefined ? values[i] : ""
+      shortcode = shortcode.replace(new RegExp(placeholder, "g"), value)
+    })
+  } else {
+    // Fallback to context-based path resolution
+    matches.forEach((match) => {
+      const path = match.slice(2, -2)
+      const value = getNestedValue(this, path)
+      if (value !== undefined) {
+        shortcode = shortcode.replace(new RegExp(match, "g"), value)
+      }
+    })
   }
 
   const url = mapsvg.routes.home + "/mapsvg_sc?mapsvg_shortcode=" + encodeURI(shortcode)
 
   return new Handlebars.SafeString(
-    '<iframe width="100%" class="mapsvg-iframe-shortcode"  src="' + url + '"></iframe>',
+    '<iframe width="100%" class="mapsvg-iframe-shortcode" src="' + url + '"></iframe>',
   )
 })
 
-Handlebars.registerHelper("shortcode_inline", function (shortcode) {
-  for (const item in this) {
-    shortcode = shortcode.replace(new RegExp("{{" + item + "}}", "g"), this[item])
+Handlebars.registerHelper("shortcode_inline", function (...args) {
+  const options = args.pop()
+  const shortcodeTemplate = args[0]
+  const values = args.slice(1)
+
+  let shortcode = shortcodeTemplate
+
+  const getNestedValue = (obj, path) => {
+    return path.split(".").reduce((current, key) => {
+      return current && current[key] !== undefined ? current[key] : undefined
+    }, obj)
   }
 
-  if (typeof MapSVG.meta.shortcodeCounter === "undefined") {
-    MapSVG.meta.shortcodeCounter = 0
+  const matches = shortcode.match(/{{([^}]+)}}/g) || []
+
+  if (values.length > 0) {
+    // Replace placeholders in order using values[]
+    matches.forEach((match, i) => {
+      const placeholder = match
+      const value = values[i] !== undefined ? values[i] : ""
+      shortcode = shortcode.replace(new RegExp(placeholder, "g"), value)
+    })
+  } else {
+    // Fallback to context-based path resolution
+    matches.forEach((match) => {
+      const path = match.slice(2, -2)
+      const value = getNestedValue(this, path)
+      if (value !== undefined) {
+        shortcode = shortcode.replace(new RegExp(match, "g"), value)
+      }
+    })
   }
 
-  const id = "mapsvg-inline-shortcode-" + ++MapSVG.meta.shortcodeCounter
+  if (typeof mapsvg.meta.shortcodeCounter === "undefined") {
+    mapsvg.meta.shortcodeCounter = 0
+  }
+
+  const id = "mapsvg-inline-shortcode-" + ++mapsvg.meta.shortcodeCounter
   const shortcodeBlock = '<span class="mapsvg-inline-shortcode" id="' + id + '"></span>'
   const url = mapsvg.routes.home + "/mapsvg_sc"
   jQuery
     .get(mapsvg.routes.api + "shortcodes/" + shortcode, function (data) {
       jQuery("#" + id).replaceWith(data)
     })
-    .done(() => {
-      console.log("done")
-    })
+    .done(() => {})
     .fail(() => {
-      console.log("fail")
+      console.log(`Shortcode ${shortcode} return error`)
     })
-    .always(() => {
-      console.log("always")
-    })
+    .always(() => {})
 
   return new Handlebars.SafeString(shortcodeBlock)
 })

@@ -45,17 +45,6 @@ export class PostFormElement extends FormElement {
     return schema
   }
 
-  destroy() {
-    // @ts-ignore
-    if ($().mselect2) {
-      const sel = $(this.domElements.main).find(".mapsvg-select2")
-      if (sel.length) {
-        //@ts-ignore
-        sel.mselect2("destroy")
-      }
-    }
-  }
-
   getDataForTemplate(): { [p: string]: any } {
     const data = super.getDataForTemplate()
 

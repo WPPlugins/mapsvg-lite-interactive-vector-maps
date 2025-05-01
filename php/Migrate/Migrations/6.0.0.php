@@ -2,6 +2,8 @@
 
 namespace MapSVG;
 
+
+
 /**
  */
 return function () {
@@ -124,39 +126,7 @@ return function () {
         $v6FixMap = function ($map) use ($db) {
 
             if ($map->optionsBroken) {
-
-                /**
-                 * DO NOTHING AS THE ENDPOINT IS NOT WORKING AT THE MOMENT
-                 */
                 return;
-
-                $post = get_post($map->id);
-                // JSON may be broken. If that's the case, try to fix that
-                $response = wp_remote_post(
-                    'http://mapsvg.com:5050',
-                    array(
-                        'method' => 'POST',
-                        'timeout' => 45,
-                        'redirection' => 5,
-                        'httpversion' => '1.0',
-                        'blocking' => true,
-                        'headers' => array(),
-                        'body' => array("options" => $post->post_content),
-                        'cookies' => array()
-                    )
-                );
-
-                if (is_wp_error($response)) {
-                    $error_message = $response->get_error_message();
-                    return;
-                } else {
-                    $data = json_decode($response['body'], true);
-                    if (!$data) {
-                        return;
-                    } else {
-                        $map->setOptions($data);
-                    }
-                }
             }
 
             $map->version = get_post_meta($map->id, 'mapsvg_version', true);

@@ -1,6 +1,6 @@
 {
   "name": "mapsvg",
-  "version": "8.5.34",
+  "version": "8.5.36",
   "type": "module",
   "main": "dist/mapsvg-front.min.js",
   "module": "dist/mapsvg-front.esm.js",

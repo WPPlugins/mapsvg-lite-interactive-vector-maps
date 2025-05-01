@@ -489,16 +489,6 @@ class Repository implements JsonSerializable
 					}
 					break;
 				case 'status':
-					$key_text = $key . '_text';
-					$options = $this->schema->getFieldOptions($field->name);
-					if (isset($options[$value]['value'])) {
-						$formattedData[$key] = $value;
-						$formattedData[$key_text] = $options[$value]['label'];
-					} else {
-						$formattedData[$key] = '';
-						$formattedData[$key . '_text'] = '';
-					}
-					break;
 				case 'select':
 				case 'radio':
 					$key_text = $key . '_text';
@@ -507,25 +497,15 @@ class Repository implements JsonSerializable
 					if (isset($field->multiselect) && filter_var($field->multiselect, FILTER_VALIDATE_BOOLEAN)) {
 						$formattedData[$key] = wp_json_encode($data[$key], JSON_UNESCAPED_UNICODE);
 					} else {
-						if (isset($fieldOptions[$value])) {
-							$formattedData[$key] = $value;
-							$formattedData[$key_text] = $fieldOptions[$value]['label'];
-						} else {
-							if ($value === '') {
-								$formattedData[$key] = '';
-								$formattedData[$key_text] = '';
-							} else {
-								$options = [];
-								foreach ($fieldOptions as $fieldOptionIndex => $fieldOptionValue) {
-									$options[$fieldOptionValue['value']] = $fieldOptions[$fieldOptionIndex];
-								}
-								if (isset($options[$value])) {
-									$formattedData[$key] = $options[$value];
-									$formattedData[$key_text] = $value;
-								} else {
-									$formattedData[$key] = '';
-									$formattedData[$key_text] = '';
-								}
+						$formattedData[$key] = '';
+						$formattedData[$key_text] = '';
+						$found = false;
+						foreach ($fieldOptions as $option) {
+							if ($option['value'] === $value || $option['label'] === $value) {
+								// Found a match! Use $options[$key]
+								$formattedData[$key] = $option['value'];
+								$formattedData[$key_text] = $option['label'];
+								break;  // Exit loop after finding match								
 							}
 						}
 					}
@@ -738,6 +718,9 @@ class Repository implements JsonSerializable
 								}
 							}
 							$data_formatted['post']->meta = get_post_meta($data_formatted['post']->ID);
+
+							// Allow users adding more data to the post object
+							$data_formatted['post'] = apply_filters('mapsvg_format_post_data', $data_formatted['post']);
 						}
 					}
 					break;

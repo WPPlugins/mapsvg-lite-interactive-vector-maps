@@ -311,18 +311,29 @@ class Map extends Model implements \JsonSerializable
 	 */
 	public function setOptions($options)
 	{
-		// todo вот тут ломается апгрейд
+
 		if (is_string($options)) {
-			$tryDecode = json_decode($options, true);
-			if (!$tryDecode) {
+			try {
+				$fixedJson = JsToJson::convertToJson($options);
+				if ($fixedJson === false) {
+					Logger::error("Could not fix JSON. Error: " . Json::debug());
+					throw new \Exception("");
+				} else {
+					$optionsDecoded = json_decode($fixedJson, true);
+					if (!$optionsDecoded) {
+						throw new \Exception("Could not decode JSON again.");
+					} else {
+						$options = $optionsDecoded;
+					}
+				}
+			} catch (\Exception $e) {
 				$this->setOptionsBroken(true);
-				$this->options = $options;
-			} else {
-				$this->options = $tryDecode;
+				return;
 			}
-		} else {
-			$this->options = $options;
 		}
+
+		$this->options = $options;
+
 		if ($this->options && is_array($this->options) && isset($this->options['source'])) {
 			$this->setOptionsBroken(false);
 			$filePath = isset($this->options['source']) ? $this->options['source'] : '';
