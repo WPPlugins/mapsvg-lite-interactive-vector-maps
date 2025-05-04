@@ -5744,7 +5744,9 @@ export class MapSVGMap {
     return this.editingMarker
   }
   isLinkClicked(e): boolean {
-    return !!((e.target && $(e.target).is("a")) || $(e.target).closest("a").length)
+    const href = e.target?.getAttribute("href") || e.target?.parentElement?.getAttribute("href")
+
+    return !!((e.target && $(e.target).is("a")) || $(e.target).closest("a").length || href)
   }
   // Check if clicked element is a link and handle the redirect
   handleLinkClick(e: JQuery.TriggeredEvent): void {
