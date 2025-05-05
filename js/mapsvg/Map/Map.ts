@@ -1956,13 +1956,6 @@ export class MapSVGMap {
    */
   setDisableLinks(on: boolean): void {
     on = utils.numbers.parseBoolean(on)
-    if (on) {
-      $(this.containers.map).on("click.a.mapsvg", "a", function (e) {
-        e.preventDefault()
-      })
-    } else {
-      $(this.containers.map).off("click.a.mapsvg")
-    }
     this.disableLinks = on
   }
   /**
@@ -7350,70 +7343,13 @@ export class MapSVGMap {
 
         $(_this.containers.map).on(
           "touchstart.common.mapsvg mousedown.common.mapsvg",
+          "svg a",
           function (e: JQuery.TouchEventBase) {
-            if (
-              $(e.target).hasClass("mapsvg-popover") ||
-              $(e.target).closest(".mapsvg-popover").length ||
-              $(e.target).hasClass("mapsvg-details-container") ||
-              $(e.target).closest(".mapsvg-details-container").length ||
-              $(e.target).closest(".mapsvg-popover-container").length
-            ) {
-              // Prevent even dobule firing touchstart+mousedown on clicking popover close button
-              if ($(e.target).hasClass("mapsvg-popover-close")) {
-                if (e.type == "touchstart") {
-                  if (e.cancelable) {
-                    e.preventDefault()
-                  }
-                }
-              }
-              return
-            }
-
-            if (e.type == "touchstart") {
-              if (e.cancelable) {
-                e.preventDefault()
-              }
-            }
-
-            if (
-              _this.scroll.touchScrollStart ||
-              _this.scroll.touchScrollStart !== $(window).scrollTop()
-            ) {
-              return
-            }
-
             if (_this.isLinkClicked(e)) {
-              _this.handleLinkClick(e)
+              //_this.handleLinkClick(e)
               return true // Exit the handler after processing the link
             }
-
-            // Handle region
-            if (
-              e.target &&
-              $(e.target).attr("class") &&
-              $(e.target).attr("class").indexOf("mapsvg-region") != -1
-            ) {
-              _this.regionClickHandler(e, _this.getRegion($(this).attr("id")))
-            }
-
-            if (
-              e.target &&
-              $(e.target).attr("class") &&
-              $(e.target).attr("class").indexOf("mapsvg-marker") != -1 &&
-              $(e.target).attr("class").indexOf("mapsvg-marker-cluster") === -1
-            ) {
-              const id = e.target.id
-              _this.markerClickHandler.call(this, e, _this.markers.get(id))
-            }
-
-            if (
-              e.target &&
-              $(e.target).attr("class") &&
-              $(e.target).attr("class").indexOf("mapsvg-marker-cluster") !== -1
-            ) {
-              const cluster = $(this).data("cluster")
-              _this.zoomTo(cluster.markers)
-            }
+            return true
           },
         )
 
@@ -7476,6 +7412,13 @@ export class MapSVGMap {
           })
       }
     } else {
+      $(_this.containers.map).on(
+        "click.common.mapsvg touchstart.common.mapsvg",
+        "svg a",
+        function (e) {
+          e.preventDefault()
+        },
+      )
       $(_this.containers.map).on(
         "touchstart.common.mapsvg mousedown.common.mapsvg",
         function (e: JQuery.TouchEventBase) {

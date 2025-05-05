@@ -5,6 +5,12 @@
  */
 return function (&$map) {
 
+
+    if (is_string($map["options"])) {
+        require_once MAPSVG_PLUGIN_DIR . '/php/Domain/Map/Map.php';
+        $map["options"] = \MapSVG\Map::fixJsonOptions($map["options"]);
+    }
+
     if (!isset($map["options"]) || !is_array($map["options"])) {
         return;
     }

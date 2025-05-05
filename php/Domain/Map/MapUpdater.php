@@ -21,17 +21,14 @@ class MapUpdater
 	 * Checks the map version and upgrades it if necessary
 	 *
 	 * @param object $map	 
-	 * @param boolean $saveToDb
 	 * @return Map | void
 	 */
-	function maybeUpdate(&$map, $saveToDb = false)
+	function maybeUpdate(&$map)
 	{
 
 		if ($map["version"] === MAPSVG_VERSION) {
 			return $map;
 		}
-
-
 
 		// Backup the original state of the map
 		$originalMap = $map;
@@ -89,9 +86,6 @@ class MapUpdater
 		$migration = require $migrationFile;
 
 		if (is_callable($migration)) {
-			if (!isset($map["options"]) || !is_array($map["options"])) {
-				return;
-			}
 			$migration($map);
 		}
 	}

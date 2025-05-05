@@ -64,6 +64,8 @@ class Map extends Model implements \JsonSerializable
 	/* @var bool $renderJsonWithData Defines if Schema should be included in JSON */
 	private $renderJsonWithSchema = false;
 
+	public static $updater;
+
 
 
 	public function __construct($data)
@@ -290,11 +292,11 @@ class Map extends Model implements \JsonSerializable
 
 	/**
 	 * Sets map ID
-	 * @param int $id
+	 * @param int|string $id
 	 */
 	public function setId($id = 0)
 	{
-		$this->id = $id;
+		$this->id = (int)$id;
 	}
 
 	/**
@@ -314,18 +316,11 @@ class Map extends Model implements \JsonSerializable
 
 		if (is_string($options)) {
 			try {
-				$fixedJson = JsToJson::convertToJson($options);
-				if ($fixedJson === false) {
-					Logger::error("Could not fix JSON. Error: " . Json::debug());
-					throw new \Exception("");
-				} else {
-					$optionsDecoded = json_decode($fixedJson, true);
-					if (!$optionsDecoded) {
-						throw new \Exception("Could not decode JSON again.");
-					} else {
-						$options = $optionsDecoded;
-					}
+				$tryDecode = json_decode($options, true);
+				if (!$tryDecode) {
+					throw new \Exception("Failed to decode options");
 				}
+				$options = $tryDecode;
 			} catch (\Exception $e) {
 				$this->setOptionsBroken(true);
 				return;
@@ -342,6 +337,24 @@ class Map extends Model implements \JsonSerializable
 			$this->setOptionsBroken(true);
 			return;
 		}
+	}
+
+	public static function fixJsonOptions($options)
+	{
+		if (is_string($options)) {
+			$tryDecode = json_decode($options, true);
+			if (!$tryDecode) {
+				require_once MAPSVG_PLUGIN_DIR . '/php/Core/JsToJson.php';
+				$tryDecode = \MapSVG\JsToJson::convertToJson($options);
+				$tryDecode = json_decode($tryDecode, true);
+			}
+			if ($tryDecode) {
+				return $tryDecode;
+			} else {
+				return $options;
+			}
+		}
+		return $options;
 	}
 
 	/**

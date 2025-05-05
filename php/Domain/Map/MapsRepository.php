@@ -72,29 +72,11 @@ class MapsRepository extends Repository
 
 	public function decodeParams($data)
 	{
+
 		$data = (array)$data;
-		if (isset($data['id'])) {
-			$data['id'] = (int)$data['id'];
-		}
-		$fixed = null;
-		if (isset($data['options'])) {
-			$tryDecode = json_decode($data['options'], true);
-			if (!$tryDecode) {
-				$tryDecode = JsToJson::convertToJson($data['options']);
-				if (!$tryDecode) {
-					$data['optionsBroken'] = true;
-				} else {
-					$data['options'] = $tryDecode;
-					$repo = RepositoryFactory::get("map");
-					$repo->update($data);
-				}
-			} else {
-				$data['options'] = $tryDecode;
-			}
-		}
 
 		// Check if map settings need to be upgraded
-		$this->updater->maybeUpdate($data, $fixed !== null);
+		$this->updater->maybeUpdate($data);
 
 		return $this->newObject($data);
 	}

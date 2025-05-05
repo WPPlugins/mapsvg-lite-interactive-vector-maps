@@ -9,6 +9,19 @@ namespace MapSVG;
 class JsToJson
 {
 	/**
+	 * Removes double quotes from "true", "false", and "null" in a JSON-like string.
+	 *
+	 * @param string $input
+	 * @return string
+	 */
+	public static function removeQuotesFromBooleansAndNull(string $input): string
+	{
+		// Need to run the replacement twice, because not all values get replaced if they are adjacent
+		$output = preg_replace('/"((true|false|null))"/', '$1', $input);
+		$output = preg_replace('/"((true|false|null))"/', '$1', $output);
+		return $output;
+	}
+	/**
 	 * Converts a JavaScript object string to a JSON formatted string.
 	 *
 	 * @param string $jsObjectString The JavaScript object
@@ -42,10 +55,10 @@ class JsToJson
 			$convertedString
 		);
 
-		// 5. Make sure "true", "false" and "null" values get delimited by double quotes
-		// Need to run the replacement twice, because not all values get replaced if they are adjacent
-		$convertedString = preg_replace('/([^"])(true|false|null)([^"])/', '$1"$2"$3', $convertedString);
-		$convertedString = preg_replace('/([^"])(true|false|null)([^"])/', '$1"$2"$3', $convertedString);
+		// // 5. Make sure "true", "false" and "null" values get delimited by double quotes
+		// // Need to run the replacement twice, because not all values get replaced if they are adjacent
+		// $convertedString = preg_replace('/([^"])(true|false|null)([^"])/', '$1"$2"$3', $convertedString);
+		// $convertedString = preg_replace('/([^"])(true|false|null)([^"])/', '$1"$2"$3', $convertedString);
 
 		// 6. Replace the placeholders with the initial strings
 		$deep = false;

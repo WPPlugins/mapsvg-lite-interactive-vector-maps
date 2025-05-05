@@ -25,12 +25,15 @@ class Upgrade
 
         $dbVersion = $this->isSettingsTableExists() ? Options::get('db_version') : '1.0.0';
 
+
         
+
 
         // Check if the current map version is outdated
         if (is_null($dbVersion) || version_compare($dbVersion, MAPSVG_VERSION, '<')) {
             // Get all migration files with version numbers higher than the current version
             $migrations = $this->getPendingMigrations($dbVersion);
+
 
             // Apply each migration to the map options
             foreach ($migrations as $migrationFile) {

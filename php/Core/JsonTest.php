@@ -20,7 +20,6 @@ class JsonTest
   private static function runTest($input, $expected, $testName)
   {
     $result = \MapSVG\JsToJson::convertToJson($input);
-    var_dump(Json::debug());
 
     // Normalize both expected and result
     $normalizedExpected = self::normalizeJson($expected);
