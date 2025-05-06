@@ -3516,7 +3516,6 @@ export class MapSVGMap {
       if (this.regionsRepository || this.objectsRepository) {
         this.loadFiltersController(container, false)
       }
-      this.updateFiltersState()
     } else {
       this.controllers.filters && this.controllers.filters.destroy()
       this.controllers.filters = null
@@ -3527,6 +3526,7 @@ export class MapSVGMap {
     ) {
       this.controllers.directory?.updateTopShift()
     }
+    this.updateFiltersState()
   }
   /**
    * Updates filters in drop-downs. For example, when region is clicked and data is filtered -
@@ -3536,8 +3536,9 @@ export class MapSVGMap {
   updateFiltersState() {
     if (this.options.filters && this.options.filters.on && this.controllers.filters) {
       this.controllers.filters.update(this.filtersRepository.query)
-      this.updateFilterTags()
     }
+
+    this.updateFilterTags()
   }
 
   private setGlobalDistanceFilter(): void {
@@ -3553,84 +3554,121 @@ export class MapSVGMap {
     }
   }
 
-  private updateFilterTags() {
-    $(this.containers.filterTags) && $(this.containers.filterTags).empty()
+  public seFilterTags() {
+    this.containers.filterTags =
+      this.containers.filterTags || $('<div class="mapsvg-filter-tags"></div>')[0]
+    $(this.containers.filterTags).empty()
+    $(this.containers.filterTags).off()
+    if (this.options.filters.on) {
+      $(this.containers.filterTags).hide()
+      return
+    } else {
+      $(this.containers.filterTags).show()
+    }
 
-    // TODO get field difference
-
-    for (const field_name in this.objectsRepository.query.filters) {
-      let field_value = this.objectsRepository.query.filters[field_name]
-      let _field_name = field_name
-      const filterField = this.filtersSchema.getField(_field_name)
-
-      if (field_name == "regions") {
-        // check if there is such filter. If there is then change its value
-        // if there isn't then add a tag with close button
-        _field_name = ""
-        field_value = field_value.region_ids.map((id) => this.getRegion(id).title)
-      } else {
-        _field_name = filterField && filterField.label
-      }
-
-      if (field_name !== "distance") {
-        if (!this.containers.filterTags) {
-          this.containers.filterTags = $('<div class="mapsvg-filter-tags"></div>')[0]
-          // TODO If filtersmodeal on then dont append
-          if ($(this.containers.filters)) {
-            // $(this.containers.filters).append($(this.containers.filterTags));
+    if (this.options.menu.on && this.controllers.directory) {
+      $(this.controllers.directory?.containers.toolbar).append(this.containers.filterTags)
+      this.controllers.directory?.updateTopShift()
+    } else {
+      $(this.containers.map).append(this.containers.filterTags)
+      if (this.options.zoom.buttons.on) {
+        if (this.options.layersControl.on) {
+          if (this.options.layersControl.position == "top-left") {
+            $(this.containers.filterTags).css({
+              right: 0,
+              bottom: 0,
+            })
           } else {
-            if (this.options.menu.on && this.controllers.directory) {
-              $(this.controllers.directory?.containers.toolbar).append(this.containers.filterTags)
-              this.controllers.directory?.updateTopShift()
-            } else {
-              $(this.containers.map).append(this.containers.filterTags)
-              if (this.options.zoom.buttons.on) {
-                if (this.options.layersControl.on) {
-                  if (this.options.layersControl.position == "top-left") {
-                    $(this.containers.filterTags).css({
-                      right: 0,
-                      bottom: 0,
-                    })
-                  } else {
-                    $(this.containers.filterTags).css({
-                      bottom: 0,
-                    })
-                  }
-                } else {
-                  if (this.options.zoom.buttons.location == "left") {
-                    $(this.containers.filterTags).css({
-                      right: 0,
-                    })
-                  }
-                }
-              }
-            }
+            $(this.containers.filterTags).css({
+              bottom: 0,
+            })
           }
-
-          $(this.containers.filterTags).on(
-            "click",
-            ".mapsvg-filter-delete",
-            (e: JQuery.MouseEventBase) => {
-              const filterField = $(e.target).data("filter")
-              $(e.target).parent().remove()
-              this.objectsRepository.query.removeFilter(filterField)
-              this.deselectAllRegions()
-              if (this.options.database.on) {
-                this.loadDataObjects()
-              }
-            },
-          )
+        } else {
+          if (this.options.zoom.buttons.location == "left") {
+            $(this.containers.filterTags).css({
+              right: 0,
+            })
+          }
         }
-        $(this.containers.filterTags).append(
-          '<div class="mapsvg-filter-tag">' +
-            (_field_name ? _field_name + ": " : "") +
-            field_value +
-            ' <span class="mapsvg-filter-delete" data-filter="' +
-            field_name +
-            '">×</span></div>',
-        )
       }
     }
+
+    $(this.containers.filterTags).on(
+      "click",
+      ".mapsvg-filter-delete",
+      (e: JQuery.MouseEventBase) => {
+        const filterField = $(e.target).data("filter")
+        $(e.target).parent().remove()
+        const repo =
+          this.options.filters.source === "regions"
+            ? this.regionsRepository
+            : this.objectsRepository
+        if (filterField === "search") {
+          repo.query.setSearch(null)
+        } else {
+          repo.query.removeFilter(filterField)
+        }
+
+        this.deselectAllRegions()
+        repo.find()
+      },
+    )
+  }
+
+  private updateFilterTags() {
+    this.seFilterTags()
+    if (this.options.filters.on) {
+      return
+    }
+
+    const repo =
+      this.options.filters.source === "regions" ? this.regionsRepository : this.objectsRepository
+
+    const tags: { label: string; value: string; name: string }[] = []
+
+    if (repo.query.search) {
+      tags.push({ label: "", value: repo.query.search, name: "search" })
+    }
+
+    const { distance, ...filters } = repo.query.filters
+    if (distance && distance.address) {
+      tags.push({ label: "", value: distance.address, name: "distance" })
+    }
+
+    for (const field_name in filters) {
+      const field_value = filters[field_name]
+      const filterField = this.filtersSchema.getField(field_name)
+      const repoFieldName = filterField ? filterField.parameterNameShort : field_name
+      const repoField = repo.getSchema().getField(repoFieldName)
+      if (!repoField) {
+        continue
+      }
+      const fieldFormattedName = filterField ? filterField.label : (repoField.label ?? "")
+      let fieldFormattedValue = field_value
+
+      if (filterField) {
+        if (filterField.type === "select") {
+          if (filterField.multiselect) {
+            fieldFormattedValue = field_value.map((value) => value.label).join(", ")
+          } else {
+            fieldFormattedValue = filterField.options.find(
+              (option) => option.value === field_value,
+            ).label
+          }
+        }
+      }
+
+      tags.push({ label: fieldFormattedName, value: fieldFormattedValue, name: field_name })
+    }
+
+    $(this.containers.filterTags).html(
+      tags
+        .map(
+          (tag) =>
+            `<div class="mapsvg-filter-tag">${tag.label ? tag.label + ": " : ""}${tag.value}<span class="mapsvg-filter-delete" data-filter="${tag.name}">×</span></div>`,
+        )
+        .join(""),
+    )
   }
 
   createContainers() {
@@ -7738,6 +7776,7 @@ export class MapSVGMap {
     ) {
       this.controllers.filters.setFiltersCounter()
     }
+    this.updateFiltersState()
   }
 
   /**

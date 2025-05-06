@@ -10,6 +10,7 @@ import { FormBuilder } from "../FormBuilder/FormBuilder.js"
 import { Query } from "../Infrastructure/Server/Query.js"
 import { Schema } from "../Infrastructure/Server/Schema.js"
 import "./filters.css"
+import { FilterOptions } from "@/Map/OptionsInterfaces/MapOptions.js"
 const $ = jQuery
 
 export enum FiltersEvent {
@@ -94,27 +95,25 @@ export class FiltersController extends DetailsController {
       parent: this,
       events: {
         "change.formElement": (event) => {
-          const { formElement, field, value } = event.data
+          const { formElement, field } = event.data
+          let { value } = event.data
           if (formElement.type === "search") {
             this.query.setSearch(value)
           } else {
             const filters: any = {}
-            let _value = value
+
             if (field === "regions") {
-              _value = {}
-              _value.region_ids = value instanceof Array ? value : [value]
-              _value.table_name = this.map.options.database.regionsTableName
-              if (_value.region_ids.length === 0 || _value.region_ids[0] === "") {
-                _value = null
+              if (value.length === 0 || !value[0]) {
+                value = null
+              } else {
+                filters.regionsTableName = this.map.regionsRepository.getSchema().name
               }
+            } else if (field === "distance" && (!value.geoPoint.lat || !value.geoPoint.lat)) {
+              value = null
             }
-            if (field === "distance" && (!_value.geoPoint.lat || !_value.geoPoint.lat)) {
-              delete filters.distance
-              this.query.setFilters({ distance: null })
-            } else {
-              filters[field] = _value
-              this.query.setFilters(filters)
-            }
+
+            filters[field] = value
+            this.query.setFilters(filters)
           }
         },
         clear: (event) => {
