@@ -21,8 +21,10 @@ class Controller
 	 */
 	public static function render($data, $status = 200, $output = 'json', $template = '')
 	{
-		if ($output === 'text' || $output === 'html') {
-			return new \WP_REST_Response($data, $status, ['Content-Type' => 'text/' . ($output === "text" ? "plain" : "html") . '; charset=utf-8']);
+		if ($output === 'text' || ($output === 'html' && !$template)) {
+			header('Content-Type: text/' . ($output === "text" ? "plain" : "html") . '; charset=utf-8');
+			echo $data;
+			exit();
 		}
 		if ($output === 'html' && $template) {
 			$reflector = new \ReflectionClass(get_called_class());
