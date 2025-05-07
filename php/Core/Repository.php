@@ -501,7 +501,7 @@ class Repository implements JsonSerializable
 						$formattedData[$key_text] = '';
 						$found = false;
 						foreach ($fieldOptions as $option) {
-							if ($option['value'] === $value || $option['label'] === $value) {
+							if ((string)$option['value'] === (string)$value || (string)$option['label'] === (string)$value) {
 								// Found a match! Use $options[$key]
 								$formattedData[$key] = $option['value'];
 								$formattedData[$key_text] = $option['label'];

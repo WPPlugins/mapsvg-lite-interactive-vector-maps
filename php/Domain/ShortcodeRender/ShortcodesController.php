@@ -8,6 +8,6 @@ class ShortcodesController extends Controller
     {
         $shortcode = stripslashes(urldecode($request['shortcode']));
         $shortcode = do_shortcode($shortcode);
-        return self::render($shortcode, 200, "text");
+        return self::render($shortcode, 200, "html");
     }
 }
