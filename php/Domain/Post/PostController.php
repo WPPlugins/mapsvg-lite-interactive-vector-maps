@@ -1,7 +1,9 @@
 <?php
+
 namespace MapSVG;
 
-class PostController extends Controller {
+class PostController extends Controller
+{
 
 	/**
 	 * Returns the list of WP posts.
@@ -10,10 +12,11 @@ class PostController extends Controller {
 	 * @param \WP_REST_Request $request
 	 * @return \WP_REST_Response
 	 */
-	public static function index($request){
+	public static function index($request)
+	{
 		$query = new Query($request->get_params());
 		$postsRepo = new PostsRepository();
 		$posts = $postsRepo->find($query);
-		return self::render(['posts'=>$posts]);
+		return self::render(['posts' => $posts]);
 	}
 }

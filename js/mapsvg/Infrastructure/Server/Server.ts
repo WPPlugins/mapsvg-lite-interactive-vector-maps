@@ -169,4 +169,15 @@ export class Server {
       xhr.setRequestHeader("X-WP-Nonce", mapsvgCore.nonce)
     }
   }
+
+  /**
+   * Get distinct values for a field from a collection via the REST API
+   * @param name - Field name
+   * @param collection - Collection name
+   * @returns JQueryPromise<any> - Flat array of values
+   */
+  getValuesByField(name: string, collection: string): JQueryPromise<any> {
+    const path = `objects/${collection}/distinct/${name}`
+    return this.get(path)
+  }
 }

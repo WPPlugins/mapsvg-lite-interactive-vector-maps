@@ -1,11 +1,31 @@
+import { deferredToPromise, ucfirst } from "@/Core/Utils"
 import { ArrayIndexed } from "../../Core/ArrayIndexed"
 import { SchemaField, SchemaFieldProps } from "../../Infrastructure/Server/SchemaField"
 import { MapSVGMap } from "../../Map/Map"
 import { FormBuilder } from "../FormBuilder"
 import { FormElement } from "./FormElement"
 import * as FormElementTypes from "./index.js"
-
+import { PostTypesRepository } from "@/Core/PostTypesRepository"
+import { useRepository } from "@/Core/useRepository"
+import { Schema } from "@/Infrastructure/Server/Schema"
 const $ = jQuery
+
+export type BaseFormElementExtraParams = {
+  mediaUploader: any
+  filtersMode: boolean
+  showNames: boolean
+  mapIsGeo?: boolean
+}
+
+export type EditingFormElementExtraParams = BaseFormElementExtraParams & {
+  databaseFields?: string[]
+  databaseFieldsFilterable?: string[]
+  databaseFieldsFilterableShort?: string[]
+  regionFields?: string[]
+  regionFieldsFilterable?: string[]
+  regions?: ArrayIndexed<any>
+  postTypeData?: any | null
+}
 
 /**
  *
@@ -19,6 +39,7 @@ export class FormElementFactory {
   mediaUploader: any
   showNames: boolean
   types: Record<string, typeof FormElement>
+  extraParams: EditingFormElementExtraParams | null
 
   constructor(options: {
     mapsvg: MapSVGMap
@@ -36,6 +57,11 @@ export class FormElementFactory {
     this.mediaUploader = options.mediaUploader
     this.formBuilder = options.formBuilder
     this.showNames = options.showNames !== false
+    this.extraParams = null
+  }
+
+  async init(): Promise<void> {
+    this.extraParams = await this.getExtraParams()
   }
 
   create(schemaOptions: SchemaFieldProps | SchemaField): FormElementTypes.FormElementInterface {
@@ -66,92 +92,93 @@ export class FormElementFactory {
       colorpicker: FormElementTypes.ColorPickerFormElement,
     }
 
+    if (!this.extraParams) {
+      throw new Error("FormElementFactory.init() must be called before create().")
+    }
+
     const formElement = new this.types[schemaOptions.type](
       schemaOptions instanceof SchemaField ? schemaOptions : new SchemaField(schemaOptions),
       this.formBuilder,
-      this.getExtraParams(),
+      this.extraParams,
     )
     formElement.init()
     return formElement
   }
 
-  getExtraParams() {
-    const databaseFields = []
-    const databaseFieldsFilterable = []
-    const databaseFieldsFilterableShort = []
-    const regionFields = []
-    const regionFieldsFilterable = []
+  async getExtraParams(): Promise<EditingFormElementExtraParams> {
+    const databaseFields: string[] = []
+    let databaseFieldsFilterable: string[] = []
+    const databaseFieldsFilterableShort: string[] = []
+    const regionFields: string[] = []
+    let regionFieldsFilterable: string[] = []
     const regions = new ArrayIndexed("id")
-    let mapIsGeo = false
+    const mapIsGeo = false
+
+    const extraParams: EditingFormElementExtraParams = {
+      mediaUploader: this.mediaUploader,
+      filtersMode: this.filtersMode,
+      showNames: this.showNames,
+      mapIsGeo: this.mapsvg ? this.mapsvg.isGeo() : false,
+    }
+
+    // If we are not in edit mode, return the extra params immediately
+    if (!this.editMode) {
+      return extraParams
+    }
+
+    const getFilterableFields = (schema: Schema) => {
+      const databaseFields: string[] = []
+      const type = ucfirst(schema.type)
+
+      schema.getFields().forEach(async (obj) => {
+        if (obj.type == "location" || obj.type == "image") {
+          return
+        }
+
+        // START filters_posts
+        if (obj.type == "post") {
+          const postTypesRepo = useRepository(["postTypes", obj.post_type], this.mapsvg)
+          databaseFields.push(`${type}.post.post_title`)
+          databaseFields.push(`${type}.post.post_status`)
+          const response = await postTypesRepo.getPostFields()
+
+          const { postType, meta, taxonomy } = response
+          if (meta) {
+            meta
+              .filter((meta) => !["mapsvg_location", "footnotes"].includes(meta.name))
+              .forEach((meta) => {
+                databaseFields.push(`${type}.post.meta.${meta.name}`)
+              })
+          }
+          if (taxonomy) {
+            taxonomy.forEach((taxonomy) => {
+              databaseFields.push(`${type}.post.taxonomy.${taxonomy.name}`)
+            })
+          }
+        } else {
+          databaseFields.push(`${type}.${obj.name}`)
+        }
+        // REPLACE
+        // databaseFields.push(`${type}.${obj.name}`)
+        // END
+      })
+      return databaseFields
+    }
 
     if (this.mapsvg) {
-      mapIsGeo = this.mapsvg.isGeo()
-      const schemaObjects = this.mapsvg.objectsRepository.getSchema()
-      if (schemaObjects) {
-        schemaObjects.getFields().forEach(function (obj) {
-          if (
-            obj.type == "text" ||
-            obj.type == "region" ||
-            obj.type == "textarea" ||
-            obj.type == "post" ||
-            obj.type == "select" ||
-            obj.type == "radio" ||
-            obj.type == "checkbox"
-          ) {
-            if (obj.type == "post") {
-              databaseFields.push("Object.post.post_title")
-            } else {
-              databaseFields.push("Object." + obj.name)
-            }
-          }
-          if (obj.type == "region" || obj.type == "select" || obj.type == "radio") {
-            databaseFieldsFilterable.push("Object." + obj.name)
-            databaseFieldsFilterableShort.push(obj.name)
-          }
-        })
-      }
-
-      const schemaRegions = this.mapsvg.regionsRepository.getSchema()
-
-      if (schemaRegions) {
-        schemaRegions.getFields().forEach(function (obj) {
-          if (
-            obj.type == "status" ||
-            obj.type == "text" ||
-            obj.type == "textarea" ||
-            obj.type == "post" ||
-            obj.type == "select" ||
-            obj.type == "radio" ||
-            obj.type == "checkbox"
-          ) {
-            if (obj.type == "post") {
-              regionFields.push("Region.post.post_title")
-            } else {
-              regionFields.push("Region." + obj.name)
-            }
-          }
-          if (obj.type == "status" || obj.type == "select" || obj.type == "radio") {
-            regionFieldsFilterable.push("Region." + obj.name)
-          }
-        })
-      }
-
-      this.mapsvg.regions.forEach((region) => {
-        regions.push({ id: region.id, title: region.title })
-      })
+      databaseFieldsFilterable = getFilterableFields(this.mapsvg.objectsRepository.getSchema())
+      regionFieldsFilterable = getFilterableFields(this.mapsvg.regionsRepository.getSchema())
     }
 
     return {
+      ...extraParams,
       databaseFields: databaseFields,
       databaseFieldsFilterable: databaseFieldsFilterable,
       databaseFieldsFilterableShort: databaseFieldsFilterableShort,
       regionFields: regionFields,
       regionFieldsFilterable: regionFieldsFilterable,
       regions: regions,
-      mapIsGeo: mapIsGeo,
-      mediaUploader: this.mediaUploader,
-      filtersMode: this.filtersMode,
-      showNames: this.showNames,
+      postTypeData: null,
     }
   }
 }

@@ -19,7 +19,7 @@ class RepositoryFactory
   public static function get($schemaName)
   {
     $schema = null;
-    if ($schemaName === "map" || $schemaName === "schema" || $schemaName === "token" || $schemaName === "log") {
+    if ($schemaName === "map" || $schemaName === "schema" || $schemaName === "token" || $schemaName === "log" || $schemaName === "postType") {
       $schema = static::getDefaultSchema($schemaName);
     } else {
       $schema = static::loadSchema($schemaName);
@@ -60,6 +60,8 @@ class RepositoryFactory
       return null;
     }
 
+
+
     if ($schema->remote) {
       throw new \Error("Remote repository is unavaiable in Lite version");
       
@@ -76,8 +78,12 @@ class RepositoryFactory
         case "region":
           $repo = new RegionsRepository($schema);
           break;
-          
-          
+        
+        
+        case "postType":
+
+          $repo = new PostTypesRepository($schema);
+          break;
         case "object":
         default:
           $repo = new ObjectsRepository($schema);

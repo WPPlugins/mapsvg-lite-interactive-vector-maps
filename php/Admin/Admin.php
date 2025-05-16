@@ -105,7 +105,7 @@ class Admin
         // Load the list of created maps
         $query = new Query(array('perpage' => 30, 'page' => $currentPage, 'filters' => ['status' =>  1], 'fields' => array('id', 'title')));
 
-        $post_types = $this->getPostTypes();
+        $post_types = RepositoryFactory::get('postType')->find();
 
         $options = Options::getAll();
 
@@ -204,10 +204,8 @@ class Admin
 
         $options = Options::getAll();
 
-        $post_types = $this->getPostTypes();
-
-        // Load the list of available SVG files
-        $svgRepo = new SVGFileRepository();
+        $postTypesRepo = new PostTypesRepository();
+        $post_types = $postTypesRepo->find();
 
         // Get the current user
         $current_user = wp_get_current_user();
@@ -217,6 +215,8 @@ class Admin
 
         // Get the user's email address
         $user_email = $current_user->user_email;
+
+        $svgRepo = new SVGFileRepository();
 
 
 
@@ -264,28 +264,5 @@ class Admin
         // START support
         include(__DIR__ . DIRECTORY_SEPARATOR . "Common" . DIRECTORY_SEPARATOR . 'support_modal.php');
         // END
-    }
-
-
-    function getPostTypes()
-    {
-        global $wpdb;
-
-        $args = array(
-            '_builtin' => false
-        );
-
-        $_post_types = get_post_types($args, 'names');
-        if (!$_post_types)
-            $_post_types = array();
-
-        $post_types = array();
-        foreach ($_post_types as $pt) {
-            if ($pt != 'mapsvg')
-                $post_types[] = $pt;
-        }
-        $post_types[] = 'post';
-        $post_types[] = 'page';
-        return $post_types;
     }
 }

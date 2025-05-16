@@ -11,6 +11,7 @@ import { Query } from "../Infrastructure/Server/Query.js"
 import { Schema } from "../Infrastructure/Server/Schema.js"
 import "./filters.css"
 import { FilterOptions } from "@/Map/OptionsInterfaces/MapOptions.js"
+import { setNestedProperty } from "@/Core/Utils.js"
 const $ = jQuery
 
 export enum FiltersEvent {
@@ -102,17 +103,25 @@ export class FiltersController extends DetailsController {
           } else {
             const filters: any = {}
 
-            if (field === "regions") {
-              if (value.length === 0 || !value[0]) {
-                value = null
-              } else {
-                filters.regionsTableName = this.map.regionsRepository.getSchema().name
-              }
-            } else if (field === "distance" && (!value.geoPoint.lat || !value.geoPoint.lat)) {
+            if (value.length === 0) {
               value = null
             }
 
-            filters[field] = value
+            if (field === "regions") {
+              if (!value[0]) {
+                value = null
+                delete filters.regionsTableName
+              } else {
+                filters.regionsTableName = this.map.regionsRepository.getSchema().name
+              }
+            } else if (
+              field === "distance" &&
+              (!value.geoPoint || !value.geoPoint.lat || !value.geoPoint.lat)
+            ) {
+              value = null
+            }
+
+            setNestedProperty(filters, field, value)
             this.query.setFilters(filters)
           }
         },

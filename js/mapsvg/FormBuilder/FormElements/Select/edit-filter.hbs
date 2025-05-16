@@ -7,7 +7,7 @@
         </p>
     </div>
     <div class="form-group mb-3">
-        <label class="form-label">What field to filter by</label>
+        <label class="form-label">Apply filter to the field</label>
         <select class="form-control mapsvg-select2" name="parameterName" data-live="change">
             <option value="">...</option>
             {{#if external.regionFieldsFilterable}}
@@ -25,7 +25,13 @@
                 </optgroup>
             {{/if}}
         </select>
+        <!-- START filters_posts -->
+        <!-- END REPLACE <div style="margin-top: 15px;">
+            {{premiumFeatureAlert "WordPress Post fields, taxonomies and meta fields are availble in Plus / Pro / Elite plans"}}
+            </div>
+         -->
     </div>
+
     <div class="form-group mb-3">
         <label class="form-label">Placeholder</label>
         <input type="text" name="placeholder" class="form-control" value="{{placeholder}}"/>
@@ -44,7 +50,6 @@
         <textarea class="form-control" name="options" rows="5">{{#each options}}{{label}}:{{value}}&#13;&#10;{{/each}}</textarea>
         <button style="margin-top: 7px;" class="btn btn-outline-secondary  btn-sm mapsvg-filter-insert-options">Insert options from <span class="mapsvg-filter-param-name">{{parameterName}}</span></button>
     </div>
-
 
     <div class="form-group mb-3 ">
         <label class="form-label">Help</label>

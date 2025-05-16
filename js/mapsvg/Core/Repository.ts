@@ -740,4 +740,67 @@ export class Repository<T extends Model = Model> implements RepositoryInterface<
 
     return data
   }
+
+  async getOptionsByField(fieldName: string): Promise<any> {
+    const [parentFieldName, ...nestedFields] = fieldName.split(".")
+    const schemaField = this.schema.getField(parentFieldName)
+    if (!schemaField) {
+      return new Promise((resolve) => {
+        resolve([])
+      })
+    }
+    switch (schemaField.type) {
+      case "region": {
+        const options = schemaField.options
+          .sort(function (a, b) {
+            if (a.title < b.title) return -1
+            if (a.title > b.title) return 1
+            return 0
+          })
+          .map(function (o) {
+            return { label: o.title, value: o.id }
+          })
+        return new Promise((resolve) => {
+          resolve(options)
+        })
+      }
+      case "status":
+      case "select":
+      case "radio":
+      case "checkboxes":
+        return new Promise((resolve) => {
+          resolve(schemaField.options)
+        })
+      case "post": {
+        const postType = schemaField.post_type
+        const { useRepository } = await import("@/Core/useRepository")
+        const postTypeRepository = useRepository(["postTypes", postType], this.map)
+
+        return postTypeRepository.getOptionsByField(nestedFields.join("."))
+      }
+      default: {
+        if (nestedFields.length > 0) {
+          console.error("Nested fields are not supported for this field type: " + fieldName)
+          return new Promise((resolve) => {
+            resolve([])
+          })
+        }
+        const request = this.getRequest("distinct", { fieldName: parentFieldName })
+        return new Promise((resolve, reject) => {
+          this.server
+            .get(request.url)
+            .done((response) => {
+              const data = response.items.map((item) => {
+                return {
+                  label: item,
+                  value: item,
+                }
+              })
+              resolve(data)
+            })
+            .fail(reject)
+        })
+      }
+    }
+  }
 }

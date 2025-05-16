@@ -80,4 +80,11 @@ class RegionsController extends Controller
 
 		return self::render([], 200);
 	}
+
+	public static function getDistinctValues($request)
+	{
+		$repo = RepositoryFactory::get($request['_collection_name']);
+		$distinctValues = $repo->getDistinctValues($request['_field_name']);
+		return self::render(["items" => $distinctValues], 200);
+	}
 }

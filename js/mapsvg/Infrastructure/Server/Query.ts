@@ -1,3 +1,5 @@
+import { cleanObject, deepMerge } from "@/Core/Utils"
+
 interface QueryInterface {
   sort?: Array<{ field: string; order: string }>
   sortBy?: string
@@ -84,18 +86,12 @@ export class Query implements QueryInterface {
   clearFilters() {
     this.resetFilters()
   }
+
   setFilters(fields: { [key: string]: string | number }) {
-    const _this = this
-    for (const key in fields) {
-      if (fields[key] === null || fields[key] === "" || fields[key] === undefined) {
-        if (_this.filters[key]) {
-          delete _this.filters[key]
-        }
-      } else {
-        _this.filters[key] = fields[key]
-      }
-    }
+    deepMerge(this.filters, fields)
+    cleanObject(this.filters)
   }
+
   setSearch(search: string) {
     this.search = search
   }

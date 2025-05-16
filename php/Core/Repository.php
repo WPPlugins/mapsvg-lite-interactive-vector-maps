@@ -339,12 +339,13 @@ class Repository implements JsonSerializable
 	 * @param Query $query Query for the database
 	 * @return array<Schema>3
 	 */
-	public function find(Query $query = null)
+	public function find(?Query $query = null)
 	{
-		if ($query === null) {
+		if (!$query) {
 			$query = new Query(array('perpage' => 0));
 		}
 		$data = $this->source->find($query);
+
 
 		if ($this->schema->isRemote()) {
 
@@ -719,6 +720,18 @@ class Repository implements JsonSerializable
 							}
 							$data_formatted['post']->meta = get_post_meta($data_formatted['post']->ID);
 
+							// Add all taxonomies
+							$taxonomies = get_object_taxonomies($data_formatted['post']->post_type);
+							$data_formatted['post']->taxonomy = array();
+							foreach ($taxonomies as $taxonomy) {
+								$terms = get_the_terms($data_formatted['post']->ID, $taxonomy);
+								if (!is_wp_error($terms) && !empty($terms)) {
+									$data_formatted['post']->taxonomy[$taxonomy] = $terms;
+								} else {
+									$data_formatted['post']->taxonomy[$taxonomy] = array();
+								}
+							}
+
 							// Allow users adding more data to the post object
 							$data_formatted['post'] = apply_filters('mapsvg_format_post_data', $data_formatted['post']);
 						}
@@ -816,5 +829,22 @@ class Repository implements JsonSerializable
 		}
 
 		return $schema;
+	}
+
+	/**
+	 * Get distinct values for a given field from the repository's table.
+	 *
+	 * @param string $fieldName
+	 * @return array
+	 */
+	public function getDistinctValues($fieldName)
+	{
+		$db = Database::get();
+		$table = $this->getTableName();
+		// Escape field name for safety
+		$field = esc_sql($fieldName);
+		$sql = "SELECT DISTINCT `$field` FROM `$table` WHERE `$field` IS NOT NULL AND `$field` != ''";
+		$results = $db->get_col($sql, 0);
+		return $results ? $results : [];
 	}
 }

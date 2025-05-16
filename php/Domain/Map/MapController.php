@@ -236,6 +236,7 @@ class MapController extends Controller
 					'objectNameSingular' => 'region',
 					'objectNamePlural' => 'regions',
 					'name' => $regionsTableName,
+					'type' => 'region',
 					'apiEndpoints' => [
 						['url' => 'regions/' . $regionsTableName, 'method' => 'GET', 'name' => 'index'],
 						['url' => 'regions/' . $regionsTableName . '/[:id]', 'method' => 'GET', 'name' => 'show'],
@@ -249,6 +250,7 @@ class MapController extends Controller
 					'objectNameSingular' => 'object',
 					'objectNamePlural' => 'objects',
 					'name' => $objectsTableName,
+					'type' => 'object',
 					'apiEndpoints' => [
 						['url' => 'objects/' . $objectsTableName, 'method' => 'GET', 'name' => 'index'],
 						['url' => 'objects/' . $objectsTableName . '/[:id]', 'method' => 'GET', 'name' => 'show'],

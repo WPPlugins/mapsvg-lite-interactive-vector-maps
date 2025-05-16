@@ -110,8 +110,8 @@ class SchemaRepository extends Repository
 
 		$tableNameSanitized = $this->db->mapsvg_prefix . preg_replace('/[^a-zA-Z0-9_]/', '', $schema->name);
 
-		$old_searchable_fields  = $schema->getSearchableFields($schema->getPrevFields(), true, true);
-		$searchable_fields      = $schema->getSearchableFields(null, true, true);
+		$old_searchable_fields  = $schema->getSearchableFields($schema->getPrevFields(), ['onlyNames' => true, 'onlyFulltext' => true]);
+		$searchable_fields      = $schema->getSearchableFields(null, ['onlyNames' => true, 'onlyFulltext' => true]);
 		$new_field_names        = array('id');
 		$primary_key            = '';
 		$update_options         = array();
@@ -308,6 +308,7 @@ class SchemaRepository extends Repository
 		if (isset($data["apiEndpoints"]) && is_string($data["apiEndpoints"])) {
 			$data['apiEndpoints'] = json_decode($data['apiEndpoints'], true);
 		}
+
 		return $this->newObject($data);
 	}
 

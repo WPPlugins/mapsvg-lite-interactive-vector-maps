@@ -44,6 +44,7 @@ class DbDataSource implements DataSourceInterface
     $filters_sql_fields = array();
     $filter_regions = '';
     $filter_regions_fields = [];
+    $filter_post_ids = '';
 
     $start = ($query->page - 1) * $query->perpage;
     $search_fallback = isset($query->searchFallback) ? $query->searchFallback === true : false;
@@ -52,11 +53,92 @@ class DbDataSource implements DataSourceInterface
     $select_distance_fields = [];
     $having = '';
     $having_fields = [];
-
+    $postIds = null;
     $region_table_name = "";
+    $postField = null;
 
-    if (!empty($query->filters)) {
-      foreach ($query->filters as $fieldName => $fieldValue) {
+    if (!empty($query->filters) || !empty($query->search)) {
+
+      $postField = $this->schema->getFieldByType('post');
+      $postFilter = null;
+
+      if ($postField && (isset($query->filters["post"]) || !empty($query->search))) {
+        $postFilter = isset($query->filters["post"]) ? $query->filters["post"] : array();
+        unset($query->filters["post"]);
+      }
+
+      if ($postField && $postFilter) {
+
+        $postType = $postField->post_type;
+
+        $args = [
+          'post_type' => $postType,
+          'fields' => 'ids',
+          'posts_per_page' => -1,
+        ];
+
+        if (isset($postFilter['meta']) && is_array($postFilter['meta'])) {
+          foreach ($postFilter['meta'] as $metaKey => $metaValue) {
+            $compare = '=';
+            if (is_array($metaValue)) {
+              $compare = 'IN';
+            }
+            $value = is_array($metaValue) ? array_map(function ($item) {
+              return isset($item['value']) ? $item['value'] : $item;
+            }, $metaValue) : $metaValue;
+            $args['meta_query'][] = [
+              'key' => $metaKey,
+              'value' => $metaValue,
+              'compare' => $compare
+            ];
+          }
+        }
+        if (isset($postFilter['taxonomy']) && is_array($postFilter['taxonomy'])) {
+          foreach ($postFilter['taxonomy'] as $taxKey => $taxValue) {
+            $operator = 'IN';
+            $terms = $taxValue;
+            if (is_array($taxValue)) {
+              $terms = array_map(function ($item) {
+                return isset($item['value']) ? $item['value'] : $item;
+              }, $taxValue);
+            }
+            $args['tax_query'][] = [
+              'taxonomy' => $taxKey,
+              'field' => 'slug',
+              'terms' => $terms,
+              'operator' => $operator
+            ];
+          }
+        }
+        // Add post_status filter
+        if (isset($postFilter['post_status'])) {
+          $status = $postFilter['post_status'];
+          if (is_array($status)) {
+            // If it's an array of objects with value/label, extract value
+            if (!empty($status) && is_array($status[0]) && isset($status[0]['value'])) {
+              $status = array_map(function ($item) {
+                return $item['value'];
+              }, $status);
+            }
+          }
+          $args['post_status'] = $status;
+        }
+
+        $wpQuery = new \WP_Query($args);
+        $postIds = $wpQuery->posts;
+
+        // In no posts were found, just return emty array - no need to run the query
+        if (empty($postIds)) {
+          return [];
+        }
+
+        $placeholders = implode(',', array_fill(0, count($postIds), '%d'));
+
+        $filters_sql[] = " post IN ($placeholders)";
+        $filters_sql_fields = array_merge($filters_sql_fields, $postIds);
+      }
+
+      if (!empty($query->filters)) foreach ($query->filters as $fieldName => $fieldValue) {
 
         if ($fieldValue != '') {
 
@@ -178,17 +260,49 @@ class DbDataSource implements DataSourceInterface
     // Do text search
     if (!empty($query->search)) {
 
-      $searchable_fields = $this->schema->getSearchableFields();
+      // START filters_posts
+      $options = ['withPost' => true];
+      // REPLACE
+      // $options = [];
+      // END
+      $searchable_fields = $this->schema->getSearchableFields(null, $options);
+
 
       $like_fields = array();
+      $like_fields_values = array();
+      $postTextSearchIds = array();
 
-      if ($searchable_fields) {
+      if (count($searchable_fields) > 0) {
+
+        // START filters_posts
+        $postField = null;
+        foreach ($searchable_fields as $field) {
+          if ($field['type'] === 'post') {
+            $postField = $field;
+            break;
+          }
+        }
+
+        if ($postField) {
+          $searchArgs = [
+            'post_type' => $postField["type"],
+            'fields' => 'ids',
+            'posts_per_page' => -1,
+            's' => $query->search,
+          ];
+          $wpQuery = new \WP_Query($searchArgs);
+          $postTextSearchIds = $wpQuery->posts;
+        }
+        // END
 
         if (isset($search_fallback) && $search_fallback) {
           // Search using LIKE %%
           foreach ($searchable_fields as $f) {
 
-            if ((isset($f['type']) && $f['type'] == 'region') || (isset($f['multiselect']) && $f['multiselect'] === true)) {
+            if ($f['type'] === 'post' && count($postTextSearchIds) > 0) {
+              $like_fields[] = 'post IN (' . implode(',', $postTextSearchIds) . ')';
+              $like_fields_values = array_merge($like_fields_values, $postTextSearchIds);
+            } elseif ((isset($f['type']) && $f['type'] == 'region') || (isset($f['multiselect']) && $f['multiselect'] === true)) {
               $like_fields[] = "`{$f['name']}` LIKE %s";
               $like_fields_values[] = "%{$this->db->esc_like($query->search)}%";
             } else {
@@ -202,12 +316,19 @@ class DbDataSource implements DataSourceInterface
           // Search using FULLTEXT
           $_search = array();
           $match = array();
+          $search_in  = array();
+          $search_in_fields = array();
           $search_like  = array();
           $search_like_fields = array();
           $search_exact_fields = array();
           $search_exact = array();
           foreach ($searchable_fields as $index => $f) {
-            if ($f['type'] === 'text') {
+            if ($f['type'] === 'post') {
+              if (count($postTextSearchIds) > 0) {
+                $search_in[] = 'post IN (' . implode(',', array_fill(0, count($postTextSearchIds), '%d')) . ')';
+                $search_in_fields = array_merge($search_in_fields, $postTextSearchIds);
+              }
+            } elseif ($f['type'] === 'text') {
               if (isset($f['searchType'])) {
                 if ($f['searchType'] == 'fulltext') {
                   $match[] = $f['name'];
@@ -228,6 +349,10 @@ class DbDataSource implements DataSourceInterface
           if (count($match) > 0) {
             $_search[] = "MATCH (" . implode(',', $match) . ") AGAINST (%s IN BOOLEAN MODE)";
             $filters_sql_fields[] = $query->search . "*";
+          }
+          if (!empty($search_in)) {
+            $_search[] = '(' . implode(' OR ', $search_in) . ')';
+            $filters_sql_fields = array_merge($filters_sql_fields, $search_in_fields);
           }
           if (!empty($search_like)) {
             $_search[] = '(' . implode(' OR ', $search_like) . ')';

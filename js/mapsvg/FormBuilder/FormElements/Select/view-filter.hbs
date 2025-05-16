@@ -4,7 +4,7 @@
               <label class="col-sm-3 col-form-label mapsvg-filter-label">{{label}}</label>
           {{/if}}
           <div {{#if label}}class="col-sm-9"{{/if}} {{#unless label}}class="col-xs-12"{{/unless}}>
-              <select name="{{parameterNameShort}}" {{#if multiselect}}multiple="multiple"{{/if}} class="form-control" style="width: 100%;" data-parameter-name="{{parameterNameShort}}">
+              <select name="{{parameterNameShort}}{{#if multiselect}}[]{{/if}}" {{#if multiselect}}multiple="multiple"{{/if}} class="form-control" style="width: 100%;" data-parameter-name="{{parameterNameShort}}">
                     {{#if multiselect}}
                       {{#each options}}
                           {{#ifnoteq value ''}}

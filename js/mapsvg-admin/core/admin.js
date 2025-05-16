@@ -1607,7 +1607,8 @@ function loadDeps() {
           $("#gleap-unlogged").show()
           jQuery.growl.error({
             title: "Error",
-            message: "Incorrect response from API",
+            message:
+              "The API token for the chat is invalid. Please get it once again at mapsvg.com/dashboard.",
           })
         }
         return user

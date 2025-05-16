@@ -1,6 +1,6 @@
 // @ts-ignore
 import { mapsvgCore } from "@/Core/Mapsvg"
-import { geocode, parseBoolean } from "@/Core/Utils"
+import { geocode, getNestedValue, parseBoolean } from "@/Core/Utils"
 import Bloodhound from "bloodhound-js"
 import "typeahead.js"
 import { SchemaField } from "../../../Infrastructure/Server/SchemaField"
@@ -327,11 +327,12 @@ export class LocationFormElement extends FormElement {
           }
         })
 
+        const formData = this.formBuilder.getData() || {}
         const locationData = {
           address: address,
           geoPoint: new GeoPoint(item.geometry.location.lat(), item.geometry.location.lng()),
-          img: this.getMarkerImage(this.formBuilder.getData()),
-          imagePath: this.getMarkerImage(this.formBuilder.getData()),
+          img: this.getMarkerImage(formData),
+          imagePath: this.getMarkerImage(formData),
         }
 
         this.setValue(locationData, false)
@@ -367,11 +368,11 @@ export class LocationFormElement extends FormElement {
       _this.markerIconUpload(this)
     })
 
-    $(this.domElements.edit).on("change", 'select[name="markerField"]', function () {
-      const fieldName = $(this).val()
-      _this.resetMarkersByField()
-      const newOptions = _this.fillMarkersByFieldOptions(fieldName)
-      _this.setMarkersByField(newOptions)
+    $(this.domElements.edit).on("change", 'select[name="markerField"]', async (e) => {
+      const fieldName = $(e.target).val()
+      this.resetMarkersByField()
+      const newOptions = await this.fillMarkersByFieldOptions(fieldName)
+      this.setMarkersByField(newOptions)
     })
     $(this.domElements.edit).on("click", ".mapsvg-marker-image-selector button", function (e) {
       e.preventDefault()
@@ -461,35 +462,33 @@ export class LocationFormElement extends FormElement {
     }
   }
 
-  fillMarkersByFieldOptions(fieldName) {
-    const _this = this
-    const field = _this.formBuilder.mapsvg.objectsRepository.getSchema().getField(fieldName)
-    const options = {}
+  async fillMarkersByFieldOptions(fieldName) {
+    if (!fieldName) {
+      return {}
+    }
+    if (fieldName.indexOf("Object.") === 0) {
+      fieldName = fieldName.replace("Object.", "")
+    }
 
-    if (field) {
-      const markerImg = _this.formBuilder.mapsvg.options.defaultMarkerImage
+    const options = await this.formBuilder.mapsvg.objectsRepository.getOptionsByField(fieldName)
+
+    const markerOptions = {}
+    if (options) {
+      const markerImg = this.formBuilder.mapsvg.options.defaultMarkerImage
       const rows = []
-      field.options.forEach(function (option) {
-        const value = field.type === "region" ? option.id : option.value
-        const label = field.type === "region" ? option.title || option.id : option.label
+      options.forEach((option) => {
         const img =
-          _this.markersByField && _this.markersByField[value]
-            ? _this.markersByField[value]
+          this.markersByField && this.markersByField[option.value]
+            ? this.markersByField[option.value]
             : markerImg
         rows.push(
-          '<tr data-option-id="' +
-            value +
-            '"><td>' +
-            label +
-            '</td><td><button class="btn dropdown-toggle btn-outline-secondary mapsvg-marker-image-btn-trigger mapsvg-marker-image-btn"><img src="' +
-            img +
-            '" class="new-marker-img" /><span class="caret"></span></button></td></tr>',
+          `<tr data-option-id="${option.value}"><td>${option.label}</td><td><button class="btn dropdown-toggle btn-outline-secondary mapsvg-marker-image-btn-trigger mapsvg-marker-image-btn"><img src="${img}" class="new-marker-img" /><span class="caret"></span></button></td></tr>`,
         )
-        options[value] = img
+        markerOptions[option.value] = img
       })
       $("#markers-by-field").empty().append(rows)
     }
-    return options
+    return markerOptions
   }
 
   renderMarker(marker?: Marker) {
@@ -543,14 +542,14 @@ export class LocationFormElement extends FormElement {
     if (!view) return
     const currentImage = this.value ? this.value.markerImagePath : null
     const markerImages = window.mapsvgAdmin ? window.mapsvgAdmin.getData().options.markerImages : []
-    const images = markerImages.map(function (image) {
-      return (
-        '<button class="btn btn-outline-secondary mapsvg-marker-image-btn mapsvg-marker-image-btn-choose ' +
-        (currentImage == image.relativeUrl ? "active" : "") +
-        '"><img src="' +
-        image.relativeUrl +
-        '" /></button>'
-      )
+    const images = markerImages.map((image) => {
+      let buttonIsActive = false
+      if (this.formBuilder.editMode) {
+        buttonIsActive = image.default
+      } else {
+        buttonIsActive = currentImage == image.relativeUrl
+      }
+      return `<button class="btn btn-outline-secondary mapsvg-marker-image-btn mapsvg-marker-image-btn-choose ${buttonIsActive ? "active" : ""}"><img src="${image.relativeUrl}" /></button>`
     })
 
     this.domElements.markerSelectorWrap = $(view).find(".mapsvg-marker-image-selector")[0]
@@ -615,13 +614,7 @@ export class LocationFormElement extends FormElement {
     const currentImage = markerBtn.attr("src")
     const markerImages = window.mapsvgAdmin ? window.mapsvgAdmin.getData().options.markerImages : []
     const images = markerImages.map(function (image) {
-      return (
-        '<button class="btn btn-outline-secondary mapsvg-marker-image-btn mapsvg-marker-image-btn-choose ' +
-        (currentImage == image.relativeUrl ? "active" : "") +
-        '"><img src="' +
-        image.relativeUrl +
-        '" /></button>'
-      )
+      return `<button class="btn btn-outline-secondary mapsvg-marker-image-btn mapsvg-marker-image-btn-choose ${currentImage == image.relativeUrl ? "active" : ""}"><img src="${image.relativeUrl}" /></button>`
     })
 
     if (!jQueryObj.data("markerSelector")) {
@@ -679,11 +672,13 @@ export class LocationFormElement extends FormElement {
     let fieldValue
 
     if (this.markersByFieldEnabled) {
-      fieldValue = data[this.markerField]
+      const [objectType, ...field] = this.markerField.split(".")
+      const dbField = field.join(".")
+      fieldValue = getNestedValue(data, this.markerField)
       if (!fieldValue) {
         return this.defaultMarkerPath || mapsvgCore.defaultMarkerImage
       } else {
-        if (this.markerField === "regions") {
+        if (dbField === "regions") {
           fieldValue = fieldValue[0] && fieldValue[0].id
         } else if (typeof fieldValue === "object" && fieldValue.length) {
           fieldValue = fieldValue[0].value

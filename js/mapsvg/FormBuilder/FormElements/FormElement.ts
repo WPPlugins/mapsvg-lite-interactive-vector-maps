@@ -1,7 +1,11 @@
+import { Server } from "@/Infrastructure/Server/Server"
 import { Events } from "../../Core/Events"
 import { SchemaField } from "../../Infrastructure/Server/SchemaField"
 import { FormBuilder } from "../FormBuilder"
 import { FormElementInterface } from "./FormElementInterface"
+import { mapsvgCore } from "@/Core/Mapsvg"
+import { useRepository } from "@/Core/useRepository"
+import { ArrayIndexed } from "@/Core/ArrayIndexed"
 
 const $ = jQuery
 
@@ -103,9 +107,6 @@ export class FormElement implements FormElementInterface {
     this.name = this.name || options.name || "label"
     this.help = options.help || ""
     this.placeholder = options.placeholder
-    // this.databaseFields = options.databaseFields;
-    // this.databaseFieldsFilterableShort = options.databaseFieldsFilterableShort;
-    // this.regionFields = options.regionFields;
 
     this.setExternal(external)
 
@@ -119,8 +120,24 @@ export class FormElement implements FormElementInterface {
 
     if (this.filtersMode) {
       this.parameterName = options.parameterName || ""
-      this.parameterNameShort =
-        this.type === "distance" ? "distance" : this.parameterName.split(".")[1]
+      if (this.type === "distance") {
+        this.parameterNameShort = "distance"
+      } else {
+        const parts = this.parameterName.split(".")
+        if (parts.length > 1) {
+          // Remove the first part (e.g., "Object")
+          const [_, ...rest] = parts
+          // Build nested brackets: post[meta][custom_field]...
+          this.parameterNameShort =
+            rest[0] +
+            rest
+              .slice(1)
+              .map((p) => `[${p}]`)
+              .join("")
+        } else {
+          this.parameterNameShort = this.parameterName
+        }
+      }
       this.name = this.parameterNameShort
       this.placeholder = options.placeholder || ""
       this.templates = {
@@ -184,51 +201,28 @@ export class FormElement implements FormElementInterface {
       _this.destroy()
     })
 
-    $(this.domElements.edit).on("click", ".mapsvg-filter-insert-options", function () {
-      const objType = _this.parameterName.split(".")[0]
-      const fieldName = _this.parameterName.split(".")[1]
-      let field
-      if (objType == "Object") {
-        field = _this.formBuilder.mapsvg.objectsRepository.getSchema().getField(fieldName)
-      } else {
-        if (fieldName == "id") {
-          const options = []
-          _this.formBuilder.mapsvg.regions.forEach(function (r) {
-            options.push({ label: r.id, value: r.id })
-          })
-          field = {
-            options: options,
-          }
-        } else if (fieldName === "title") {
-          const options = []
-          _this.formBuilder.mapsvg.regions.forEach(function (r) {
-            options.push({ label: r.title, value: r.title })
-          })
-          field = { options: options }
-        } else {
-          field = _this.formBuilder.mapsvg.regionsRepository.getSchema().getField(fieldName)
-        }
-      }
-      if ((field && field.options) || fieldName === "regions") {
-        let options
-        if (fieldName == "regions") {
-          const _options = _this.formBuilder.mapsvg.regions.map((r) => {
-            return { id: r.id, title: r.title }
-          })
-          _options.sort(function (a, b) {
-            if (a.title < b.title) return -1
-            if (a.title > b.title) return 1
-            return 0
-          })
-          options = _options.map(function (o) {
-            return (o.title || o.id) + ":" + o.id
-          })
-        } else {
-          options = field.options.map(function (o) {
-            return o.label + ":" + o.value
-          })
-        }
-        $(this).closest(".form-group").find("textarea").val(options.join("\n")).trigger("change")
+    $(this.domElements.edit).on("click", ".mapsvg-filter-insert-options", async function () {
+      const fieldNameParts = _this.parameterName.split(".")
+      const [objectType, ...restFieldNameParts] = fieldNameParts
+      const fieldNameString = restFieldNameParts.join(".")
+
+      const objectsRepo =
+        objectType === "Object"
+          ? _this.formBuilder.mapsvg.objectsRepository
+          : _this.formBuilder.mapsvg.regionsRepository
+
+      const options = await objectsRepo.getOptionsByField(fieldNameString)
+
+      if (options) {
+        const optionsString = options.map(function (o) {
+          return o.label + ":" + o.value
+        })
+
+        $(this)
+          .closest(".form-group")
+          .find("textarea")
+          .val(optionsString.join("\n"))
+          .trigger("change")
       }
     })
 
@@ -325,6 +319,10 @@ export class FormElement implements FormElementInterface {
     })
   }
 
+  async getOptions() {
+    return this.options
+  }
+
   getEditor() {
     // if(!this.domElements.edit){
     if (!this.filtersMode) {
@@ -389,8 +387,7 @@ export class FormElement implements FormElementInterface {
       ...(this.filtersMode
         ? {
             parameterName: this.parameterName,
-            parameterNameShort:
-              this.type === "distance" ? "distance" : this.parameterName.split(".")[1],
+            parameterNameShort: this.parameterNameShort,
           }
         : undefined),
     }

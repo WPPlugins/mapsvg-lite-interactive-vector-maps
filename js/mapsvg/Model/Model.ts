@@ -1,5 +1,5 @@
 import { mapsvgCore } from "@/Core/Mapsvg.js"
-import { ucfirst } from "@/Core/Utils.js"
+import { getNestedValue, ucfirst } from "@/Core/Utils.js"
 import { Schema } from "../Infrastructure/Server/Schema.js"
 import { SchemaField } from "../Infrastructure/Server/SchemaField.js"
 import { GeoPoint, Location, LocationOptionsInterface, SVGPoint } from "../Location/Location.js"
@@ -115,7 +115,9 @@ export class Model {
               this._data.location = params[fieldName]
             } else {
               const data: LocationOptionsInterface = {
-                img: this.isMarkersByFieldEnabled() ? this.getMarkerImage() : params[fieldName].img,
+                img: this.isMarkersByFieldEnabled()
+                  ? this.getMarkerImage(params)
+                  : params[fieldName].img,
                 address: new LocationAddress(params[fieldName].address),
               }
               if (
@@ -182,19 +184,24 @@ export class Model {
     this._data.location && this._data.location.setImage(this.getMarkerImage())
   }
 
-  getMarkerImage(): string {
+  getMarkerImage(params?: any): string {
     let fieldValue
 
     if (this.isMarkersByFieldEnabled()) {
       // @ts-ignore
       const locationField = this.getLocationField()
-      fieldValue = this._data[locationField.markerField]
+      const fieldName = locationField.markerField.replace("Object.", "")
+      fieldValue = getNestedValue(params || this._data, fieldName)
       if (!fieldValue) {
         return locationField.defaultMarkerPath || mapsvgCore.defaultMarkerImage
       } else {
-        if (locationField.markerField === "regions") {
+        if (fieldName === "regions") {
           fieldValue = fieldValue[0] && fieldValue[0].id
-        } else if (typeof fieldValue === "object" && fieldValue.length) {
+        } else if (fieldName.indexOf("post.taxonomy.") === 0) {
+          fieldValue = fieldValue[0] && fieldValue[0].name
+        } else if (fieldName.indexOf("post.meta.") === 0) {
+          fieldValue = fieldValue[0] && fieldValue[0].value
+        } else if (Array.isArray(fieldValue)) {
           fieldValue = fieldValue[0].value
         }
         // @ts-ignore

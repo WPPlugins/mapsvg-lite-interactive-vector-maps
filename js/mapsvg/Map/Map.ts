@@ -1568,7 +1568,7 @@ export class MapSVGMap {
 
     $(this.containers.map).addClass("no-transitions-markers")
 
-    if (this.clustersFromWorker.length > 0) {
+    if (this.clustersFromWorker && this.clustersFromWorker.length > 0) {
       this.clustersFromWorker.forEach((cluster) => {
         // Don't clusterize on google maps with zoom level >= 17
         if (this.googleMaps.map && this.googleMaps.map.getZoom() >= 17) {
@@ -3526,7 +3526,9 @@ export class MapSVGMap {
     ) {
       this.controllers.directory?.updateTopShift()
     }
-    this.updateFiltersState()
+    setTimeout(() => {
+      this.updateFiltersState()
+    }, 100)
   }
   /**
    * Updates filters in drop-downs. For example, when region is clicked and data is filtered -
@@ -4656,9 +4658,6 @@ export class MapSVGMap {
    * @returns {MapSVGMap}
    */
   destroy(): void {
-    if (this.controllers && this.controllers.directory) {
-      this.controllers.directory?.mobileButtons.remove()
-    }
     $(this.containers.map)
       .empty()
       .insertBefore($(this.containers.wrapAll))

@@ -74,8 +74,10 @@ class Schema extends Model
 			$schemaType = "region";
 		} elseif (strpos($name, "object") === 0) {
 			$schemaType = "object";
-		} elseif (strpos($name, "post") === 0) {
+		} elseif ($name === "post") {
 			$schemaType = "post";
+		} elseif ($name === "postType") {
+			$schemaType = "postType";
 		} elseif (strpos($name, "schema") === 0) {
 			$schemaType = "schema";
 		} elseif (strpos($name, "map") === 0) {
@@ -111,6 +113,7 @@ class Schema extends Model
 				$defaultApiEndpoints = [
 					['url' => "/objects/%name%", 'method' => "GET", 'name' => "index"],
 					['url' => "/objects/%name%/[:id]", 'method' => "GET", 'name' => "show"],
+					['url' => "/objects/%name%/distinct/[:fieldName]", 'method' => "GET", 'name' => "distinct"],
 					['url' => "/objects/%name%", 'method' => "POST", 'name' => "create"],
 					['url' => "/objects/%name%/[:id]", 'method' => "PUT", 'name' => "update"],
 					['url' => "/objects/%name%/[:id]", 'method' => "DELETE", 'name' => "delete"],
@@ -122,6 +125,7 @@ class Schema extends Model
 				$defaultApiEndpoints = [
 					['url' => "/regions/%name%", 'method' => "GET", 'name' => "index"],
 					['url' => "/regions/%name%/[:id]", 'method' => "GET", 'name' => "show"],
+					['url' => "/regions/%name%/distinct/[:fieldName]", 'method' => "GET", 'name' => "distinct"],
 					['url' => "/regions/%name%", 'method' => "POST", 'name' => "create"],
 					['url' => "/regions/%name%/[:id]", 'method' => "PUT", 'name' => "update"],
 					['url' => "/regions/%name%/[:id]/import", 'method' => "POST", 'name' => "import"],
@@ -302,15 +306,28 @@ class Schema extends Model
 
 	public function getField($fieldName)
 	{
-		$resultField = false;
-		if (!empty($this->fields)) {
-			foreach ($this->fields as $field) {
-				if ($field->name === $fieldName) {
-					$resultField = $field;
-				}
+		if (empty($this->fields)) {
+			return null;
+		}
+		foreach ($this->fields as $field) {
+			if ($field->name === $fieldName) {
+				return $field;
 			}
 		}
-		return $resultField;
+		return null;
+	}
+
+	public function getFieldByType($type)
+	{
+		if (empty($this->fields)) {
+			return null;
+		}
+		foreach ($this->fields as $field) {
+			if ($field->type === $type) {
+				return $field;
+			}
+		}
+		return null;
 	}
 
 	public function renameField($currentName, $newName)
@@ -345,21 +362,25 @@ class Schema extends Model
 		return $field;
 	}
 
-	public function getSearchableFields($fields = null, $onlyNames = false, $onlyFulltext = false)
+	public function getSearchableFields($fields = null, $options = [])
 	{
+
+		$options = array_merge(array('onlyNames' => false, 'onlyFulltext' => false, 'withPost' => false), $options);
 		$searchable_fields = array();
 
 		$_fields = $fields ? $fields : $this->fields;
 
 		foreach ($_fields as $field) {
-			if (isset($field->searchable) && $field->searchable === true) {
+			if ($options['withPost'] && $field->type === "post") {
+				$searchable_fields[] = $field;
+			} elseif (isset($field->searchable) && $field->searchable === true) {
 				$field = (array)$field;
 				if ($field['type'] === 'location') {
 					$field['name'] = $field['name'] . '_address';
 				} elseif (($field['type'] === 'select' && (!isset($field['multiselect']) || $field['multiselect'] !== true)) || $field['type'] === 'radio') {
 					$field['name'] = $field['name'] . '_text';
 				}
-				if ($onlyFulltext === false) {
+				if ($options['onlyFulltext'] === false) {
 					$searchable_fields[] = $field;
 				} else {
 					// Don't add incompatible column types to fulltext index
@@ -376,7 +397,7 @@ class Schema extends Model
 				}
 			}
 		}
-		if ($onlyNames) {
+		if ($options['onlyNames']) {
 			$names = [];
 			foreach ($searchable_fields as $field) {
 				$names[] = $field['name'];

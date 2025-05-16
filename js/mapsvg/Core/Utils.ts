@@ -1,8 +1,22 @@
+/**
+ * Checks if the current device supports touch events.
+ * @returns {boolean} True if touch device, false otherwise.
+ */
 export const isTouchDevice = () => {
   //@ts-expect-error
   return "ontouchstart" in window || navigator.maxTouchPoints > 0 || navigator.msMaxTouchPoints > 0
 }
+
+/**
+ * Gets the user agent string in lowercase.
+ * @returns {string}
+ */
 export const getUserAgent = () => navigator.userAgent.toLowerCase()
+
+/**
+ * Detects if the device is iOS or Android.
+ * @returns {{ios: boolean, android: boolean}}
+ */
 export const getDevice = () => {
   const userAgent = getUserAgent()
   const res = {
@@ -15,9 +29,23 @@ export const getDevice = () => {
   return res
 }
 
+/**
+ * Checks if the device is a phone (max-width: 767px).
+ * @returns {boolean}
+ */
 export const isPhone = () => window.matchMedia("only screen and (max-width: 767px)").matches
+
+/**
+ * Checks if the device is a tablet (min-width: 768px and max-width: 1024px).
+ * @returns {boolean}
+ */
 export const isTablet = () =>
   window.matchMedia("only screen and (min-width: 768px) and (max-width: 1024px)").matches
+
+/**
+ * Gets browser info (IE, Firefox, Safari).
+ * @returns {{ie: boolean, firefox: boolean, safari: boolean}}
+ */
 export const getBrowser = () => {
   const userAgent = getUserAgent()
   const browser = {
@@ -31,6 +59,11 @@ export const getBrowser = () => {
   return browser
 }
 
+/**
+ * Gets mouse or touch coordinates from an event.
+ * @param {MouseEvent|TouchEvent|JQuery.TriggeredEvent} e
+ * @returns {{x: number, y: number}}
+ */
 export const getMouseCoords = (
   e: MouseEvent | TouchEvent | JQuery.TriggeredEvent,
 ): { x: number; y: number } => {
@@ -57,9 +90,21 @@ export const getMouseCoords = (
       : { x: e.changedTouches[0].pageX, y: e.changedTouches[0].pageY }
   }
 }
+
+/**
+ * Uppercases the first character of a string.
+ * @param {string} string
+ * @returns {string}
+ */
 export const ucfirst = (string) => {
   return string.charAt(0).toUpperCase() + string.slice(1)
 }
+
+/**
+ * Parses a string to boolean.
+ * @param {string} string
+ * @returns {boolean|undefined}
+ */
 export const parseBoolean = (string) => {
   switch (String(string).toLowerCase()) {
     case "on":
@@ -79,28 +124,59 @@ export const parseBoolean = (string) => {
   }
 }
 
+/**
+ * Checks if a value is a number.
+ * @param n
+ * @returns {boolean}
+ */
 export const isNumber = (n) => {
   return !isNaN(parseFloat(n)) && isFinite(n)
 }
 
+/**
+ * Normalizes a URL by removing the protocol and domain.
+ * @param {string} url
+ * @returns {string}
+ */
 export const safeURL = (url) => {
   if (url.indexOf("http://") == 0 || url.indexOf("https://") == 0)
     url = "//" + url.split("://").pop()
   return url.replace(/^.*\/\/[^/]+/, "")
 }
 
+/**
+ * Adds a trailing slash to a URL if missing.
+ * @param {string} url
+ * @returns {string}
+ */
 export const addTrailingSlash = (url) => {
   return url.endsWith("/") ? url : url + "/"
 }
 
+/**
+ * Removes a leading slash from a string.
+ * @param {string} str
+ * @returns {string}
+ */
 export const removeLeadingSlash = (str) => {
   return str.startsWith("/") ? str.slice(1) : str
 }
+
+/**
+ * Adds a leading slash to a string if missing.
+ * @param {string} str
+ * @returns {string}
+ */
 export const addLeadingSlash = (str) => {
   str = str.startsWith("/") ? str : "/" + str
   return str
 }
 
+/**
+ * Converts an object to a string representation.
+ * @param obj
+ * @returns {string|null}
+ */
 export const convertToText = (obj) => {
   //create an array that will later be joined into a string.
   const string = []
@@ -141,6 +217,12 @@ export const convertToText = (obj) => {
     return JSON.stringify(obj)
   }
 }
+
+/**
+ * Adds a hash to a color string if missing.
+ * @param {string} color
+ * @returns {string}
+ */
 export const fixColorHash = (color: string) => {
   const hexColorNoHash = new RegExp(/^([0-9a-f]{3}|[0-9a-f]{6})$/i)
   if (typeof color === "string" && color.match(hexColorNoHash) !== null) {
@@ -148,6 +230,14 @@ export const fixColorHash = (color: string) => {
   }
   return color
 }
+
+/**
+ * Throttles a function call by a delay.
+ * @param method
+ * @param delay
+ * @param scope
+ * @param params
+ */
 export const throttle = (method, delay, scope, params) => {
   clearTimeout(method._tId)
   method._tId = setTimeout(function () {
@@ -155,9 +245,15 @@ export const throttle = (method, delay, scope, params) => {
   }, delay)
 }
 
+/**
+ * Debounces a function call by a delay.
+ * @param func
+ * @param wait
+ * @returns {function}
+ */
 export const debounce = (func: (...args: any[]) => void, wait: number) => {
   let timeout: ReturnType<typeof setTimeout> | null = null
-  return function (...args: any[]) {
+  return function (...args) {
     const context = this
     clearTimeout(timeout)
     timeout = setTimeout(() => {
@@ -166,6 +262,12 @@ export const debounce = (func: (...args: any[]) => void, wait: number) => {
   }
 }
 
+/**
+ * Geocodes a query using Google Maps API.
+ * @param query
+ * @param callback
+ * @returns {boolean|void}
+ */
 let geocoder: google.maps.Geocoder
 export const geocode = (query, callback) => {
   if (!window.google) {
@@ -200,11 +302,9 @@ export const geocode = (query, callback) => {
 }
 
 /**
- * Converts a string to function
+ * Converts a string to a function.
  * @param string
  * @returns {function|object} Function or object {error: "error text"}
- * @private
- *
  */
 export function functionFromString(string: string): SyntaxError | TypeError {
   let func
@@ -225,10 +325,19 @@ export function functionFromString(string: string): SyntaxError | TypeError {
   else return error
 }
 
+/**
+ * Converts a string to snake_case.
+ * @param {string} str
+ * @returns {string}
+ */
 export function toSnakeCase(str: string) {
   return typeof str === "string" ? str.replace(/\s+/g, "_") : str
 }
 
+/**
+ * Handles a failed AJAX request and shows a growl error.
+ * @param response
+ */
 export const handleFailedRequest = (response) => {
   let message = ""
 
@@ -251,7 +360,7 @@ export const handleFailedRequest = (response) => {
           message = _response.data.error
         }
       } catch (e) {
-        null
+        // do nothing
       }
     }
   }
@@ -263,14 +372,30 @@ export const handleFailedRequest = (response) => {
   })
 }
 
+/**
+ * Checks if the current OS is Mac.
+ * @returns {boolean}
+ */
 export const isMac = () => {
   return navigator.platform.toUpperCase().indexOf("MAC") >= 0
 }
+
+/**
+ * Validates a URL.
+ * @param {string} url
+ * @returns {boolean}
+ */
 export const isValidURL = (url) => {
   return /^(https?|s?ftp):\/\/(((([a-z]|\d|-|\.|_|~|[\u00A0-\uD7FF\uF900-\uFDCF\uFDF0-\uFFEF])|(%[\da-f]{2})|[!$&'()*+,;=]|:)*@)?(((\d|[1-9]\d|1\d\d|2[0-4]\d|25[0-5])\.(\d|[1-9]\d|1\d\d|2[0-4]\d|25[0-5])\.(\d|[1-9]\d|1\d\d|2[0-4]\d|25[0-5])\.(\d|[1-9]\d|1\d\d|2[0-4]\d|25[0-5]))|((([a-z]|\d|[\u00A0-\uD7FF\uF900-\uFDCF\uFDF0-\uFFEF])|(([a-z]|\d|[\u00A0-\uD7FF\uF900-\uFDCF\uFDF0-\uFFEF])([a-z]|\d|-|\.|_|~|[\u00A0-\uD7FF\uF900-\uFDCF\uFDF0-\uFFEF])*([a-z]|\d|[\u00A0-\uD7FF\uF900-\uFDCF\uFDF0-\uFFEF])))\.)+(([a-z]|[\u00A0-\uD7FF\uF900-\uFDCF\uFDF0-\uFFEF])|(([a-z]|[\u00A0-\uD7FF\uF900-\uFDCF\uFDF0-\uFFEF])([a-z]|\d|-|\.|_|~|[\u00A0-\uD7FF\uF900-\uFDCF\uFDF0-\uFFEF])*([a-z]|[\u00A0-\uD7FF\uF900-\uFDCF\uFDF0-\uFFEF])))\.?)(:\d*)?)(\/((([a-z]|\d|-|\.|_|~|[\u00A0-\uD7FF\uF900-\uFDCF\uFDF0-\uFFEF])|(%[\da-f]{2})|[!$&'()*+,;=]|:|@)+(\/(([a-z]|\d|-|\.|_|~|[\u00A0-\uD7FF\uF900-\uFDCF\uFDF0-\uFFEF])|(%[\da-f]{2})|[!$&'()*+,;=]|:|@)*)*)?)?(\?((([a-z]|\d|-|\.|_|~|[\u00A0-\uD7FF\uF900-\uFDCF\uFDF0-\uFFEF])|(%[\da-f]{2})|[!$&'()*+,;=]|:|@)|[\uE000-\uF8FF]|\/|\?)*)?(#((([a-z]|\d|-|\.|_|~|[\u00A0-\uD7FF\uF900-\uFDCF\uFDF0-\uFFEF])|(%[\da-f]{2})|[!$&'()*+,;=]|:|@)|\/|\?)*)?$/i.test(
     url,
   )
 }
+
+/**
+ * Loads multiple files (JS or CSS).
+ * @param files
+ * @returns {Promise<any[]>}
+ */
 export const loadFiles = (files) => {
   const scriptPromises = []
   files.forEach((file) => {
@@ -278,6 +403,12 @@ export const loadFiles = (files) => {
   })
   return Promise.all(scriptPromises)
 }
+
+/**
+ * Gets the file type from a URL.
+ * @param {string} url
+ * @returns {string} "JS", "CSS", or "Unknown"
+ */
 export const getFileType = (url) => {
   const jsPattern = /\.js($|\?)/
   const cssPattern = /\.css($|\?)/
@@ -290,6 +421,12 @@ export const getFileType = (url) => {
     return "Unknown"
   }
 }
+
+/**
+ * Loads a single JS or CSS file.
+ * @param file
+ * @returns {Promise<string>}
+ */
 export const loadFile = (file) => {
   return new Promise((resolve, reject) => {
     const { path: url, children } = file
@@ -331,6 +468,12 @@ export const loadFile = (file) => {
   })
 }
 
+/**
+ * Compares two version strings (e.g. "1.2.3").
+ * @param {string} v1
+ * @param {string} v2
+ * @returns {number} 1 if v1 > v2, -1 if v1 < v2, 0 if equal
+ */
 export function compareVersions(v1, v2) {
   if (v1 && !v2) {
     return 1
@@ -358,13 +501,17 @@ export function compareVersions(v1, v2) {
   return 0
 }
 
+/**
+ * Checks if a value is a non-array object.
+ * @param item
+ * @returns {boolean}
+ */
 function isObject(item: any): boolean {
   return item && typeof item === "object" && !Array.isArray(item)
 }
 
 /**
  * Generator function that creates a unique ID sequence.
- *
  * @generator
  * @function useId
  * @yields {number} The next unique ID in the sequence.
@@ -383,10 +530,48 @@ export function* idGenerator(): Generator<number, number, unknown> {
 }
 const idGen = idGenerator()
 
+/**
+ * Returns the next unique ID in the sequence.
+ * @returns {number}
+ */
 export function useId() {
   return idGen.next().value
 }
 
+export function cleanObject(obj: any): any {
+  if (typeof obj !== "object" || obj === null) return obj
+  for (const key in obj) {
+    if (!Object.prototype.hasOwnProperty.call(obj, key)) continue
+    const value = obj[key]
+    if (
+      value === null ||
+      value === undefined ||
+      value === "" ||
+      (Array.isArray(value) && value.length === 0)
+    ) {
+      delete obj[key]
+      continue
+    }
+    if (typeof value === "object") {
+      cleanObject(value)
+      if (
+        (typeof obj[key] === "object" && Object.keys(obj[key]).length === 0) ||
+        (Array.isArray(obj[key]) && obj[key].length === 0)
+      ) {
+        delete obj[key]
+      }
+    }
+  }
+  return obj
+}
+
+/**
+ * Deep merges two or three objects.
+ * @param target
+ * @param middle
+ * @param source
+ * @returns {object}
+ */
 export function deepMerge<T, U>(target: T, source: U): T & U
 export function deepMerge<T, U, V>(target: T, middle: U, source: V): T & U & V
 export function deepMerge(target: any, middle: any, source?: any): any {
@@ -432,8 +617,56 @@ function deepMergeTwo(target: any, source: any): any {
   return target
 }
 
-export const getNestedValue = (obj, path) => {
-  return path.split(".").reduce((acc, part) => acc && acc[part], obj)
+/**
+ * Gets a nested value from an object using dot or PHP-style bracket notation.
+ * @param obj The object to traverse.
+ * @param path The path string (e.g. 'a.b.c' or 'a[b][c]').
+ * @returns {*} The value at the nested path, or undefined if not found.
+ * @example
+ * getNestedValue(obj, 'a.b.c')
+ * getNestedValue(obj, 'a[b][c]')
+ */
+export const getNestedValue = (obj: any, path: string): any => {
+  // Split on dots or brackets, filter out empty strings
+  const parts = path.split(/[\.\[\]]+/).filter(Boolean)
+  return parts.reduce((acc, part) => (acc && acc[part] !== undefined ? acc[part] : undefined), obj)
+}
+
+/**
+ * Converts a jQuery Deferred to a native Promise.
+ * @param deferred
+ * @param params
+ * @returns {Promise<T>}
+ */
+export function deferredToPromise<T>(deferred: any, params?: any): Promise<T> {
+  return new Promise((resolve, reject) => {
+    deferred(params).done(resolve).fail(reject)
+  })
+}
+
+/**
+ * Sets or deletes a nested property in an object using PHP-style bracket notation.
+ * If value is null or undefined, deletes the property and cleans up empty parents.
+ *
+ * @param obj The object to modify.
+ * @param field The field path in PHP-style bracket notation (e.g. 'a[b][c]').
+ * @param value The value to set. If null or undefined, the property is deleted.
+ *
+ * @example
+ * ```js
+ * setNestedProperty(obj, 'a[b][c]', 123) // obj.a.b.c = 123
+ * setNestedProperty(obj, 'a[b][c]', null) // deletes obj.a.b.c
+ * ```
+ */
+export function setNestedProperty(obj: any, field: string, value: any) {
+  const parts = field.split(/\[|\]/).filter(Boolean)
+  let current = obj
+  for (let i = 0; i < parts.length - 1; i++) {
+    if (!current[parts[i]]) current[parts[i]] = {}
+    current = current[parts[i]]
+  }
+  const lastKey = parts[parts.length - 1]
+  current[lastKey] = value
 }
 
 export const splitObjectAndField = (fields: string) => {

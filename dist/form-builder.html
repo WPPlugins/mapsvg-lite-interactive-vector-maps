@@ -73,55 +73,55 @@
 </script>
 
 <script type="text/x-handlebars-template" id="mapsvg-filters-tmpl-checkboxes-control">
- <div class="form-group mb-3 ">
-        <label class="form-label">Label</label>
-        <input type="text" class="form-control" name="label" value="{{label}}" autocomplete="off"/>
-        <p class="form-text">
-            Label can be empty
-        </p>
-    </div>
-    <div class="form-group mb-3">
-        <label class="form-label">What fields to filter by</label>
-        <select class="form-control mapsvg-select2" name="parameterName" data-live="change">
-            <option value="">...</option>
-            {{#if external.regionFields}}
+  <div class="form-group mb-3 ">
+         <label class="form-label">Label</label>
+         <input type="text" class="form-control" name="label" value="{{label}}" autocomplete="off"/>
+         <p class="form-text">
+             Label can be empty
+         </p>
+     </div>
+     <div class="form-group mb-3">
+         <label class="form-label">Apply filter to the field</label>
+         <select class="form-control mapsvg-select2" name="parameterName" data-live="change">
+             <option value="">...</option>
+             {{#if external.regionFieldsFilterable}}
                 <optgroup label="Region">
-                    {{#each external.regionFields}}
+                    {{#each external.regionFieldsFilterable}}
                         <option {{#ifeq ../parameterName this}}selected{{/ifeq}}>{{this}}</option>
                     {{/each}}
                 </optgroup>
             {{/if}}
-    {{#if external.databaseFields}}
+            {{#if external.databaseFieldsFilterable}}
                 <optgroup label="Database Object">
-                    {{#each external.databaseFields}}
+                    {{#each external.databaseFieldsFilterable}}
                         <option {{#ifeq ../parameterName this}}selected{{/ifeq}}>{{this}}</option>
                     {{/each}}
                 </optgroup>
             {{/if}}
-        </select>
-    </div>
-    <!--<div class="form-group mb-3 row">-->
-        <!--<label class="form-label">Default option text</label>-->
-        <!--<input type="text" name="placeholder" class="form-control" value="{{placeholder}}"/>-->
-        <!--<p class="form-text">-->
-            <!--Shows all objects if selected-->
-        <!--</p>-->
-    <!--</div>-->
-    <div class="form-group mb-3 ">
-        <label class="form-label">Options</label>
-        <textarea name="options" class="form-control" rows="5">{{#each options}}{{label}}:{{value}}&#13;&#10;{{/each}}</textarea>
-        <button style="margin-top: 7px;" class="btn btn-outline-secondary  btn-sm mapsvg-filter-insert-options">Insert options from <span class="mapsvg-filter-param-name">{{parameterName}}</span></button>
-    </div>
+         </select>
+     </div>
+     <!--<div class="form-group mb-3 row">-->
+         <!--<label class="form-label">Default option text</label>-->
+         <!--<input type="text" name="placeholder" class="form-control" value="{{placeholder}}"/>-->
+         <!--<p class="form-text">-->
+             <!--Shows all objects if selected-->
+         <!--</p>-->
+     <!--</div>-->
+     <div class="form-group mb-3 ">
+         <label class="form-label">Options</label>
+         <textarea name="options" class="form-control" rows="5">{{#each options}}{{label}}:{{value}}&#13;&#10;{{/each}}</textarea>
+         <button style="margin-top: 7px;" class="btn btn-outline-secondary  btn-sm mapsvg-filter-insert-options">Insert options from <span class="mapsvg-filter-param-name">{{parameterName}}</span></button>
+     </div>
 
 
-    <div class="form-group mb-3 ">
-        <label class="form-label">Help</label>
-        <textarea name="help" class="form-control">{{help}}</textarea>
-    </div>
+     <div class="form-group mb-3 ">
+         <label class="form-label">Help</label>
+         <textarea name="help" class="form-control">{{help}}</textarea>
+     </div>
 
-    <div class="form-group mb-3 ">
-        <button class="btn btn-outline-secondary  mapsvg-remove"><i class="bi bi-trash"></i> Remove</button>
-    </div>
+     <div class="form-group mb-3 ">
+         <button class="btn btn-outline-secondary  mapsvg-remove"><i class="bi bi-trash"></i> Remove</button>
+     </div>
 </script>
 
 <script type="text/x-handlebars-template" id="mapsvg-data-tmpl-checkboxes-control">
@@ -139,39 +139,40 @@
   class="bi bi-trash"></i> Remove</button> </div>
 </script>
 <script type="text/x-handlebars-template" id="mapsvg-filters-tmpl-checkboxes-view">
-    <div class="form-group mb-3  mapsvg-checkbox-group">
-        <label class="col-sm-3 col-form-label row mapsvg-filter-label">{{label}}</label>
+  <div class="form-group mb-3  mapsvg-checkbox-group">
+      <label class="col-sm-3 col-form-label row mapsvg-filter-label">{{label}}</label>
 
-        <div class="col-sm-9">
-            {{#each options}}
-                <div class="checkbox">
-                    <input class="form-check-input" type="checkbox" name="{{../parameterNameShort}}[]" value="{{value}}" {{#ifeq value ../value}}checked{{/ifeq}} data-parameter-name="{{../parameterNameShort}}">
-                    <label class="form-check-label">
-                             {{label}}
-                    </label>
-                </div>
-            {{/each}}
-            <p class="form-text">{{help}}</p>
-        </div>
-    </div>
+      <div class="col-sm-9">
+          {{#each options}}
+              <div class="checkbox">
+                  <input id="checkbox-{{../parameterNameShort}}-{{value}}" class="form-check-input" type="checkbox" name="{{../parameterNameShort}}[]" value="{{value}}" {{#ifeq value ../value}}checked{{/ifeq}} data-parameter-name="{{../parameterNameShort}}">
+                  <label class="form-check-label" for="checkbox-{{../parameterNameShort}}-{{value}}">
+                           {{label}}
+                  </label>
+              </div>
+          {{/each}}
+          <p class="form-text">{{help}}</p>
+      </div>
+  </div>
 </script>
+
 <script type="text/x-handlebars-template" id="mapsvg-data-tmpl-checkboxes-view">
- <div class="form-group mb-3 row mapsvg-checkbox-group">
-        <label class="col-sm-3 col-form-label mapsvg-filter-label">{{label}}</label>
+  <div class="form-group mb-3 row mapsvg-checkbox-group">
+         <label class="col-sm-3 col-form-label mapsvg-filter-label">{{label}}</label>
 
-        <div class="col-sm-9">
-            {{#each options}}
-                <div class="checkbox">
-                    <input class="form-check-input" type="checkbox" name="{{../name}}[]" value="{{value}}" {{#ifeq value ../value}}checked{{/ifeq}} data-parameter-name="{{../name}}">
+         <div class="col-sm-9">
+             {{#each options}}
+                 <div class="checkbox">
+                     <input id="{{../name}}-{{value}}" class="form-check-input" type="checkbox" name="{{../name}}[]" value="{{value}}" {{#ifeq value ../value}}checked{{/ifeq}} data-parameter-name="{{../name}}">
 
-                    <label class="form-check-label">
-                        {{label}}
-                    </label>
-                </div>
-            {{/each}}
-            <p class="form-text">{{help}}</p>
-        </div>
-    </div>
+                     <label class="form-check-label" for="{{../name}}-{{value}}">
+                         {{label}}
+                     </label>
+                 </div>
+             {{/each}}
+             <p class="form-text">{{help}}</p>
+         </div>
+     </div>
 </script>
 
 <script type="text/x-handlebars-template" id="mapsvg-data-tmpl-colorpicker-view">
@@ -228,7 +229,7 @@
        </p>
    </div>
    <div class="form-group mb-3">
-       <label class="form-label">What field to filter by</label>
+       <label class="form-label">Apply filter to the field</label>
        <input type="text" class="form-control" value="Location" disabled="disabled"/>
    </div>
 
@@ -885,31 +886,31 @@
   bi-trash"></i> Remove</button> </div>
 </script>
 <script type="text/x-handlebars-template" id="mapsvg-filters-tmpl-radio-view">
- <div class="form-group mb-3 ">
-        <label class="col-sm-3 col-form-label mapsvg-filter-label">{{label}}</label>
+  <div class="form-group mb-3 ">
+         <label class="col-sm-3 col-form-label mapsvg-filter-label">{{label}}</label>
 
-        <div class="col-sm-9">
-            {{#if placeholder}}
-                <div class="radio">
-                    <input class="form-check-input" type="radio" name="{{parameterNameShort}}" value="" {{#ifeq value ../value}}checked{{/ifeq}} data-parameter-name="{{parameterNameShort}}">
-                    <label class="form-check-label">
+         <div class="col-sm-9">
+             {{#if placeholder}}
+                 <div class="radio">
+                     <input id="radio-{{../parameterNameShort}}" class="form-check-input" type="radio" name="{{parameterNameShort}}" value="" {{#ifeq value ../value}}checked{{/ifeq}} data-parameter-name="{{parameterNameShort}}">
+                     <label class="form-check-label" for="radio-{{../parameterNameShort}}">
+                         {{placeholder}}
+                     </label>
+                 </div>
+             {{/if}}
+             {{#each options}}
+                 <div class="radio">
+                     <input id="radio-{{../parameterNameShort}}-{{value}}" class="form-check-input" type="radio" name="{{../parameterNameShort}}" value="{{value}}" {{#ifeq value ../value}}checked{{/ifeq}} data-parameter-name="{{../parameterNameShort}}">
 
-                        {{placeholder}}
-                    </label>
-                </div>
-            {{/if}}
-    {{#each options}}
-                <div class="radio">
-                    <input class="form-check-input" type="radio" name="{{../parameterNameShort}}" value="{{value}}" {{#ifeq value ../value}}checked{{/ifeq}} data-parameter-name="{{../parameterNameShort}}">
-
-                    <label class="form-check-label">
-                         {{label}}
-                    </label>
-                </div>
-            {{/each}}
-            <p class="form-text">{{help}}</p>
-    </div>
+                     <label class="form-check-label" for="radio-{{../parameterNameShort}}-{{value}}">
+                          {{label}}
+                     </label>
+                 </div>
+             {{/each}}
+             <p class="form-text">{{help}}</p>
+     </div>
 </script>
+
 <script type="text/x-handlebars-template" id="mapsvg-data-tmpl-radio-view">
   <div class="form-group mb-3 row {{#unless visible}}mapsvg-hidden{{/unless}}">
         <label class="col-sm-3 col-form-label with-name">{{label}} <div class="field-name">{{_name}}</div></label>
@@ -981,7 +982,7 @@
         </p>
     </div>
     <div class="form-group mb-3">
-        <label class="form-label">What field to filter by</label>
+        <label class="form-label">Apply filter to the field</label>
         <select class="form-control mapsvg-select2" name="parameterName" data-live="change">
             <option value="">...</option>
             {{#if external.regionFieldsFilterable}}
@@ -999,7 +1000,13 @@
                 </optgroup>
             {{/if}}
         </select>
+        <!-- START filters_posts -->
+        <!-- END REPLACE <div style="margin-top: 15px;">
+            {{premiumFeatureAlert "WordPress Post fields, taxonomies and meta fields are availble in Plus / Pro / Elite plans"}}
+            </div>
+         -->
     </div>
+
     <div class="form-group mb-3">
         <label class="form-label">Placeholder</label>
         <input type="text" name="placeholder" class="form-control" value="{{placeholder}}"/>
@@ -1018,7 +1025,6 @@
         <textarea class="form-control" name="options" rows="5">{{#each options}}{{label}}:{{value}}&#13;&#10;{{/each}}</textarea>
         <button style="margin-top: 7px;" class="btn btn-outline-secondary  btn-sm mapsvg-filter-insert-options">Insert options from <span class="mapsvg-filter-param-name">{{parameterName}}</span></button>
     </div>
-
 
     <div class="form-group mb-3 ">
         <label class="form-label">Help</label>
@@ -1058,7 +1064,7 @@
               <label class="col-sm-3 col-form-label mapsvg-filter-label">{{label}}</label>
           {{/if}}
           <div {{#if label}}class="col-sm-9"{{/if}} {{#unless label}}class="col-xs-12"{{/unless}}>
-              <select name="{{parameterNameShort}}" {{#if multiselect}}multiple="multiple"{{/if}} class="form-control" style="width: 100%;" data-parameter-name="{{parameterNameShort}}">
+              <select name="{{parameterNameShort}}{{#if multiselect}}[]{{/if}}" {{#if multiselect}}multiple="multiple"{{/if}} class="form-control" style="width: 100%;" data-parameter-name="{{parameterNameShort}}">
                     {{#if multiselect}}
                       {{#each options}}
                           {{#ifnoteq value ''}}
@@ -1123,34 +1129,102 @@
     </div>
 </script>
 <script type="text/x-handlebars-template" id="mapsvg-data-tmpl-status-control">
-  <div class="form-group mb-3 "> <label class="form-label">Label</label> <input type="text"
-  class="form-control" name="label" value="{{label}}" autocomplete="off" /> </div> <div
-  class="form-group mb-3 "> <label class="form-label">Name</label> <input type="text"
-  disabled="disabled" class="form-control" value="status" autocomplete="off" /> </div> <div
-  class="form-group mb-3 "> <label class="form-label">Status list</label> <table class="table
-  table-condensed"> <thead> <tr> <th style="width: 25%;">Label</th> <th style="width:
-  25%;">Value</th> <th style="width: 25%;">Region color</th> <th>Disable region</th> </tr> </thead>
-  <tbody>
-  {{#each options}}
-    <tr class="mapsvg-edit-status-row"> <td> <input type="text" autocomplete="off"
-    data-param="label" data-array="true" name="options" class="form-control
-    mapsvg-edit-status-label" value="{{label}}" /> </td> <td> <input type="text" autocomplete="off"
-    data-param="value" data-array="true" name="options[{{@index}}][value]" class="form-control"
-    value="{{value}}" /> </td> <td> <div class="input-group cpicker"> <span
-    class="input-group-text"><i></i></span> <input type="text" autocomplete="off" data-param="color"
-    data-array="true" class=" form-control" name="options[{{@index}}][color]" value="{{color}}"
-    data-live="change"/> </div> </td> <td> <div class="btn-group" data-toggle="buttons"> <input
-    type="checkbox" data-param="disabled" data-array="true" class=" btn-check region_disable
-    mapsvg-region-disabled" name="options[{{@index}}][disabled]"
-    {{#if disabled}}checked{{/if}}
-    /> <label class="btn btn-outline-secondary form-check-label toggle-tooltip" title="Disable" > <i
-    class="bi bi-ban"></i> </label> </div> </td> </tr>
-  {{/each}}
-  </tbody> </table> </div> </div> <div class="form-group mb-3 "> <label
-  class="form-label">Help</label> <textarea class="form-control" name="help">{{help}}</textarea>
-  </div> <div class="form-group mb-3 "> <button class="btn btn-outline-secondary mapsvg-remove"><i
-  class="bi bi-trash"></i> Remove</button> </div>
+  <div class="form-group mb-3">
+    <label class="form-label">Label</label>
+    <input type="text" class="form-control" name="label" value="{{label}}" autocomplete="off" />
+  </div>
+
+  <div class="form-group mb-3">
+    <label class="form-label">Name</label>
+    <input type="text" disabled="disabled" class="form-control" value="status" autocomplete="off" />
+  </div>
+
+  <div class="form-group mb-3">
+    <label class="form-label">Status list</label>
+    <table class="table table-condensed">
+      <thead>
+        <tr>
+          <th style="width: 25%;">Label</th>
+          <th style="width: 25%;">Value</th>
+          <th style="width: 25%;">Region color</th>
+          <th>Disable region</th>
+        </tr>
+      </thead>
+      <tbody>
+        {{#each options}}
+          <tr class="mapsvg-edit-status-row">
+            <td>
+              <input
+                type="text"
+                autocomplete="off"
+                data-param="label"
+                data-array="true"
+                name="options"
+                class="form-control mapsvg-edit-status-label"
+                value="{{label}}"
+              />
+            </td>
+            <td>
+              <input
+                type="text"
+                autocomplete="off"
+                data-param="value"
+                data-array="true"
+                name="options[{{@index}}][value]"
+                class="form-control"
+                value="{{value}}"
+              />
+            </td>
+            <td>
+              <div class="input-group cpicker">
+                <span class="input-group-text"><i></i></span>
+                <input
+                  type="text"
+                  autocomplete="off"
+                  data-param="color"
+                  data-array="true"
+                  class="form-control"
+                  name="options[{{@index}}][color]"
+                  value="{{color}}"
+                  data-live="change"
+                />
+              </div>
+            </td>
+            <td>
+              <div class="btn-group" data-toggle="buttons">
+                <input
+                  type="checkbox"
+                  data-param="disabled"
+                  data-array="true"
+                  class="btn-check region_disable mapsvg-region-disabled"
+                  name="options[{{@index}}][disabled]"
+                  {{#if disabled}}checked{{/if}}
+                />
+                <label class="btn btn-outline-secondary form-check-label toggle-tooltip" title="Disable">
+                  <i class="bi bi-ban"></i>
+                </label>
+              </div>
+            </td>
+          </tr>
+        {{/each}}
+      </tbody>
+    </table>
+  </div>
+
+
+
+  <div class="form-group mb-3">
+    <label class="form-label">Help</label>
+    <textarea class="form-control" name="help">{{help}}</textarea>
+  </div>
+
+  <div class="form-group mb-3">
+    <button class="btn btn-outline-secondary mapsvg-remove">
+      <i class="bi bi-trash"></i> Remove
+    </button>
+  </div>
 </script>
+
 <script type="text/x-handlebars-template" id="mapsvg-edit-status-row">
   <tr class="mapsvg-edit-status-row"> <td> <input type="text" autocomplete="off" data-param="label"
   data-array="true" class="form-control mapsvg-edit-status-label" value="" /> </td> <td> <input

@@ -25,7 +25,15 @@ export type ApiEndpointName =
 
 export type ApiEndpoints = ArrayIndexed<ApiEndpoint>
 
-export type SchemaType = "object" | "post" | "api" | "schema" | "region" | "map"
+export type SchemaType =
+  | "object"
+  | "post"
+  | "api"
+  | "schema"
+  | "region"
+  | "map"
+  | "token"
+  | "postType"
 export interface SchemaOptions {
   id?: number
   type?: SchemaType
@@ -36,7 +44,7 @@ export interface SchemaOptions {
   apiBaseUrl?: string
   authorization?: AuthorizationCredentials
   objectNameSingular: string
-  objectNamePlural: string
+  objectNamePlural?: string
   strict?: boolean
   remote?: boolean
 }
@@ -60,6 +68,7 @@ function getDefaultApiEndpoints(type: SchemaType): ApiEndpoint[] {
       { url: "/objects/%name%/[:id]", method: "DELETE", name: "delete" },
       { url: "/objects/%name%/[:id]/import", method: "POST", name: "import" },
       { url: "/objects/%name%", method: "DELETE", name: "clear" },
+      { url: "/objects/%name%/[:id]/distinct/[:fieldName]", method: "GET", name: "distinct" },
     ]
   } else if (type === "region") {
     return [
@@ -69,6 +78,7 @@ function getDefaultApiEndpoints(type: SchemaType): ApiEndpoint[] {
       { url: "/regions/%name%/[:id]", method: "PUT", name: "update" },
       { url: "/regions/%name%/[:id]/import", method: "POST", name: "import" },
       { url: "/regions/%name%/[:id]", method: "DELETE", name: "delete" },
+      { url: "/regions/%name%/[:id]/distinct/[:fieldName]", method: "GET", name: "distinct" },
     ]
   }
   return []

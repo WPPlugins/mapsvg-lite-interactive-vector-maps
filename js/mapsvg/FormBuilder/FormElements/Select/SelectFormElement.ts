@@ -59,7 +59,6 @@ export class SelectFormElement extends FormElement {
   setEventHandlers() {
     super.setEventHandlers()
 
-    // TODO: check about multiselect
     $(this.inputs.select).on("change", (e) => {
       if (this.multiselect) {
         // Comment by Roman: AirBNB JS guide suggest using a spread operator:

@@ -60,7 +60,7 @@ class Router
 
 			
 
-
+			$this->registerPostTypesRoutes();
 		});
 
 		add_filter('rest_pre_serve_request', array($this, 'add_nocache_headers'), 11, 4);
@@ -271,26 +271,8 @@ class Router
 		));
 		register_rest_route('mapsvg/v1', $baseRoute . '/(?P<id>.+)', array(
 			array(
-				'methods' => 'GET',
-				'callback' => '\MapSVG\RegionsController::get',
-				'permission_callback' => function () {
-					return true;
-				}
-			)
-		));
-		register_rest_route('mapsvg/v1', $baseRoute . '/(?P<id>.+)', array(
-			array(
 				'methods' => 'PUT',
 				'callback' => '\MapSVG\RegionsController::update',
-				'permission_callback' => function () {
-					return current_user_can('edit_posts');
-				}
-			)
-		));
-		register_rest_route('mapsvg/v1', $baseRoute . '/(?P<id>.+)', array(
-			array(
-				'methods' => 'DELETE',
-				'callback' => '\MapSVG\RegionsController::delete',
 				'permission_callback' => function () {
 					return current_user_can('edit_posts');
 				}
@@ -311,6 +293,33 @@ class Router
 				'callback' => '\MapSVG\RegionsController::import',
 				'permission_callback' => function () {
 					return current_user_can('edit_posts');
+				}
+			)
+		));
+		register_rest_route('mapsvg/v1', $baseRoute . '/distinct/(?P<_field_name>.+)', array(
+			array(
+				'methods' => 'GET',
+				'callback' => '\MapSVG\RegionsController::getDistinctValues',
+				'permission_callback' => function () {
+					return current_user_can('edit_posts');
+				}
+			)
+		));
+		register_rest_route('mapsvg/v1', $baseRoute . '/(?P<id>.+)', array(
+			array(
+				'methods' => 'DELETE',
+				'callback' => '\MapSVG\RegionsController::delete',
+				'permission_callback' => function () {
+					return current_user_can('edit_posts');
+				}
+			)
+		));
+		register_rest_route('mapsvg/v1', $baseRoute . '/(?P<id>[^/]+)', array(
+			array(
+				'methods' => 'GET',
+				'callback' => '\MapSVG\RegionsController::get',
+				'permission_callback' => function () {
+					return true;
 				}
 			)
 		));
@@ -377,6 +386,15 @@ class Router
 			array(
 				'methods' => 'POST',
 				'callback' => '\MapSVG\ObjectsController::import',
+				'permission_callback' => function () {
+					return current_user_can('edit_posts');
+				}
+			)
+		));
+		register_rest_route('mapsvg/v1', $baseRoute . '/distinct/(?P<_field_name>.+)', array(
+			array(
+				'methods' => 'GET',
+				'callback' => '\MapSVG\ObjectsController::getDistinctValues',
 				'permission_callback' => function () {
 					return current_user_can('edit_posts');
 				}
@@ -546,4 +564,56 @@ class Router
 
 	
 	
+
+	public function registerPostTypesRoutes()
+	{
+		$baseRoute = '/post-types/';
+		register_rest_route('mapsvg/v1', $baseRoute, array(
+			array(
+				'methods' => 'GET',
+				'callback' => '\MapSVG\PostTypesController::index',
+				'permission_callback' => function () {
+					return true;
+					// return current_user_can('edit_posts');
+				}
+			)
+		));
+		register_rest_route('mapsvg/v1', $baseRoute . '(?P<_post_type>[a-zA-Z0-9_-]+)', array(
+			array(
+				'methods' => 'GET',
+				'callback' => '\MapSVG\PostTypesController::get',
+				'permission_callback' => function () {
+					return true;
+					return current_user_can('edit_posts');
+				}
+			)
+		));
+		register_rest_route('mapsvg/v1', $baseRoute . '(?P<_post_type>[a-zA-Z0-9_-]+)/field/(?P<_field_name>[a-zA-Z0-9_-]+)', array(
+			array(
+				'methods' => 'GET',
+				'callback' => '\MapSVG\PostTypesController::getFieldValues',
+				'permission_callback' => function () {
+					return true;
+				}
+			)
+		));
+		register_rest_route('mapsvg/v1', $baseRoute . '(?P<_post_type>[a-zA-Z0-9_-]+)/taxonomy/(?P<_taxonomy_name>[a-zA-Z0-9_-]+)', array(
+			array(
+				'methods' => 'GET',
+				'callback' => '\MapSVG\PostTypesController::getTaxonomyValues',
+				'permission_callback' => function () {
+					return true;
+				}
+			)
+		));
+		register_rest_route('mapsvg/v1', $baseRoute . '(?P<_post_type>[a-zA-Z0-9_-]+)/meta/(?P<_meta_name>[a-zA-Z0-9_-]+)', array(
+			array(
+				'methods' => 'GET',
+				'callback' => '\MapSVG\PostTypesController::getMetaValues',
+				'permission_callback' => function () {
+					return true;
+				}
+			)
+		));
+	}
 }

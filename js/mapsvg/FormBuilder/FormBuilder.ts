@@ -1,6 +1,6 @@
 import { ObjectWithEvents } from "@/Core/Controller"
 import { mapsvgCore } from "@/Core/Mapsvg"
-import { ucfirst } from "@/Core/Utils"
+import { getNestedValue, ucfirst } from "@/Core/Utils"
 import { ArrayIndexed } from "../Core/ArrayIndexed"
 import { EventWithData, Events } from "../Core/Events"
 import { ResizeSensor } from "../Core/ResizeSensor"
@@ -173,7 +173,9 @@ export class FormBuilder {
     )
   }
 
-  init() {
+  async init() {
+    await this.formElementFactory.init()
+
     if (!mapsvgCore.templatesLoaded[this.template]) {
       this.loadTemplates(() => this.init())
       return
@@ -458,9 +460,10 @@ export class FormBuilder {
     this.schema.getFields().forEach((field) => {
       const formElement = <FormElement>this.formElements.get(field.name)
       if (formElement) {
-        if (typeof data[field.name] !== "undefined") {
-          if (formElement.getValue() !== data[field.name]) {
-            formElement.setValue(data[field.name])
+        const value = getNestedValue(data, field.name)
+        if (typeof value !== "undefined") {
+          if (formElement.getValue() !== value) {
+            formElement.setValue(value)
           }
         } else {
           formElement.setValue(null)
@@ -622,9 +625,9 @@ export class FormBuilder {
     this.events.trigger(FormBuilderEvents.AFTER_LOAD, { formBuilder: this, data: this.getData() })
   }
 
-  updateExtraParamsInFormElements() {
+  async updateExtraParamsInFormElements() {
     this.formElements.forEach((formElement) => {
-      formElement.setExternal(this.formElementFactory.getExtraParams())
+      formElement.setExternal(this.formElementFactory.extraParams)
       if (formElement.type === "location") {
         formElement.redraw()
       }
@@ -633,70 +636,6 @@ export class FormBuilder {
 
   deleteField(formElement: FormElement) {
     this.formElements.delete(formElement.name)
-  }
-
-  getExtraParams() {
-    const databaseFields = []
-    this.mapsvg.objectsRepository
-      .getSchema()
-      .getFields()
-      .forEach(function (obj) {
-        if (
-          obj.type == "text" ||
-          obj.type == "region" ||
-          obj.type == "textarea" ||
-          obj.type == "post" ||
-          obj.type == "select" ||
-          obj.type == "radio" ||
-          obj.type == "checkbox"
-        ) {
-          if (obj.type == "post") {
-            databaseFields.push("Object.post.post_title")
-          } else {
-            databaseFields.push("Object." + obj.name)
-          }
-        }
-      })
-    let databaseFieldsFilterableShort = []
-    databaseFieldsFilterableShort = this.mapsvg.objectsRepository
-      .getSchema()
-      .getFields()
-      .filter(function (obj) {
-        return obj.type == "select" || obj.type == "radio" || obj.type == "region"
-      })
-      .map(function (obj) {
-        return obj.name
-      })
-    let markerFieldsShort = []
-    markerFieldsShort = databaseFieldsFilterableShort.filter(
-      (o) => o.type === "select" || o.type === "radio",
-    )
-    const regionFields = this.mapsvg.regionsRepository
-      .getSchema()
-      .getFields()
-      .map(function (obj) {
-        if (
-          obj.type == "status" ||
-          obj.type == "text" ||
-          obj.type == "textarea" ||
-          obj.type == "post" ||
-          obj.type == "select" ||
-          obj.type == "radio" ||
-          obj.type == "checkbox"
-        ) {
-          if (obj.type == "post") {
-            return "Region.post.post_title"
-          } else {
-            return "Region." + obj.name
-          }
-        }
-      })
-    return {
-      databaseFields: databaseFields,
-      databaseFieldsFilterableShort: databaseFieldsFilterableShort,
-      regionFields: regionFields,
-      markerFieldsShort: markerFieldsShort,
-    }
   }
 
   addField(formElement: FormElementTypes.FormElementInterface) {
