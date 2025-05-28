@@ -3,7 +3,7 @@ Contributors: oyatek
 Tags: map, store locator, google maps, floorplan, image map
 Requires at least: 5.0
 Tested up to: 6.8
-Stable tag: 8.6.4
+Stable tag: 8.6.5
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -221,6 +221,10 @@ MapSVG Premium has an embedded CSV editor, which makes style editing more comfor
 
 = 8.6.4 ==
 * Fix loading of different kinds of data sources
+
+= 8.6.5 ==
+* Fixed XSS vulnerability
+* Fixed SVG file copy vulnerability
 
 
 == Upgrade Notice ==

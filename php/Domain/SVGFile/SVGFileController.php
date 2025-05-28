@@ -60,6 +60,8 @@ class SVGFileController extends Controller
 		$files = $request->get_file_params();
 		$filesRepo = new SVGFileRepository();
 		$file = new SVGFile($files['file']);
+		// Remove JS scripts from the SVG file
+		$file->sanitize();
 		$file = $filesRepo->create($file);
 		return self::render(array('file' => array(
 			'name' => $file->name,
