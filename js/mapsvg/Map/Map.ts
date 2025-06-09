@@ -5783,7 +5783,7 @@ export class MapSVGMap {
     if (this.isLinkClicked(e)) {
       const htmlLinkElement = $(e.target).is("a") ? e.target : $(e.target).closest("a")[0]
       const link = $(htmlLinkElement)
-      const href = link.attr("href")
+      const href = link.attr("href") || link.attr("xlink:href")
 
       // Check if it's an external link
       if (href && href.startsWith("http")) {

@@ -3,7 +3,7 @@ Contributors: oyatek
 Tags: map, store locator, google maps, floorplan, image map
 Requires at least: 5.0
 Tested up to: 6.8
-Stable tag: 8.6.5
+Stable tag: 8.6.6
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -133,6 +133,10 @@ You can - but only in the Premium version.
 In the free version, you can use your WP theme's CSS file to customize the looks of the map.
 MapSVG Premium has an embedded CSV editor, which makes style editing more comfortable, because you can see the changes you make in real-time.
 
+= How can I report a security bug? =
+
+You can report security bugs through the Patchstack Vulnerability Disclosure Program. The Patchstack team helps validate, triage and handle any security vulnerabilities. [Report a security vulnerability.](https://patchstack.com/database/vdp/4b4b7989-18ec-4cef-82a4-c2225e5fceef)
+
 == Changelog ==
 
 = 8.5.17 =
@@ -225,6 +229,9 @@ MapSVG Premium has an embedded CSV editor, which makes style editing more comfor
 = 8.6.5 ==
 * Fixed XSS vulnerability
 * Fixed SVG file copy vulnerability
+
+= 8.6.6 ==
+* Fixed post title being rendered as plain text (in popovers / details)
 
 
 == Upgrade Notice ==

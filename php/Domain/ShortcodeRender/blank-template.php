@@ -75,7 +75,7 @@
             <?php if (strlen($title) > 29 && !isset($_GET["mapsvg_shortcode"])) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended, WordPress.Security.NonceVerification.Missing
             ?>
                 <header class="entry-header page-header">
-                    <?php echo esc_html($title); ?>
+                    <?php echo $title; ?>
                 </header>
             <?php } ?>
 
