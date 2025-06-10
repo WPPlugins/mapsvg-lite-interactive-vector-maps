@@ -514,4 +514,34 @@ class Map extends Model implements \JsonSerializable
 			$this->getRegions()->createOrUpdateAll($changedRegions);
 		}
 	}
+
+	/**
+	 * Scans $this->templates for shortcode usages and returns an array of unique shortcode names.
+	 * Matches patterns like:
+	 *   {{shortcode "[shortcodeName ...]"}}
+	 *   {{shortcode_inline '[shortcodeName ...]'}}
+	 *   {{shortcode `[...]`}}
+	 * Handles single, double, or backtick quotes and variable whitespace.
+	 *
+	 * @return array
+	 */
+	public function getShortcodeNamesFromTemplates()
+	{
+		$shortcodeNames = [];
+		if (!isset($this->options['templates']) || !is_array($this->options['templates'])) {
+			return $shortcodeNames;
+		}
+		$pattern = '/\{\{\s*(shortcode|shortcode_inline)\s+([\"\'`])\s*\[\s*([a-zA-Z0-9_\-]+)\b.*?\]\s*\2\s*\}\}/s';
+		foreach ($this->options['templates'] as $template) {
+			if (!is_string($template)) {
+				continue;
+			}
+			if (preg_match_all($pattern, $template, $matches)) {
+				foreach ($matches[3] as $shortcodeName) {
+					$shortcodeNames[] = $shortcodeName;
+				}
+			}
+		}
+		return array_values(array_unique($shortcodeNames));
+	}
 }

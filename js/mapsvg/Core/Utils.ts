@@ -304,7 +304,7 @@ export const geocode = (query, callback) => {
 /**
  * Converts a string to a function.
  * @param string
- * @returns {function|object} Function or object {error: "error text"}
+ * @returns {function|object} Function or object `{error: "error text"}`
  */
 export function functionFromString(string: string): SyntaxError | TypeError {
   let func

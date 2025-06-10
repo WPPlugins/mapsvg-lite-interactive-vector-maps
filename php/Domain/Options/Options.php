@@ -11,7 +11,7 @@ class Options
 {
 
     static $options;
-    static $protected = [];
+    static $protected = ["allowed_shortcodes"];
     static $cache = [];
 
     private static function setCache($optionsOrKey, $value = null)
@@ -138,7 +138,7 @@ class Options
         if (in_array($field, ['seen_whats_new', 'debug', 'chatConsentAccepted'])) {
             $value = (bool)$value;
             return $value;
-        } elseif (in_array($field, ['mappable_post_types'])) {
+        } elseif (in_array($field, ['mappable_post_types', 'allowed_shortcodes'])) {
             return json_decode($value ? $value : '', true);
         } else {
             return $value;
@@ -146,7 +146,8 @@ class Options
     }
     public static function encodeValue($field, $value)
     {
-        if ($field === 'mappable_post_types') {
+        if ($field === 'mappable_post_types' || $field === 'allowed_shortcodes') {
+            $value = array_unique($value);
             return wp_json_encode($value, JSON_UNESCAPED_UNICODE);
         } else {
             return $value;

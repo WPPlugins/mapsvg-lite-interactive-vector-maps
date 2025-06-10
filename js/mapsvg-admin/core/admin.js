@@ -1063,8 +1063,8 @@ function loadDeps() {
           .fail(function (response) {
             if (response.responseText) {
               response = JSON.parse(response.responseText)
-              if (response && response.data && response.data.error) {
-                $.growl.error({ title: "", message: response.data.error })
+              if (response && response && response.error) {
+                $.growl.error({ title: "", message: response.error })
               }
             }
           })
@@ -1239,6 +1239,7 @@ function loadDeps() {
               type: "text",
               help: "Google Geocoding API is used to convert address to lat/lng coordinates and back.",
             },
+            
           ],
         })
 
@@ -1254,6 +1255,7 @@ function loadDeps() {
           events: {
             save: function (event) {
               const { data, formBuilder } = event.data
+              data.allowed_shortcodes = data.allowed_shortcodes.split(",")
               jQuery.extend(_data.options.options, data)
               _this.updateOptions(data)
               settingsModal.hide()

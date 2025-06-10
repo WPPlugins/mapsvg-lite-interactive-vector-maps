@@ -1,4 +1,7 @@
 <?php
+
+use MapSVG\Options;
+
 if (!class_exists('WP_EX_PAGE_ON_THE_FLY')) {
 	class WP_EX_PAGE_ON_THE_FLY
 	{
@@ -206,7 +209,15 @@ if (isset($_REQUEST['mapsvg_shortcode_inline'])) { // phpcs:ignore WordPress.Sec
 		wp_die('Invalid shortcode parameter');
 	}
 
-	echo do_shortcode($shortcode);
+	$shortcodeName = get_shortcode_name($shortcode);
+
+	$allowedShortcodes = Options::get('allowed_shortcodes');
+	if (!in_array($shortcodeName, $allowedShortcodes)) {
+		echo "Add \"$shortcodeName\" to the allowed shortcodes in the MapSVG settings.";
+	} else {
+		echo do_shortcode($shortcode);
+	}
+
 	exit;
 }
 
@@ -217,6 +228,12 @@ if (isset($_GET['mapsvg_shortcode'])) {  // phpcs:ignore WordPress.Security.Nonc
 
 	// Properly sanitize and unslash the shortcode parameter
 	$shortcode = sanitize_text_field(wp_unslash($_GET['mapsvg_shortcode']));  // phpcs:ignore WordPress.Security.NonceVerification.Recommended, WordPress.Security.NonceVerification.Missing
+	$shortcodeName = get_shortcode_name($shortcode);
+
+	$allowedShortcodes = Options::get('allowed_shortcodes');
+	if (!in_array($shortcodeName, $allowedShortcodes)) {
+		$shortcode = "Add \"$shortcodeName\" to the allowed shortcodes in the MapSVG settings.";
+	}
 
 	// Optional: Add validation
 	if (empty($shortcode)) {
@@ -260,4 +277,19 @@ if (isset($_GET['mapsvg_embed_post'])) {  // phpcs:ignore WordPress.Security.Non
 	$post['slug'] = 'mapsvg_sc';
 
 	new WP_EX_PAGE_ON_THE_FLY($post);
+}
+
+/**
+ * Extracts the shortcode name from a shortcode string.
+ * Example: [my_shortcode attr="value"] => my_shortcode
+ *
+ * @param string $shortcode
+ * @return string|null
+ */
+function get_shortcode_name($shortcode)
+{
+	if (preg_match('/\\[\\s*([a-zA-Z0-9_\\-]+)\\b/', $shortcode, $matches)) {
+		return $matches[1];
+	}
+	return null;
 }

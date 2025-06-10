@@ -3,7 +3,7 @@
 Plugin Name: MapSVG Lite
 Plugin URI: https://mapsvg.com
 Description: Any maps with database integration, filters and search. Use included maps or draw your own. Create vector maps, Google maps, image maps, floor plans, store locators.
-Version: 8.6.6
+Version: 8.6.7
 Requires at least: 5.0
 Requires PHP: 7.4
 Author: Northern Lights Production
@@ -25,7 +25,7 @@ if (!defined('ABSPATH')) exit; // Exit if accessed directly
 define('MAPSVG_API_URL', 'https://mapsvg.com/dashboard/api');
 define('MAPSVG_PLAN', 'mapsvg-lite');
 /** MapSVG version number */
-define('MAPSVG_VERSION', '8.6.6');
+define('MAPSVG_VERSION', '8.6.7');
 /** Prefix for MapSVG tables in the database */
 define('MAPSVG_PREFIX',  'mapsvg6_');
 
@@ -76,15 +76,7 @@ checkDebugMode();
  * Also, debugging can be enabled by adding ?mapsvg_debug=SECRET_KEY to the URL
  */
 
-/**
- * Include the class that renders shortcode on an empty page.
- * Used in MapSVG templates as shown below:
- * {{shortcode '[apple id="123"]'}}
- */
 
-if (isset($_GET['mapsvg_shortcode']) || isset($_GET['mapsvg_shortcode_inline']) || isset($_GET['mapsvg_embed_post'])) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended
-    include(__DIR__ . DIRECTORY_SEPARATOR . 'php' . DIRECTORY_SEPARATOR . 'Domain' . DIRECTORY_SEPARATOR . 'ShortcodeRender' . DIRECTORY_SEPARATOR . 'shortcodes.php');
-}
 
 /**
  * If MAPSVG_RAND == true && MAPSVG_DEBUG == true

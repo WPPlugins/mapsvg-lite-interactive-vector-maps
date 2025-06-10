@@ -2,6 +2,8 @@
 
 namespace MapSVG;
 
+use enshrined\svgSanitize\Sanitizer;
+
 class SVGFile extends File
 {
 	public function __construct($file)
@@ -29,11 +31,17 @@ class SVGFile extends File
 		}
 	}
 
+	/**
+	 *  Remove all <script>...</script> tags (case-insensitive, multiline, greedy)
+	 **/
 	public function sanitize()
 	{
-		// Remove all <script>...</script> tags (case-insensitive, multiline, greedy)
 		if (isset($this->body)) {
-			$this->body = preg_replace('/<script[\s\S]*?<\/script>/i', '', $this->body);
+			$sanitizer = new Sanitizer();
+			$this->body = $sanitizer->sanitize($this->body);
+			if (!$this->body) {
+				throw new \Exception('SVG file sanitization failed', 400);
+			}
 		}
 		return $this;
 	}
