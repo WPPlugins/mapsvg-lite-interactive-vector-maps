@@ -212,6 +212,9 @@ if (isset($_REQUEST['mapsvg_shortcode_inline'])) { // phpcs:ignore WordPress.Sec
 	$shortcodeName = get_shortcode_name($shortcode);
 
 	$allowedShortcodes = Options::get('allowed_shortcodes');
+	if (!$allowedShortcodes) {
+		$allowedShortcodes = array();
+	}
 	if (!in_array($shortcodeName, $allowedShortcodes)) {
 		echo "Add \"$shortcodeName\" to the allowed shortcodes in the MapSVG settings.";
 	} else {

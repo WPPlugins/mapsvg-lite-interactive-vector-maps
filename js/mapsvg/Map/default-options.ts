@@ -480,7 +480,7 @@ const DefaultOptions = {
                   <div class="mapsvg-details-list-item-image">
                     <img src="{{images.0.thumbnail}}" />
                   </div>
-                  <div class="mapsvg-details-list-item-info">    	      
+                <div class="mapsvg-details-list-item-info">    m	      
                     <h6>{{title}}</h6>
                     <p class="mapsvg-details-address">{{location.address.formatted}}</p>   
               <p class="mapsvg-details-category">{{category_text}}</p>                                   

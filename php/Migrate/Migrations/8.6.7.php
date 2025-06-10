@@ -9,8 +9,7 @@ return function () {
     $repo = RepositoryFactory::get("map");
     $maps = $repo->find();
 
-    // Add new option allowed_shortcodes with empty array
-    Options::set('allowed_shortcodes', []);
+    // Add new option allowed_shortcodes with empty array    
 
     $allowedShortcodes = [];
 
@@ -26,5 +25,8 @@ return function () {
     $allowedShortcodes = array_unique($allowedShortcodes);
 
     // Save allowed shortcodes to the database
-    Options::set('allowed_shortcodes', $allowedShortcodes);
+    add_action('init', function ()  use ($allowedShortcodes) {
+        // Safe to call current_user_can(), wp_get_current_user(), etc. here
+        Options::set('allowed_shortcodes', $allowedShortcodes);
+    });
 };
