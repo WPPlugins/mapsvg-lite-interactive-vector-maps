@@ -51,7 +51,7 @@ class Router
 
 			$this->registerGoogleApiRoutes();
 			$this->registerSvgFileRoutes();
-			$this->registerShortcodesRoutes();
+			
 			$this->registerMarkerFileRoutes();
 			
 			$this->registerOptionsRoutes();
@@ -482,19 +482,7 @@ class Router
 		));
 	}
 
-	public function registerShortcodesRoutes()
-	{
-		$baseRoute = '/shortcodes';
-		register_rest_route('mapsvg/v1', $baseRoute . '/(?P<shortcode>.+)', array(
-			array(
-				'methods' => 'GET',
-				'callback' => '\MapSVG\ShortcodesController::get',
-				'permission_callback' => function () {
-					return true;
-				}
-			)
-		));
-	}
+	
 
 	public function registerSvgFileRoutes()
 	{

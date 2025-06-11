@@ -23,31 +23,7 @@
     </div>
 </div>
 
-<?php if (strpos(home_url(), 'demo.mapsvg.com') === false) : ?>
-    <div class="alert alert-info alert-dismissible" role="alert"
-        id="mapsvg-alert-activate" <?php echo (isset($data['options']['purchase_code']) && $data['options']['purchase_code'] ? "style='display:none'" : ""); ?>>
-        <button type="button" class="btn-close close" aria-label="Close"></button>
-        <p style="margin-bottom: 10px; font-size: 14px;">Enter your purchase code from CodeCanyon to enable
-            automatic updates.</p>
-        <form class="form" id="mapsvg-purchase-code-form">
 
-            <div class="row justify-content-start">
-                <div class="col-5">
-                    <input type="text" class="form-control" name="purchase_code" autocomplete="off"
-                        value="<?php echo (isset($data['options']['purchase_code']) ? esc_html($data['options']['purchase_code']) : ''); ?>" />
-                </div>
-                <div class="col-1">
-
-                    <button class="btn btn-primary" id="mapsvg-btn-activate"
-                        data-loading-text="Checking...">
-                        Activate
-                    </button>
-
-                </div>
-            </div>
-        </form>
-    </div>
-<?php endif; ?>
 
 <?php if (isset($data['mapsvg_error'])) { ?>
     <div class="alert alert-danger">

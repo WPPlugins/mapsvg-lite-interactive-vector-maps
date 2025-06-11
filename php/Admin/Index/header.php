@@ -1,7 +1,7 @@
 <div class="mapsvg-dashboard" id="mapsvg-admin">
     <div class="row">
         <div class="col-sm-6">
-            <h1 style="margin-bottom: 20px;">                
+            <h1 style="margin-bottom: 20px;">
                 <span style="text-decoration: none; outline: none; box-shadow: none;">
                     <img src="<?php echo esc_attr(MAPSVG_PLUGIN_RELATIVE_URL); ?>/img/logo.svg" style="height: 25px;" />
                 </span>
