@@ -1,6 +1,7 @@
 <?php
 
 use MapSVG\Options;
+use MapSVG\Shortcode;
 
 if (!class_exists('WP_EX_PAGE_ON_THE_FLY')) {
 	class WP_EX_PAGE_ON_THE_FLY
@@ -17,10 +18,12 @@ if (!class_exists('WP_EX_PAGE_ON_THE_FLY')) {
 		 */
 		function __construct($args)
 		{
-			add_filter('the_posts', array($this, 'fly_page'));
 			$this->args = $args;
 			$this->slug = $args['slug'];
 			$this->post_content = $args['post_content'];
+
+			// Add the filter only for the next query
+			add_filter('the_posts', array($this, 'fly_page'), 10, 2);
 		}
 
 		/**
@@ -29,46 +32,59 @@ if (!class_exists('WP_EX_PAGE_ON_THE_FLY')) {
 		 * @return array
 		 * @author Ohad Raz
 		 */
-		public function fly_page($posts)
+		public function fly_page($posts, $query = null)
 		{
-			global $wp, $wp_query;
-			$page_slug = $this->slug;
+			global $wp;
 
-			//check if user is requesting our fake page
-			if (count($posts) == 0 && (strtolower($wp->request) == $page_slug || (isset($wp->query_vars['page_id']) && ($wp->query_vars['page_id'] == $page_slug)))) {
+			// Only run for the main query and only for our intended slug
+			if (
+				$query && $query->is_main_query() &&
+				count($posts) == 0 &&
+				(strtolower($wp->request) == $this->slug || (isset($wp->query_vars['page_id']) && ($wp->query_vars['page_id'] == $this->slug)))
+			) {
 
-				//create a fake post
-				$post = new stdClass;
-				$post->post_author = 1;
-				$post->post_name = $page_slug;
-				$post->guid = get_bloginfo('wpurl' . '/' . $page_slug);
-				$post->post_title = 'page title';
-				//put your custom content here
-				$post->post_content = $this->post_content; //"Fake Content";
-				//just needs to be a number - negatives are fine
-				$post->ID = -42;
-				$post->post_status = 'static';
-				$post->comment_status = 'closed';
-				$post->ping_status = 'closed';
-				$post->comment_count = 0;
-				//dates may need to be overwritten if you have a "recent posts" widget or similar - set to whatever you want
-				$post->post_date = current_time('mysql');
-				$post->post_date_gmt = current_time('mysql', 1);
+				// Try to find an existing post of type mapsvg_shortcode with this slug
+				$existing = get_posts([
+					'name' => $this->slug,
+					'post_type' => 'mapsvg_shortcode',
+					'post_status' => 'publish',
+					'numberposts' => 1,
+				]);
 
-				$post = (object) array_merge((array) $post, (array) $this->args);
-				$posts = NULL;
-				$posts[] = $post;
 
-				$wp_query->is_page = true;
-				$wp_query->is_singular = true;
-				$wp_query->is_home = false;
-				$wp_query->is_archive = false;
-				$wp_query->is_category = false;
-				unset($wp_query->query["error"]);
-				$wp_query->query_vars["error"] = "";
-				$wp_query->is_404 = false;
+				if ($existing) {
+					$post = $existing[0];
+					// Optionally, update content dynamically
+					$post->post_content = $this->post_content;
+				} else {
+					$admin_users = get_users([
+						'role'    => 'administrator',
+						'orderby' => 'ID',
+						'order'   => 'ASC',
+						'number'  => 1,
+					]);
+					$admin_id = !empty($admin_users) ? $admin_users[0]->ID : 1;
+
+
+					// Create a new post in the DB
+					$post_id = wp_insert_post([
+						'post_title'   => 'MapSVG Shortcode: ' . $this->slug,
+						'post_name'    => $this->slug,
+						'post_type'    => 'mapsvg_shortcode',
+						'post_status'  => 'publish',
+						'post_content' => '',
+						'post_author'  => $admin_id,
+					]);
+					$post = get_post($post_id);
+				}
+
+				// Remove the filter so it doesn't affect other queries
+				remove_filter('the_posts', array($this, 'fly_page'), 10);
+				return [$post];
 			}
 
+			// Remove the filter for all other queries as well
+			remove_filter('the_posts', array($this, 'fly_page'), 10);
 			return $posts;
 		}
 	} //end class
@@ -86,12 +102,12 @@ if (! function_exists('blank_slate_bootstrap')) {
 	function blank_slate_bootstrap()
 	{
 
-		load_plugin_textdomain('blank-slate', false, __DIR__ . '/languages');
+		// load_plugin_textdomain('blank-slate', false, __DIR__ . '/languages');
 
 		// Register the blank slate template
 		blank_slate_add_template(
 			'blank-slate-template.php',
-			esc_html__('Blank Slate', 'mapsvg-lite')
+			'mapsvg-lite'
 			
 		);
 
@@ -189,49 +205,17 @@ add_action('plugins_loaded', 'blank_slate_bootstrap');
 
 function mapsvg_blank_template()
 {
-
 	include("blank-template.php");
-	exit;
-}
-
-function mapsvg_add_jquery()
-{
-	//	wp_enqueue_script('mapsvg', MAPSVG_PLUGIN_URL . 'js/mapsvg/globals.js', array('jquery'), (MAPSVG_RAND?rand():''));
-	//wp_enqueue_script('mapsvg-resize', MAPSVG_PLUGIN_URL . 'js/mapsvg/resize.js', array('jquery'), (MAPSVG_RAND?rand():''));
-}
-
-if (isset($_REQUEST['mapsvg_shortcode_inline'])) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended, WordPress.Security.NonceVerification.Missing
-	// Properly unslash and sanitize the shortcode
-	$shortcode = sanitize_text_field(wp_unslash($_REQUEST['mapsvg_shortcode_inline']));  // phpcs:ignore WordPress.Security.NonceVerification.Recommended, WordPress.Security.NonceVerification.Missing
-
-	// Optional: Additional validation if needed
-	if (empty($shortcode)) {
-		wp_die('Invalid shortcode parameter');
-	}
-
-	$shortcodeName = get_shortcode_name($shortcode);
-
-	$allowedShortcodes = Options::get('allowed_shortcodes');
-	if (!$allowedShortcodes) {
-		$allowedShortcodes = array();
-	}
-	if (!in_array($shortcodeName, $allowedShortcodes)) {
-		echo "Add \"$shortcodeName\" to the allowed shortcodes in the MapSVG settings.";
-	} else {
-		echo do_shortcode($shortcode);
-	}
-
 	exit;
 }
 
 if (isset($_GET['mapsvg_shortcode'])) {  // phpcs:ignore WordPress.Security.NonceVerification.Recommended, WordPress.Security.NonceVerification.Missing
 
-	add_action('wp_enqueue_scripts', 'mapsvg_add_jquery');
 	add_action('template_redirect', 'mapsvg_blank_template');
 
 	// Properly sanitize and unslash the shortcode parameter
 	$shortcode = sanitize_text_field(wp_unslash($_GET['mapsvg_shortcode']));  // phpcs:ignore WordPress.Security.NonceVerification.Recommended, WordPress.Security.NonceVerification.Missing
-	$shortcodeName = get_shortcode_name($shortcode);
+	$shortcodeName = Shortcode::getName($shortcode);
 
 	$allowedShortcodes = Options::get('allowed_shortcodes');
 	if (!in_array($shortcodeName, $allowedShortcodes)) {
@@ -280,19 +264,4 @@ if (isset($_GET['mapsvg_embed_post'])) {  // phpcs:ignore WordPress.Security.Non
 	$post['slug'] = 'mapsvg_sc';
 
 	new WP_EX_PAGE_ON_THE_FLY($post);
-}
-
-/**
- * Extracts the shortcode name from a shortcode string.
- * Example: [my_shortcode attr="value"] => my_shortcode
- *
- * @param string $shortcode
- * @return string|null
- */
-function get_shortcode_name($shortcode)
-{
-	if (preg_match('/\\[\\s*([a-zA-Z0-9_\\-]+)\\b/', $shortcode, $matches)) {
-		return $matches[1];
-	}
-	return null;
 }

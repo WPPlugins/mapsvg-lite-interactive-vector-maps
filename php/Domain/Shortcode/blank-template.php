@@ -14,6 +14,7 @@
         <title><?php wp_title(); ?></title>
     <?php endif; ?>
 
+
     <?php wp_head(); ?>
 
     <style>
@@ -72,7 +73,7 @@
 
         <article id="post-<?php the_ID(); ?>" <?php post_class(); ?>>
             <?php $title = the_title('<h1 class="entry-title">', '</h1>', false); ?>
-            <?php if (strlen($title) > 29 && !isset($_GET["mapsvg_shortcode"])) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended, WordPress.Security.NonceVerification.Missing
+            <?php if ($title && strlen($title) > 29 && !isset($_GET["mapsvg_shortcode"])) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended, WordPress.Security.NonceVerification.Missing
             ?>
                 <header class="entry-header page-header">
                     <?php echo $title; ?>
