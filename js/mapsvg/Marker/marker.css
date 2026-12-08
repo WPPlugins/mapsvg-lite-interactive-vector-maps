@@ -5,6 +5,11 @@
   -o-transition: transform 0.4s;
   transition: transform 0.4s;
 }
+.mapsvg.mapsvg-hide-marker-node .mapsvg-marker,
+.mapsvg.mapsvg-hide-marker-node .mapsvg-marker-label,
+.mapsvg.mapsvg-hide-marker-node .mapsvg-marker-bubble {
+  display: none !important;
+}
 .no-transitions-markers .mapsvg-marker,
 .no-transitions-markers .mapsvg-marker-cluster {
   -webkit-transition: none;
@@ -66,7 +71,7 @@
   margin-top: 3px;
   transform: translateX(-50%);
   pointer-events: none;
-  font-family: "Helvetica", sans-serif;
+  font-family: var(--mapsvg-font-family, Helvetica, Arial, sans-serif);
 }
 
 .mapsvg-marker-label {
@@ -85,4 +90,28 @@
 
 .mapsvg-marker-label:empty {
   display: none;
+}
+.mapsvg-marker-spread {
+  z-index: 3;
+  transition: none;
+}
+.mapsvg-marker-spread-closing {
+  pointer-events: none;
+}
+.mapsvg-marker-spread-source {
+  visibility: hidden;
+  pointer-events: none;
+}
+.mapsvg svg.mapsvg-marker-spread-lines {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+  z-index: 2;
+}
+.mapsvg-marker-spread-lines line {
+  stroke: #666;
+  stroke-width: 1;
 }

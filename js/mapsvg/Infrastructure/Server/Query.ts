@@ -2,6 +2,7 @@ import { cleanObject, deepMerge } from "@/Core/Utils"
 
 interface QueryInterface {
   sort?: Array<{ field: string; order: string }>
+  fields?: string[]
   sortBy?: string
   sortDir?: string
   page?: number
@@ -20,6 +21,7 @@ interface QueryInterface {
  */
 export class Query implements QueryInterface {
   sort?: Array<{ field: string; order: string }>
+  fields?: string[]
   sortBy?: string
   sortDir?: string
   page?: number
@@ -78,6 +80,7 @@ export class Query implements QueryInterface {
       filterout: this.filterout,
       page: this.page,
       sort: this.sort,
+      fields: this.fields,
       perpage: this.perpage,
       lastpage: this.lastpage,
     }
@@ -102,8 +105,9 @@ export class Query implements QueryInterface {
       this.filterout = fields
     }
   }
-  resetFilters(fields?: { [key: string]: string | number }) {
-    this.filters = {}
+  resetFilters(fields?: QueryInterface["filters"]) {
+    this.filters = fields && typeof fields === "object" && !Array.isArray(fields)
+      ? cleanObject(structuredClone(fields)) : {}
     this.setSearch("")
   }
   setFilterField(field: string, value: string | number) {

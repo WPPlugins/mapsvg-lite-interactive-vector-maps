@@ -50,6 +50,7 @@ class Schema extends Model
 	 * @var string | null
 	 */
 	public $apiBaseUrl;
+
 	/**
 	 * @var string
 	 */
@@ -58,6 +59,27 @@ class Schema extends Model
 
 	/** @var string | null */
 	public $postType;
+
+	/** @var string Primary key column name, defaults to 'id' */
+	public $primaryKeyField = 'id';
+
+	/** @var int Whether region linking UI/field is enabled (post schemas) */
+	public $regionSupport = 0;
+
+	/** @var int Whether location/marker UI is enabled (post schemas) */
+	public $markerSupport = 1;
+
+	/**
+	 * Explicit bindings (e.g. SVG elementId ↔ primary key for region schemas).
+	 * @var array|null
+	 */
+	public $bindings;
+
+	/**
+	 * Portable record-validation contract using the zod/json@1 params shape.
+	 * @var array|null
+	 */
+	public $zodSettings;
 
 	private $prevFields = array();
 
@@ -68,6 +90,16 @@ class Schema extends Model
 		if (!isset($data["type"])) {
 			$name = static::getTypeByName($data["name"]);
 			$this->setType($name);
+		}
+		// Retained catalogs may contain the old private template token. Repair
+		// only known local DTO endpoints after all setters/type inference ran.
+		if (in_array($this->type, ['region', 'object'], true)
+			&& is_string($this->name) && preg_match('/\A(?:regions|objects)_[1-9][0-9]*\z/', $this->name)
+			&& empty($this->remote) && is_array($this->apiEndpoints)) {
+			$materialized = \MapSVG\DataLayer\Schema\MapPrivateApiEndpoints::repair(
+				$this->getData(), $this->getDefaultApiBaseUrl()
+			);
+			$this->apiEndpoints = $materialized['apiEndpoints'];
 		}
 	}
 
@@ -87,6 +119,8 @@ class Schema extends Model
 			$schemaType = "map";
 		} elseif (strpos($name, "token") === 0) {
 			$schemaType = "token";
+		} elseif (strpos($name, "import_settings") === 0) {
+			$schemaType = "importSettings";
 		} elseif (strpos($name, "logs") === 0) {
 			$schemaType = "logs";
 		} else {
@@ -104,7 +138,7 @@ class Schema extends Model
 
 	function isLocal()
 	{
-		return $this->type !== "api";
+		return !in_array($this->type, ["api"]);
 	}
 
 	function setType($val)
@@ -134,6 +168,7 @@ class Schema extends Model
 					['url' => "/regions/%name%/[:id]/import", 'method' => "POST", 'name' => "import"],
 					['url' => "/regions/%name%/[:id]", 'method' => "DELETE", 'name' => "delete"],
 				];
+				$this->ensureSvgBinding();
 			}
 
 			foreach ($defaultApiEndpoints as &$endpoint) {
@@ -147,8 +182,7 @@ class Schema extends Model
 
 	private function getDefaultApiBaseUrl()
 	{
-		$base_url = trailingslashit(home_url());
-		return $base_url . 'wp-json/mapsvg/v1/';
+		return get_rest_url(null, 'mapsvg/v1/');
 	}
 
 
@@ -164,7 +198,6 @@ class Schema extends Model
 		}
 		$this->apiBaseUrl = rtrim($url, "/");
 	}
-
 
 	function setObjectNameSingular($name)
 	{
@@ -221,6 +254,152 @@ class Schema extends Model
 	{
 		return $this->name;
 	}
+	public function setRegionSupport($value): void
+	{
+		$this->regionSupport = (int) (bool) $value;
+	}
+
+	public function setMarkerSupport($value): void
+	{
+		$this->markerSupport = (int) (bool) $value;
+	}
+
+	/**
+	 * Default SVG binding for region schemas: match SVG element id to primary key.
+	 *
+	 * @return array
+	 */
+	public static function defaultSvgBindings()
+	{
+		return [
+			'svg' => [
+				'match' => 'elementId',
+				'source' => 'primaryKey',
+			],
+		];
+	}
+
+	/**
+	 * @param array|object|string|null $value
+	 */
+	public function setBindings($value): void
+	{
+		if ($value === null || $value === '') {
+			$this->bindings = null;
+			return;
+		}
+		if (is_string($value)) {
+			$decoded = json_decode($value, true);
+			$value = is_array($decoded) ? $decoded : null;
+		} elseif (is_object($value)) {
+			$value = json_decode(wp_json_encode($value), true);
+		}
+		if (!is_array($value)) {
+			$this->bindings = null;
+			return;
+		}
+		$this->bindings = $value;
+	}
+
+	/**
+	 * @param array|object|string|null $value
+	 */
+	public function setZodSettings($value): void
+	{
+		$this->zodSettings = self::normalizeZodSettings($value);
+	}
+
+	/**
+	 * Validate and normalize the portable zod/json@1 metadata envelope.
+	 *
+	 * @param array|object|string|null $value
+	 * @return array|null
+	 */
+	public static function normalizeZodSettings($value): ?array
+	{
+		if ($value === null || $value === '') {
+			return null;
+		}
+
+		if (is_string($value)) {
+			$decoded = json_decode($value, true);
+			if (json_last_error() !== JSON_ERROR_NONE || !is_array($decoded)) {
+				throw new \InvalidArgumentException(
+					'Invalid zodSettings: expected a JSON object.'
+				);
+			}
+			$value = $decoded;
+		} elseif (is_object($value)) {
+			$value = json_decode(json_encode($value), true);
+		}
+
+		if (!is_array($value)) {
+			throw new \InvalidArgumentException(
+				'Invalid zodSettings: expected an object.'
+			);
+		}
+		if (!array_key_exists('version', $value) || $value['version'] !== 1) {
+			throw new \InvalidArgumentException(
+				'Invalid zodSettings: version must be 1.'
+			);
+		}
+		if (!isset($value['jsonSchema']) || !is_string($value['jsonSchema'])) {
+			throw new \InvalidArgumentException(
+				'Invalid zodSettings: jsonSchema must be a JSON string.'
+			);
+		}
+
+		$jsonSchema = json_decode($value['jsonSchema']);
+		if (json_last_error() !== JSON_ERROR_NONE || !is_object($jsonSchema)) {
+			throw new \InvalidArgumentException(
+				'Invalid zodSettings: jsonSchema must contain a JSON Schema object.'
+			);
+		}
+		if (isset($value['writeValidation']) && $value['writeValidation'] !== 'off') {
+			throw new \InvalidArgumentException(
+				'Invalid zodSettings: writeValidation may only be "off".'
+			);
+		}
+
+		return $value;
+	}
+
+	/**
+	 * Ensure region schemas have bindings.svg (idempotent).
+	 */
+	public function ensureSvgBinding(): void
+	{
+		if ($this->hasExplicitSvgBinding()) {
+			return;
+		}
+		$bindings = is_array($this->bindings) ? $this->bindings : [];
+		$bindings['svg'] = static::defaultSvgBindings()['svg'];
+		$this->bindings = $bindings;
+	}
+
+	/**
+	 * Whether this schema declares an SVG binding (no type fallback).
+	 */
+	public function hasExplicitSvgBinding(): bool
+	{
+		if (!is_array($this->bindings)) {
+			return false;
+		}
+		return !empty($this->bindings['svg']);
+	}
+
+	/**
+	 * Whether this schema is SVG-bound (regions table sync).
+	 * Prefer bindings.svg; fall back to type === region for legacy rows.
+	 */
+	public function hasSvgBinding(): bool
+	{
+		if ($this->hasExplicitSvgBinding()) {
+			return true;
+		}
+		return $this->type === 'region';
+	}
+
 	public function setPostType($postType)
 	{
 		$this->postType = $postType;
@@ -228,6 +407,30 @@ class Schema extends Model
 	public function getPostType()
 	{
 		return $this->postType;
+	}
+
+	/**
+	 * Returns the primary key column name.
+	 * Derives it from the id-type field in the schema, or falls back to the
+	 * explicitly stored primaryKeyField property (default 'id').
+	 *
+	 * @return string
+	 */
+	public function getPrimaryKeyFieldName()
+	{
+		if (!empty($this->fields)) {
+			foreach ($this->fields as $field) {
+				if (isset($field->type) && strtolower($field->type) === 'id') {
+					return $field->name;
+				}
+			}
+		}
+		return $this->primaryKeyField ?: 'id';
+	}
+
+	public function setPrimaryKeyField($name)
+	{
+		$this->primaryKeyField = $name;
 	}
 	public function setTitle($title)
 	{
@@ -269,6 +472,28 @@ class Schema extends Model
 		}
 
 		return true;
+	}
+
+	/** Hidden system fields belong to region storage, regardless of editor input. */
+	public function ensureInternalFields(): void
+	{
+		if ($this->type !== 'region') return;
+		$defaults = json_decode(file_get_contents(__DIR__ . '/../../Core/schema/region.json'), true);
+		foreach ($defaults['fields'] as $definition) {
+			if (empty($definition['protected']) || ($definition['visible'] ?? null) !== false) continue;
+			$fields = array();
+			$found = false;
+			foreach ($this->fields as $field) {
+				if ($field->name === $definition['name']) {
+					if (!$found) $fields[] = $this->formatField((object) $definition);
+					$found = true;
+				} else {
+					$fields[] = $field;
+				}
+			}
+			if (!$found) $fields[] = $this->formatField((object) $definition);
+			$this->fields = $fields;
+		}
 	}
 
 	public function getFieldsOptions()
@@ -328,17 +553,100 @@ class Schema extends Model
 		return null;
 	}
 
+	/**
+	 * Whether a schema field type stores object↔regions links.
+	 * Canonical type is `relation`; `region` is a legacy alias.
+	 */
+	public static function isRelationFieldType($type): bool
+	{
+		return $type === 'region' || $type === 'relation';
+	}
+
+	/**
+	 * @deprecated Prefer {@see isRelationFieldType()}
+	 */
+	public static function isRegionsFieldType($type): bool
+	{
+		return self::isRelationFieldType($type);
+	}
+
+	/**
+	 * Schema fields that store object↔regions links (`[{id, tableName}, …]`).
+	 *
+	 * @return array<object>
+	 */
+	public function getRelationFields(): array
+	{
+		$out = [];
+		if (empty($this->fields)) {
+			return $out;
+		}
+		foreach ($this->fields as $field) {
+			if (self::isRelationFieldType($field->type ?? null)) {
+				$out[] = $field;
+			}
+		}
+		return $out;
+	}
+
 	public function getFieldByType($type)
 	{
 		if (empty($this->fields)) {
 			return null;
 		}
+		$matchRelationAlias = self::isRelationFieldType($type);
 		foreach ($this->fields as $field) {
 			if ($field->type === $type) {
 				return $field;
 			}
+			if ($matchRelationAlias && self::isRelationFieldType($field->type ?? null)) {
+				return $field;
+			}
 		}
 		return null;
+	}
+
+	/**
+	 * Returns the geocoding language for this schema.
+	 *
+	 * Priority:
+	 *  1. location field's own `language` property
+	 *  2. googleMaps.language from any map that references this schema
+	 *  3. 'en' as the final default
+	 */
+	public function getLocationLanguage(): string
+	{
+		$locationField = $this->getFieldByType('location');
+		if ($locationField && !empty($locationField->language)) {
+			return $locationField->language;
+		}
+
+		$maps = new \MapSVG\DataLayer\Store\PluginTableStore('maps');
+		if (!$maps->exists()) {
+			return 'en';
+		}
+
+		$rows = $maps->query(
+			'SELECT options FROM ' . $maps->quotedTable()
+		);
+		foreach ($rows as $row) {
+			$opts = is_string($row['options'])
+				? json_decode($row['options'], true)
+				: (array) $row['options'];
+			if (!is_array($opts)) {
+				continue;
+			}
+			$objName = $opts['database']['schemas']['objects']['name'] ?? '';
+			$regName = $opts['database']['schemas']['regions']['name'] ?? '';
+			if ($objName === $this->name || $regName === $this->name) {
+				$lang = $opts['googleMaps']['language'] ?? '';
+				if (!empty($lang)) {
+					return $lang;
+				}
+			}
+		}
+
+		return 'en';
 	}
 
 	public function renameField($currentName, $newName)

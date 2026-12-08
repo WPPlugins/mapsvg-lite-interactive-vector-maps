@@ -2,7 +2,7 @@
 
 namespace MapSVG;
 
-class ApiDataSource implements DataSourceInterface
+class ApiDataSource
 {
   private $apiClient;
   private $apiEndpoints;
@@ -88,6 +88,11 @@ class ApiDataSource implements DataSourceInterface
   {
     $endpoint = $this->getApiEndpoint("delete", ["id" => $id]);
     return $this->apiClient->delete($endpoint["url"]);
+  }
+
+  public function isUnique(array $criteria): bool
+  {
+    return true;
   }
 
   public function clear()

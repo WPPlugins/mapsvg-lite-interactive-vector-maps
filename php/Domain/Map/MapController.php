@@ -23,6 +23,13 @@ class MapController extends Controller
 		 */
 		$mapsRepository = RepositoryFactory::get("map");
 		$query = new Query($request->get_params());
+		if (!current_user_can('edit_posts')) {
+			$ids = PublicReadAccess::mapIds();
+			if (isset($query->filters['id'])) {
+				$ids = array_values(array_intersect($ids, (array) $query->filters['id']));
+			}
+			$query->filters['id'] = $ids ?: [0];
+		}
 		$maps = $mapsRepository->find($query);
 
 		return self::render($maps);
@@ -43,14 +50,48 @@ class MapController extends Controller
 		$mapsRepository = RepositoryFactory::get("map");
 		$response   = array();
 		$map = $mapsRepository->findById($request['id']);
+		try {
+			if (!AppPublishedVersion::applyRequested($map, $request)) AppDraftPreview::apply($map, $request);
+		} catch (\Throwable $error) {
+			return self::render(['error' => 'Published version not available.'], $error instanceof \InvalidArgumentException ? 400 : 404);
+		}
 
+		if ($map && is_array($map->options) && AppEngine::version($map->options) === 8 && isset($map->options['source'])) {
+            $options = $map->options; $options['source'] = LegacyV8::source($options['source']); $map->setOptions($options);
+        }
 		$response['map'] = $map;
+		$response['globalQueriesEnabled'] = \MapSVG\DataLayer\SavedQuery\GlobalQueriesFeature::isEnabled();
 
+		if (!$map) {
+			return self::render($response, 404);
+		}
+
+		if (!empty($map->optionsBroken) || !is_array($map->options)) {
+			$response['regions'] = ["items" => [], "hasMore" => false];
+			$response['objects'] = ["items" => [], "hasMore" => false];
+			return self::render($response, 200);
+		}
+
+		try {
 
 		$withData = isset($request["withData"]) ? explode(",", $request["withData"]) : false;
 		$loadRegions = $withData && in_array("regions", $withData);
 		$loadObjects = $withData && in_array("objects", $withData);
 
+		// Query-bound row responses carry their own schema; bootstrap has no Collection authority.
+		if (AppEngine::version($map->options) !== 8 && \MapSVG\DataLayer\SavedQuery\GlobalQueriesFeature::isEnabled()) {
+			$response['pageBindings'] = true;
+			foreach (['objects', 'regions'] as $role) {
+				$response[$role] = ['items' => [], 'hasMore' => false];
+				$binding = \MapSVG\DataLayer\SavedQuery\PageBindingQuery::binding($map->options, $role, \MapSVG\DataLayer\SavedQuery\PageBindingSource::defaultPageId($map->options));
+				// Unconverted external v8 providers retain their original browser transport.
+				if (in_array($binding['queryId'], ['getObjects', 'getRegions'], true)) {
+					$legacy = $map->getLegacyBindingRepository($role);
+					if ($legacy && !$legacy->getSchema()->isLocal()) $response[$role]['schema'] = $legacy->getSchema();
+				}
+			}
+			return self::render($response, 200);
+		}
 		$regionsRepo = $map->getRegions();
 		$objectsRepo = $map->getObjects();
 
@@ -58,21 +99,28 @@ class MapController extends Controller
 		 * Get regions & schema
 		 */
 		if ($regionsRepo && $loadRegions) {
-			$sortBy  = (isset($map->options['menu']) && $map->options['menu']['source'] == 'regions' ? (isset($map->options['menu']['sortBy']) ?  $map->options['menu']['sortBy'] : 'id') : (isset($map->options['menu']) && strpos($map->options['source'], 'geo-cal') !== false ? 'title' : 'id'));
-			$sortDir = isset($map->options['menu']) &&  $map->options['menu']['source'] == 'regions' ? (isset($map->options['menu']['sortDirection']) ?  $map->options['menu']['sortDirection'] : 'desc') : 'asc';
-			$sort = [["field" => $sortBy, "order" => $sortDir]];
-
 			$regionsQuery = array(
 				'perpage' => 0,
-				'sortBy'  => (isset($map->options['menu']) && $map->options['menu']['source'] == 'regions' ? (isset($map->options['menu']['sortBy']) ?  $map->options['menu']['sortBy'] : 'id') : (isset($options['menu']) && strpos($map->options['source'], 'geo-cal') !== false ? 'title' : 'id')),
-				"sort" => $sort
+				'sort' => self::legacyBootstrapSort($map->options, 'regions', $regionsRepo->getSchema()),
+				'filters' => array(),
 			);
 			if (isset($map->options['menu']) && isset($map->options['menu']['filterout']) && $map->options['menu']['source'] == 'regions' && !empty($map->options['menu']['filterout']['field'])) {
 				$regionsQuery['filterout'][$map->options['menu']['filterout']['field']] = $map->options['menu']['filterout']['val'];
 			}
+			// Admin editor passes includeOrphans=1 so orphaned rows stay visible for manual data migration.
+			// Front-end omits it → RegionsRepository excludes orphaned=1 by default.
+			if (!empty($request['includeOrphans'])) {
+				$regionsQuery['filters']['includeOrphans'] = 1;
+			}
 
 			if ($regionsRepo) {
-				$response['regions'] = $regionsRepo->find(new Query($regionsQuery));
+				$boundId = AppEngine::version($map->options) !== 8 && \MapSVG\DataLayer\SavedQuery\GlobalQueriesFeature::isEnabled()
+					? \MapSVG\DataLayer\SavedQuery\SavedQueryExecutionService::boundQueryId($map, 'regions') : null;
+				$runtime = array('filterout' => $regionsQuery['filterout'] ?? array());
+				if (!empty($request['includeOrphans'])) $runtime['filters'] = array('includeOrphans' => 1);
+				$response['regions'] = $boundId
+					? self::prefetchBoundQuery($map, 'regions', $boundId, null, $runtime)
+					: $regionsRepo->find(new Query($regionsQuery));
 				$response['regions']["schema"] = $regionsRepo->getSchema();
 			} else {
 				$response['regions'] = ["items" => [], "hasMore" => false];
@@ -91,13 +139,13 @@ class MapController extends Controller
 		if ($objectsRepo && $loadObjects) {
 
 			$dataType = $objectsRepo->getSchema()->type;
-			$sortBy  = (isset($map->options['menu']) && $map->options['menu']['source'] == 'database' ? (isset($map->options['menu']['sortBy']) ?  $map->options['menu']['sortBy'] : 'id') : (isset($map->options['menu']) && strpos($map->options['source'], 'geo-cal') !== false ? 'title' : 'id'));
-			$sortDir = isset($map->options['menu']) &&  $map->options['menu']['source'] == 'database' ? (isset($map->options['menu']['sortDirection']) ?  $map->options['menu']['sortDirection'] : 'desc') : 'asc';
-			$sort = [["field" => $sortBy, "order" => $sortDir]];
-
+			if ($dataType === 'api' && AppEngine::version($map->options) !== 8 && \MapSVG\DataLayer\SavedQuery\GlobalQueriesFeature::isEnabled()
+				&& \MapSVG\DataLayer\SavedQuery\SavedQueryExecutionService::boundQueryId($map, 'objects')) {
+				return self::render(array('error' => 'Global queries require a local collection.'), 409);
+			}
 			$objectsQuery = array(
 				'perpage' => isset($map->options['database']) && isset($map->options['database']['pagination']) && (int)$map->options['database']['pagination']['on'] ? $map->options['database']['pagination']['perpage'] : 0,
-				"sort" => $sort
+				'sort' => self::legacyBootstrapSort($map->options, 'database', $objectsRepo->getSchema()),
 			);
 			if (isset($map->options['menu']) && isset($map->options['menu']['filterout']) && $map->options['menu']['source'] == 'database' && !empty($map->options['menu']['filterout']['field'])) {
 				$objectsQuery['filterout'][$map->options['menu']['filterout']['field']] = $map->options['menu']['filterout']['val'];
@@ -108,7 +156,12 @@ class MapController extends Controller
 				// For API need to request from front-end to be able to use request middleware
 				if ($dataType !== "api") {
 					// Need to keep "objects" generic name here! Because on map load we don't know schema name yet						
-					$response['objects'] = $objectsRepo->find(new Query($objectsQuery));
+					$boundId = AppEngine::version($map->options) !== 8 && \MapSVG\DataLayer\SavedQuery\GlobalQueriesFeature::isEnabled()
+						? \MapSVG\DataLayer\SavedQuery\SavedQueryExecutionService::boundQueryId($map, 'objects') : null;
+					$perpage = (int) ($objectsQuery['perpage'] ?? 0);
+					$response['objects'] = $boundId
+						? self::prefetchBoundQuery($map, 'objects', $boundId, $perpage > 0 ? $perpage : null, array('filterout' => $objectsQuery['filterout'] ?? array()))
+						: $objectsRepo->find(new Query($objectsQuery));
 				} else {
 					$response['objects'] = [];
 				}
@@ -126,7 +179,39 @@ class MapController extends Controller
 
 
 
-		return self::render($response, 200);;
+		return self::render($response, 200);
+		} catch (\MapSVG\DataLayer\Query\AdvancedQueryRequired $error) {
+			return self::render(array('error' => $error->getMessage(), 'reasons' => $error->reasons()), 422);
+		} catch (\OutOfBoundsException | \DomainException | \UnexpectedValueException | \InvalidArgumentException | \LengthException $error) {
+			return self::render(array('error' => 'Map data binding could not be loaded: ' . $error->getMessage()), 409);
+		}
+	}
+
+	private static function legacyBootstrapSort(array $options, string $menuSource, Schema $schema): array
+	{
+		$field = $options['menu']['sortBy'] ?? null;
+		if (($options['menu']['source'] ?? 'database') === $menuSource && is_string($field) && $schema->getField($field)) {
+			return [['field' => $field, 'order' => $options['menu']['sortDirection'] ?? 'desc']];
+		}
+
+		return [['field' => $schema->getField('title') ? 'title' : $schema->getPrimaryKeyFieldName(), 'order' => 'asc']];
+	}
+
+	private static function prefetchBoundQuery($map, string $role, string $queryId, ?int $take, array $runtime = array()): array
+	{
+		$result = (new \MapSVG\DataLayer\SavedQuery\SavedQueryExecutionService())->executeBound(
+			$map,
+			$role,
+			$queryId,
+			array('skip' => 0, 'take' => $take),
+			$runtime
+		);
+		return array(
+			'items' => $result['rows'],
+			'hasMore' => $result['count'] > count($result['rows']),
+			'page' => 1,
+			'perpage' => $take ?? 0,
+		);
 	}
 
 	/**
@@ -140,6 +225,11 @@ class MapController extends Controller
 	{
 		$mapsRepository = RepositoryFactory::get("map");
 		$map = $mapsRepository->findById($request['id']);
+		try {
+			if (!AppPublishedVersion::applyRequested($map, $request)) AppDraftPreview::apply($map, $request);
+		} catch (\Throwable $error) {
+			return self::render(['error' => 'Published version not available.'], $error instanceof \InvalidArgumentException ? 400 : 404);
+		}
 		$svgFile = new SVGFile(["relativeUrl" => $map->options['source']]);
 
 		$etag = $map->svgFileLastChanged;
@@ -163,6 +253,8 @@ class MapController extends Controller
 
 		// Output file contents
 		if ($wp_filesystem->exists($svgFile->serverPath)) {
+			// This raw SVG response exits before the REST server's normal CORS writer.
+			rest_send_cors_headers(false);
 			header('Content-Type: image/svg+xml');
 			clearstatcache(true, $svgFile->serverPath);
 			header('Content-Length: ' . $wp_filesystem->size($svgFile->serverPath));
@@ -174,7 +266,7 @@ class MapController extends Controller
 			// Use WordPress Filesystem to read and output file
 			echo $wp_filesystem->get_contents($svgFile->serverPath); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped
 		} else {
-			Logger::error("SVG file not found: " . $svgFile->serverPath);
+			Logger::error("[SERVER-004] SVG file not found: " . $svgFile->serverPath . " — Read more: https://mapsvg.com/docs/errors#SERVER-004");
 			return new \WP_Error('file_open_error', 'Unable to open SVG file', array('status' => 404));
 		}
 
@@ -188,15 +280,36 @@ class MapController extends Controller
 	 */
 	private static function validate(array $map)
 	{
-		if (isset($map['options']['source']) || isset($map['options']['svgFilePath'])) {
-			$svgPaths = [$map['options']['source'], $map['options']['svgFilePath']];
-			foreach ($svgPaths as $svgPath) {
-				if (strpos($svgPath, '../') !== false || strpos($svgPath, '..\\') !== false) {
-					throw new \Exception("Invalid SVG file path: path traversal detected.", 400);
-				}
+		$svgPaths = [];
+		if (isset($map['options']['source']) && $map['options']['source'] !== '') {
+			$svgPaths[] = $map['options']['source'];
+		}
+		if (isset($map['svgFilePath']) && $map['svgFilePath'] !== '') {
+			$svgPaths[] = $map['svgFilePath'];
+		}
+		foreach ($svgPaths as $svgPath) {
+			if (strpos($svgPath, '../') !== false || strpos($svgPath, '..\\') !== false) {
+				throw new \Exception("Invalid SVG file path: path traversal detected.", 400);
 			}
 		}
 		// Add more validation checks here as needed
+	}
+
+	/** Decode the REST options format, including the client mod_sec placeholders. */
+	private static function decodeOptionsForWrite($options): array
+	{
+		if (is_string($options)) {
+			$options = str_replace(
+				['!mapsvg-encoded-slct', '!mapsvg-encoded-tbl', '!mapsvg-encoded-db', '!mapsvg-encoded-vc', '!mapsvg-encoded-int'],
+				['select', 'table', 'database', 'varchar', 'int(11)'],
+				$options
+			);
+			$options = json_decode($options, true);
+		}
+		if (!is_array($options)) {
+			throw new \Exception('Invalid map options.', 400);
+		}
+		return $options;
 	}
 
 	/**
@@ -207,7 +320,7 @@ class MapController extends Controller
 	 * @return \WP_REST_Response
 	 * @throws \Exception
 	 */
-	public static function create($request)
+	public static function create($request, string $creationContext = NewMapDefaults::MANUAL)
 	{
 		$map = $request['map'];
 		/**
@@ -215,51 +328,66 @@ class MapController extends Controller
 		 */
 		$mapsRepository = RepositoryFactory::get("map");
 
-		$map["options"] = json_decode($map["options"], true);
-
 		// Validate map data
 		try {
+			$options = self::decodeOptionsForWrite($map['options']);
+			$database = $options['database'] ?? [];
+			$database = is_array($database) || $database instanceof \stdClass ? (array) $database : [];
+			unset($database['schemas'], $database['regionsTableName'], $database['objectsTableName']);
+			if ($database === []) {
+				// Let the Map model apply its defaults when no database settings remain.
+				unset($options['database']);
+			} else {
+				$options['database'] = $database;
+			}
+			$map['options'] = Map::prepareOptionsForWrite(NewMapDefaults::apply($options, $creationContext));
 			self::validate($map);
 		} catch (\Exception $e) {
 			return self::render(["error" => $e->getMessage()], $e->getCode() ?: 400);
 		}
 
-		$map["options"]["filtersSchema"] =
-			[
-				 
-				// START distance_search
-				["type" => "distance", "db_type" => "varchar(255)", "label" => "Search by address", "name" => "distance", "value" => "", "searchable" => "", "options" => [["value" => "10", "default" => true, "selected" => true], ["value" => "30", "default" => false], ["value" => "50", "default" => false], ["value" => "100", "default" => false]], "optionsDict" => [], "distanceControl" => "select", "distanceUnits" => "km", "distanceUnitsLabel" => "km", "fromLabel" => "from", "addressField" => true, "addressFieldPlaceholder" => "Address", "userLocationButton" => "", "placeholder" => "", "language" => "", "country" => "", "searchByZip" => "", "zipLength" => 5, "parameterName" => "Object.distance", "parameterNameShort" => "distance", "visible" => true]
-				// END				
-			];
+		if (!array_key_exists('filtersSchema', $map['options'])) {
+			$map["options"]["filtersSchema"] =
+				[
+					// START filters
+					["type" => "select", "db_type" => "varchar(255)", "label" => "Category", "name" => "category", "searchable" => "", "multiselect" => "", "optionsGrouped" => "", "options" => [["label" => "First", "value" => "1"], ["label" => "Second", "value" => "2"], ["label" => "Third", "value" => "3"]], "optionsDict" => ["1" => "First", "2" => "Second", "3" => "Third"], "parameterName" => "Object.category", "parameterNameShort" => "category", "placeholder" => "Choose category", "visible" => true],
+					// END
+					// START distance_search
+					["type" => "distance", "db_type" => "varchar(255)", "label" => "Search by address", "name" => "distance", "value" => "", "searchable" => "", "options" => [["value" => "10", "default" => true, "selected" => true], ["value" => "30", "default" => false], ["value" => "50", "default" => false], ["value" => "100", "default" => false]], "optionsDict" => [], "distanceControl" => "select", "distanceUnits" => "km", "distanceUnitsLabel" => "km", "fromLabel" => "from", "addressField" => true, "addressFieldPlaceholder" => "Address", "userLocationButton" => "", "placeholder" => "Address", "language" => "", "country" => "", "searchByZip" => "", "zipLength" => 5, "parameterName" => "Object.distance", "parameterNameShort" => "distance", "visible" => true]
+					// END
+				];
+		}
 
+		// Create map and its two private schemas as one recoverable application-level operation.
+		$createdMap = null;
+		$createdSource = null;
+		$createdQueryIds = [];
+		$createdQueryFolderIds = [];
+		$createdSchemaIds = [];
 
-		// Create map
-		$map = $mapsRepository->create([
-			'options' => $map['options'],
-			'version' => MAPSVG_VERSION
-		]);
-
-
-
-		// Define schemas and update model in DB
-		if (!isset($map->options['database']) || !isset($map->options['database']['schemas'])) {
-
-			if (!isset($map->options['database'])) {
-				$map->options['database'] = [];
+		try {
+			$map['options'][AppEngine::KEY] = 9;
+			$preparedSource = MapCreationSourceOptions::prepare($map['options']);
+			$createdSource = $preparedSource['createdFile'];
+			$map['options'] = $preparedSource['options'];
+			$map['options'] = (new SvgAssetRegistry())->pinOptions($map['options']);
+			$createdMap = $mapsRepository->create([
+				'options' => $map['options'],
+				'version' => MAPSVG_VERSION
+			]);
+			if (empty($createdMap->id)) {
+				throw new \RuntimeException('Map creation did not return a map ID.');
 			}
-			if (!isset($map->options['database']['schemas'])) {
-				$map->options['database']['schemas'] = [];
-			}
 
-			$regionsTableName = "regions_" . $map->id;
-			$objectsTableName = "objects_" . $map->id;
-
-			$map->options['database']['schemas'] = [
+			$regionsTableName = 'regions_' . $createdMap->id;
+			$objectsTableName = 'objects_' . $createdMap->id;
+			$createdMap->options['database']['schemas'] = [
 				'regions' => [
 					'objectNameSingular' => 'region',
 					'objectNamePlural' => 'regions',
 					'name' => $regionsTableName,
 					'type' => 'region',
+					'bindings' => Schema::defaultSvgBindings(),
 					'apiEndpoints' => [
 						['url' => 'regions/' . $regionsTableName, 'method' => 'GET', 'name' => 'index'],
 						['url' => 'regions/' . $regionsTableName . '/[:id]', 'method' => 'GET', 'name' => 'show'],
@@ -284,18 +412,133 @@ class MapController extends Controller
 					],
 				],
 			];
+
+			/** @var SchemaRepository $schemaRepo */
+			$schemaRepo = RepositoryFactory::get('schema');
+			foreach ([$regionsTableName, $objectsTableName] as $name) {
+				$schemaRepo->createPrivateMapSchema(RepositoryFactory::getDefaultSchema($name), $createdSchemaIds[$name]);
+			}
+
+			$mapsRepository->update($createdMap);
+
+			$createdMap->regions = RepositoryFactory::get($regionsTableName);
+			$createdMap->objects = RepositoryFactory::get($objectsTableName);
+			if (!$createdMap->regions || !$createdMap->objects) {
+				throw new \RuntimeException('Created Collection repositories could not be loaded.');
+			}
+			(new SchemaEditorDefaults())->seed($objectsTableName, $regionsTableName, (int) $createdMap->id);
+
+			// Load regions table from the SVG.
+			$createdMap->setRegionsTable('', null, $createdMap->regions);
+			if (\MapSVG\DataLayer\SavedQuery\GlobalQueriesFeature::isEnabled()) {
+				\MapSVG\DataLayer\SavedQuery\PageBindingSource::createDefaults($createdMap, $createdQueryIds, $createdQueryFolderIds);
+				$mapsRepository->update($createdMap);
+			}
+			if (!empty($request['draftOnly'])) {
+				(new AppDraftStore())->initializeUnpublished((int) $createdMap->id, get_current_user_id());
+			}
+
+			return self::render(['map' => $createdMap], 200);
+		} catch (\Throwable $error) {
+			if ($createdMap && !empty($createdMap->id)) {
+				self::rollbackFailedCreate(
+					$mapsRepository,
+					$createdMap,
+					$createdSchemaIds,
+					$createdQueryIds,
+					$createdQueryFolderIds
+				);
+			}
+			// Keep the derivative if failed compensation left a Map row referring to it.
+			$removeSource = !$createdMap || empty($createdMap->id);
+			if (!$removeSource && $createdSource) {
+				try { $removeSource = empty($mapsRepository->findById((int) $createdMap->id)->id); }
+				catch (\Throwable $readError) { $removeSource = false; }
+			}
+			if ($removeSource) MapCreationSourceOptions::discard($createdSource);
+
+			Logger::error('[MAP-CREATE] ' . $error->getMessage());
+			$status = (int) $error->getCode();
+			if ($status < 400 || $status > 599) {
+				$status = 500;
+			}
+			return self::render(
+				['error' => 'Map creation failed: ' . $error->getMessage()],
+				$status
+			);
 		}
 
-		$mapsRepository->update($map);
+	}
 
-		// Create repos
-		$map->regions = RepositoryFactory::create($map->options['database']['schemas']["regions"]["name"]);
-		$map->objects = RepositoryFactory::create($map->options['database']['schemas']["objects"]["name"]);
+	/**
+	 * Best-effort compensation for a failed map create.
+	 *
+	 * Only schema IDs inserted during this create attempt are removed.
+	 * The map row itself was created by this request, so it is hard-deleted.
+	 * Remove its Query references before deleting Queries and their source schemas.
+	 */
+	private static function rollbackFailedCreate(
+		$mapsRepository,
+		$map,
+		array $createdSchemaIds,
+		array $createdQueryIds,
+		array $createdQueryFolderIds
+	): void {
+		try {
+			$mapsRepository->delete((int) $map->id);
+			if (!empty($mapsRepository->findById((int) $map->id)->id)) {
+				throw new \RuntimeException('The failed map still exists.');
+			}
+		} catch (\Throwable $mapError) {
+			Logger::error(
+				'[MAP-CREATE-ROLLBACK map=' . (int) $map->id . '] '
+				. $mapError->getMessage()
+			);
+			return;
+		}
 
-		// Load regions table
-		$map->setRegionsTable();
+		try {
+			(new DataToMapsRepository())->deleteByMapId((int) $map->id);
+		} catch (\Throwable $connectionError) {
+			Logger::error(
+				'[MAP-CREATE-ROLLBACK connections map=' . (int) $map->id . '] '
+				. $connectionError->getMessage()
+			);
+		}
 
-		return self::render(['map' => $map], 200);
+		foreach ($createdQueryIds as $queryId) {
+			try { (new \MapSVG\DataLayer\SavedQuery\SavedQueryStore())->deleteQuery($queryId); }
+			catch (\Throwable $cleanupError) { Logger::error('[MAP-CREATE] Query compensation failed: ' . $cleanupError->getMessage()); }
+		}
+		foreach ($createdQueryFolderIds as $folderId) {
+			try { (new \MapSVG\DataLayer\SavedQuery\SavedQueryStore())->deleteEmptyFolder($folderId); }
+			catch (\Throwable $cleanupError) { Logger::error('[MAP-CREATE] Query folder compensation failed: ' . $cleanupError->getMessage()); }
+		}
+
+		try {
+			/** @var SchemaRepository $schemaRepo */
+			$schemaRepo = RepositoryFactory::get('schema');
+
+			foreach (array_reverse($createdSchemaIds, true) as $name => $id) {
+				if (!$id) {
+					continue;
+				}
+
+				try {
+					$schemaRepo->rollbackPrivateMapSchema($id, (int) $map->id);
+				} catch (\Throwable $schemaError) {
+					Logger::error(
+						'[MAP-CREATE-ROLLBACK schema=' . (string) $name . '] '
+						. $schemaError->getMessage()
+					);
+				}
+			}
+		} catch (\Throwable $schemaRepoError) {
+			Logger::error(
+				'[MAP-CREATE-ROLLBACK schemas] '
+				. $schemaRepoError->getMessage()
+			);
+		}
 	}
 
 	/**
@@ -318,8 +561,11 @@ class MapController extends Controller
 
 		$mapData = $request['map'];
 
-		if (is_string($mapData['options'])) {
-			$mapData['options'] = json_decode($mapData['options'], true);
+		try {
+			$mapData['options'] = Map::prepareOptionsForWrite(self::decodeOptionsForWrite($mapData['options']));
+			self::validate($mapData);
+		} catch (\Exception $e) {
+			return self::render(['error' => $e->getMessage()], $e->getCode() ?: 400);
 		}
 
 		$map = $mapsRepository->create([
@@ -540,6 +786,7 @@ class MapController extends Controller
 		$map->options['templates']['tooltipMarker'] = '{{tooltip}}';
 		$map->options['templates']['tooltipRegion'] = '{{tooltip}}';
 
+		$map->options = Map::sanitizeOptionsForWrite($map->options);
 		$mapsRepository->update($map);
 
 		return self::render(['map' => $map], 200);;
@@ -555,7 +802,11 @@ class MapController extends Controller
 	public static function copy($request)
 	{
 		$repository = RepositoryFactory::get("map");
-		$newMap = $repository->copy($request['id'], json_decode($request['options'], true));
+		try {
+			$newMap = $repository->copy($request['id'], self::decodeOptionsForWrite($request['options']));
+		} catch (\Exception $e) {
+			return self::render(['error' => $e->getMessage()], $e->getCode() ?: 400);
+		}
 		return self::render(['map' => $newMap], 200);
 	}
 
@@ -570,24 +821,33 @@ class MapController extends Controller
 	{
 		$mapData = (array)$request['map'];
 
-		// Prevent blockage by Apache's mod_sec
-		if (isset($request['map']) && isset($request['map']['options'])) {
-			$mapData['options'] = str_replace("!mapsvg-encoded-slct", "select", $mapData['options']);
-			$mapData['options'] = str_replace("!mapsvg-encoded-tbl", "table", $mapData['options']);
-			$mapData['options'] = str_replace("!mapsvg-encoded-db", "database", $mapData['options']);
-			$mapData['options'] = str_replace("!mapsvg-encoded-vc", "varchar", $mapData['options']);
-			$mapData['options'] = str_replace("!mapsvg-encoded-int", "int(11)", $mapData['options']);
+		$mapsRepository = RepositoryFactory::get("map");
+		$map = $mapsRepository->findById($request['id']);
+		if (!$map || !$map->id) {
+			return self::render(['error' => 'Map not found.'], 404);
 		}
+		$mapData['id'] = $map->id;
 
-		// Validate map data
+		// Validate and authorize before any write. The URL selects the map.
 		try {
+			if (isset($mapData['options'])) {
+				$mapData['options'] = Map::prepareOptionsForWrite(
+					self::decodeOptionsForWrite($mapData['options']),
+					is_array($map->options) ? $map->options : []
+				);
+			}
 			self::validate($mapData);
 		} catch (\Exception $e) {
 			return self::render(["error" => $e->getMessage()], $e->getCode() ?: 400);
 		}
 
-		$mapsRepository = RepositoryFactory::get("map");
-		$map = $mapsRepository->findById($mapData['id']);
+		if (AppEngine::version($map->options) === 8 || isset($request['mapsvg_legacy_version'])) {
+			try {
+				$version = (new AppDraftStore())->saveLegacy((int) $map->id, $mapData, (int) ($request['mapsvg_legacy_version'] ?? 0), get_current_user_id());
+				return self::render(['legacyVersion' => $version], 200);
+			} catch (\Throwable $error) { return self::render(['error' => $error->getMessage()], $error->getCode() ?: 500); }
+		}
+		if (isset($mapData['options'])) $mapData['options'][AppEngine::KEY] = AppEngine::version($map->options);
 		$map->update($mapData);
 		$mapsRepository->update($map);
 
@@ -606,6 +866,8 @@ class MapController extends Controller
 		$map = $mapsRepository->findById($request['id']);
 		$map->setStatus(0);
 		$mapsRepository->update($map);
+
+		(new DataToMapsRepository())->deleteByMapId((int) $request['id']);
 
 		return self::render([], 200);
 	}

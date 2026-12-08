@@ -1,9 +1,10 @@
-import { getMouseCoords, safeURL, ucfirst } from "@/Core/Utils"
+import { getMouseCoords, ucfirst } from "@/Core/Utils"
 import { GeoPoint, Location, SVGPoint, ScreenPoint } from "../Location/Location"
 import { MapSVGMap } from "../Map/Map"
 import { ViewBox } from "../Map/ViewBox"
 import { MapObject, MapObjectType } from "../MapObject/MapObject"
 import { Model } from "../Model/Model"
+import { WorldCopies } from "./WorldCopies"
 import "./marker.css"
 const $ = jQuery
 
@@ -43,6 +44,12 @@ export class Marker extends MapObject {
   centered: boolean
   altAttr: string
   private svgPointBeforeDrag: SVGPoint
+  private worldCopies: WorldCopies
+  interactionElement?: HTMLElement
+  /** Render-only displacement while an overlapping group is expanded. */
+  screenOffset?: ScreenPoint
+  /** Transient cluster split/merge displacement; never included in Location or Worker data. */
+  clusterOffset?: ScreenPoint
 
   mapped?: boolean
   needToRemove?: boolean
@@ -64,6 +71,7 @@ export class Marker extends MapObject {
     this.name = "marker"
     this.type = MapObjectType.MARKER
     this.element = $("<div />").addClass("mapsvg-marker")[0]
+    this.worldCopies = new WorldCopies(this.element)
     this.image = $('<img src="" />').addClass("mapsvg-marker-image")[0]
     this.image.style.visibility = "hidden"
 
@@ -109,10 +117,13 @@ export class Marker extends MapObject {
   }
 
   setSvgPointFromLocation(): void {
-    const svgPoint =
-      this.location.geoPoint && this.location.geoPoint.lat !== 0 && this.location.geoPoint.lng !== 0
+    const svgPoint = this.location.svgPoint
+      ? this.location.svgPoint
+      : this.location.geoPoint &&
+          this.location.geoPoint.lat !== 0 &&
+          this.location.geoPoint.lng !== 0
         ? this.mapsvg.converter.convertGeoToSVG(this.location.geoPoint)
-        : this.location.svgPoint
+        : null
     if (svgPoint) {
       this.setSvgPoint(svgPoint)
     }
@@ -130,22 +141,25 @@ export class Marker extends MapObject {
    * Get SVG bounding box of the Marker
    * @returns {ViewBox}
    */
-  getBBox(): ViewBox {
-    if (this.centered) {
-      return new ViewBox(
-        this.svgPoint.x - this.width / 2 / this.mapsvg.scale,
-        this.svgPoint.y - this.height / 2 / this.mapsvg.scale,
-        this.width / this.mapsvg.scale,
-        this.height / this.mapsvg.scale,
-      )
-    } else {
-      return new ViewBox(
-        this.svgPoint.x - this.width / 2 / this.mapsvg.scale,
-        this.svgPoint.y - this.height / this.mapsvg.scale,
-        this.width / this.mapsvg.scale,
-        this.height / this.mapsvg.scale,
-      )
-    }
+  getBBox(scale?: number): ViewBox {
+    scale = scale || this.mapsvg.getScale()
+
+    return new ViewBox(
+      this.svgPoint.x - this.width / 2 / scale,
+      this.svgPoint.y - this.height / (this.centered ? 1 : 2) / scale,
+      this.width / scale,
+      this.height / scale,
+    )
+  }
+  /**
+   * Returns geo-bounds of an object - South-West & North-East points.
+   * @returns {sw: GeoPoint, ne: GeoPoint}
+   */
+  getGeoBounds(): { sw: GeoPoint; ne: GeoPoint } {
+    const sw = this.location.geoPoint
+    const ne = this.location.geoPoint
+
+    return { sw: sw, ne: ne }
   }
   /**
    * Get Marker options
@@ -181,15 +195,21 @@ export class Marker extends MapObject {
    * @param {string} src
    */
   setImage(src?: string, skipChangingLocationImage = false): void {
-    if (!src) {
+    if (this.mapsvg.options.markerDataRules) {
+      src = this.mapsvg.getMarkerImage(this.object, this.location)
+    } else if (!src) {
       src = this.getImagePath()
     }
-    this.src = safeURL(src)
+    // The resolved image can belong to a separate WordPress/CDN origin.
+    // Removing its host would make a native embed request the asset from its own site.
+    this.src = src
+    const requestedSrc = this.src
     const img = new Image()
 
     img.onload = () => {
-      if (this.image.getAttribute("src") !== "src") {
-        this.image.setAttribute("src", this.src)
+      if (this.src !== requestedSrc) return
+      if (this.image.getAttribute("src") !== requestedSrc) {
+        this.image.setAttribute("src", requestedSrc)
       }
       this.setSize((<HTMLImageElement>img).width, (<HTMLImageElement>img).height)
       this.image.style.visibility = "visible"
@@ -197,7 +217,7 @@ export class Marker extends MapObject {
     }
     img.src = this.src
 
-    this.events.trigger("change")
+    if (!skipChangingLocationImage) this.events.trigger("change")
   }
 
   /**
@@ -220,14 +240,15 @@ export class Marker extends MapObject {
    * @param {SVGPoint} svgPoint
    */
   setSvgPoint(svgPoint: SVGPoint): void {
+    this.mapsvg.collapseMarkerSpread?.()
     this.svgPoint = svgPoint
 
     // if (this.location) {
-    //     this.location.setSvgPoint(this.svgPoint);
+    //   this.location.setSvgPoint(this.svgPoint)
     // }
     // if (this.mapsvg.mapIsGeo) {
-    //     this.geoPoint = this.mapsvg.converter.convertSVGToGeo(this.svgPoint);
-    //     this.location.setGeoPoint(this.geoPoint);
+    //   this.geoPoint = this.mapsvg.converter.convertSVGToGeo(this.svgPoint)
+    //   this.location.setGeoPoint(this.geoPoint)
     // }
 
     this.adjustScreenPosition()
@@ -290,6 +311,7 @@ export class Marker extends MapObject {
    * @param {number} y
    */
   setScreenPosition(x: number, y: number): void {
+    x = this.mapsvg.converter.wrapPixelX(x + this.width / 2) - this.width / 2
     if (this.screenPoint instanceof ScreenPoint) {
       this.screenPoint.x = x
       this.screenPoint.y = y
@@ -299,11 +321,27 @@ export class Marker extends MapObject {
 
     this.updateVisibility()
 
+    const displayX = x + (this.screenOffset?.x ?? 0) + (this.clusterOffset?.x ?? 0)
+    const displayY = y + (this.screenOffset?.y ?? 0) + (this.clusterOffset?.y ?? 0)
+
     if (this.visible === true) {
-      this.element.style.transform = "translate(" + x + "px," + y + "px)"
+      this.element.style.transform = "translate(" + displayX + "px," + displayY + "px)"
 
       this.adjustLabelScreenPosition()
     }
+    this.worldCopies.update(displayX, displayY, this.mapsvg.converter.getWorldWidth(),
+      this.viewportSize().width, this.viewportSize().height, this.width, this.height)
+  }
+
+  /** Initial popover anchor follows the actual representation hit by the pointer. */
+  getInteractionScreenX(): number {
+    const offset = this.interactionElement?.parentElement === this.element.parentElement
+      ? Number(this.interactionElement?.dataset.mapsvgWorldOffset || 0) : 0
+    return this.screenPoint.x + this.width / 2 + offset
+  }
+
+  forEachRepresentation(callback: (element: HTMLElement) => void): void {
+    this.worldCopies.forEach(callback)
   }
 
   /**
@@ -324,10 +362,9 @@ export class Marker extends MapObject {
    * @return boolean
    */
   inViewBox(): boolean {
-    const x = this.screenPoint.x,
-      y = this.screenPoint.y,
-      mapFullWidth = this.mapsvg.containers.map.offsetWidth,
-      mapFullHeight = this.mapsvg.containers.map.offsetHeight
+    const x = this.screenPoint.x + (this.screenOffset?.x ?? 0) + (this.clusterOffset?.x ?? 0),
+      y = this.screenPoint.y + (this.screenOffset?.y ?? 0) + (this.clusterOffset?.y ?? 0),
+      { width: mapFullWidth, height: mapFullHeight } = this.viewportSize()
 
     // Marker stays visible if it's inside of the map-width/height buffer zone around the map:
     return (
@@ -343,25 +380,21 @@ export class Marker extends MapObject {
    *
    */
   updateVisibility(): boolean {
-    if (this.inViewBox() === true) {
-      this.visible = true
-
-      this.element.classList.remove("mapsvg-out-of-sight")
-
-      if (this.label) {
-        this.label.classList.remove("mapsvg-out-of-sight")
-      }
-    } else {
-      this.visible = false
-
-      this.element.classList.add("mapsvg-out-of-sight")
-
-      if (this.label) {
-        this.label.classList.add("mapsvg-out-of-sight")
-      }
+    const visible = this.inViewBox()
+    if (visible !== this.visible) {
+      this.visible = visible
+      this.element.classList.toggle("mapsvg-out-of-sight", !visible)
+      this.label?.classList.toggle("mapsvg-out-of-sight", !visible)
     }
 
     return this.visible
+  }
+
+  private viewportSize(): { width: number; height: number } {
+    return this.mapsvg.converter.getViewportSize?.() ?? {
+      width: this.mapsvg.containers.map.clientWidth,
+      height: this.mapsvg.containers.map.clientHeight,
+    }
   }
 
   isMoving(): boolean {
@@ -395,7 +428,7 @@ export class Marker extends MapObject {
         _this.svgPointBeforeDrag.x + dx / scale,
         _this.svgPointBeforeDrag.y + dy / scale,
       )
-      _this.setSvgPoint(newSvgPoint)
+      _this.location.setSvgPoint(newSvgPoint)
     })
     $("body").on("mouseup.drag.mapsvg", function (e) {
       e.preventDefault()
@@ -408,11 +441,10 @@ export class Marker extends MapObject {
         _this.svgPointBeforeDrag.y + dy / scale,
       )
 
-      _this.setSvgPoint(newSvgPoint)
-
+      _this.location.setSvgPoint(newSvgPoint)
       if (_this.mapsvg.isGeo()) {
-        // var svgPoint = new SVGPoint(_this.x + _this.width / 2, this.y + (this.height-1));
-        _this.geoPoint = _this.mapsvg.converter.convertSVGToGeo(newSvgPoint)
+        const geoPoint = _this.mapsvg.converter.convertSVGToGeo(newSvgPoint)
+        _this.location.setGeoPoint(geoPoint)
       }
 
       endCallback && endCallback.call(_this)
@@ -431,6 +463,7 @@ export class Marker extends MapObject {
     //$(this.element).closest('svg').css('pointer-events','auto');
     //$('body').css('cursor','default');
     this.setMoving(false)
+
     $("body").off(".drag.mapsvg")
     $(this.mapsvg.containers.map).removeClass("no-transitions")
   }
@@ -438,11 +471,18 @@ export class Marker extends MapObject {
    * Deletes the Marker
    */
   delete(): void {
+    this.mapsvg.collapseMarkerSpread?.()
+    this.detach()
     if (this.label) {
       this.label.remove()
       this.label = null
     }
     $(this.element).empty().remove()
+  }
+  /** Clustering detaches the presentation while retaining the semantic marker. */
+  detach(): void {
+    this.worldCopies.destroy()
+    this.element.remove()
   }
   /**
    * Sets parent DB object of the Marker
@@ -456,6 +496,7 @@ export class Marker extends MapObject {
    * Hides the Marker
    */
   hide(): void {
+    this.mapsvg.collapseMarkerSpread?.()
     $(this.element).addClass("mapsvg-marker-hidden")
     if (this.label) {
       $(this.label).hide()

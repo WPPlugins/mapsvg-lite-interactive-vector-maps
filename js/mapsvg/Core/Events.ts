@@ -9,7 +9,12 @@ interface BaseEvent {
 }
 
 function isGenericEvent(event?: any): event is GenericEvent {
-  return event && "clientX" in event && "clientY" in event
+  return (
+    event &&
+    (("clientX" in event && "clientY" in event) || // Mouse events
+      ("touches" in event && event.touches) ||
+      (event.originalEvent && "touches" in event.originalEvent && event.originalEvent.touches))
+  )
 }
 
 interface MouseEventLike extends BaseEvent {
@@ -163,7 +168,11 @@ export class Events {
             toRemove.push(event)
           }
         } catch (err) {
-          console.error(err)
+          console.error(
+            `[CLIENT-030] MapSVG: event handler error for "${this.contextName}.${eventName}" on map ID=${this.map?.id || "unknown"} — Read more: https://mapsvg.com/docs/errors#CLIENT-030`,
+            { handler: event.handler, data },
+            err,
+          )
         }
       })
 

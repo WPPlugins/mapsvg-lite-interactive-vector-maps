@@ -1,14 +1,22 @@
 {
   "name": "regions_%MAP_ID%",
+  "primaryKeyField": "id",
   "objectNameSingular": "region",
   "objectNamePlural": "regions",
+  "bindings": {
+    "svg": {
+      "match": "elementId",
+      "source": "primaryKey"
+    }
+  },
   "apiEndpoints": [
     { "url": "regions/%name%", "method": "GET", "name": "index" },
     { "url": "regions/%name%/[:id]", "method": "GET", "name": "show" },
     { "url": "regions/%name%", "method": "POST", "name": "create" },
     { "url": "regions/%name%/[:id]", "method": "PUT", "name": "update" },
     { "url": "regions/%name%/[:id]", "method": "DELETE", "name": "delete" },
-    { "url": "regions/%name%", "method": "DELETE", "name": "clear" }
+    { "url": "regions/%name%", "method": "DELETE", "name": "clear" },
+    { "url": "collection/%name%/orphans", "method": "DELETE", "name": "deleteOrphans" }
   ],
   "fields": [
     {
@@ -18,7 +26,8 @@
       "db_type": "varchar(255)",
       "visible": true,
       "protected": true,
-      "searchable": true
+      "searchable": true,
+      "auto_increment": false
     },
     {
       "name": "title",
@@ -59,6 +68,15 @@
         }
       ],
       "db_default": 1
+    },
+    {
+      "name": "orphaned",
+      "label": "Orphaned",
+      "type": "checkbox",
+      "db_type": "tinyint(1)",
+      "visible": false,
+      "protected": true,
+      "db_default": 0
     },
     {
       "name": "images",

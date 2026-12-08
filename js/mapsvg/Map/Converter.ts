@@ -12,8 +12,14 @@ class Converter {
   private mapLatBottomDegree: number
   private worldMapRadius: number
   private worldMapWidth: number
-  private worldShift: boolean
+  private googleMapsOn: boolean
   private yShift: number
+  private renderFrame?: {
+    size: { width: number; height: number }
+    projection?: google.maps.MapCanvasProjection
+    worldWidth?: number
+    points: WeakMap<SVGPoint, { x: number; y: number; pixel: ScreenPoint }>
+  }
 
   constructor(
     map: MapSVGMap,
@@ -33,12 +39,10 @@ class Converter {
   }
 
   setYShift(): void {
-    // Don't do shift for world map (Google Map)
-    if (this.defViewBox.width === 20426) {
-      this.yShift = 0
-      return
-    }
     if (this.geoViewBox) {
+      // Recalibration must measure the raw north edge, not subtract the preceding
+      // correction. Map initialization also calls this after the constructor.
+      this.yShift = 0
       const topLeftPoint = this.convertGeoToSVG(this.geoViewBox.ne)
       this.yShift = topLeftPoint.y - this.defViewBox.y
     }
@@ -53,35 +57,77 @@ class Converter {
     this.setYShift()
   }
 
-  setWorldShift(on: boolean) {
-    this.worldShift = on
+  setGoogleMaps(on: boolean) {
+    this.googleMapsOn = on
+  }
+
+  /** A synchronous render pass owns its geometry. Never retain it across camera/resize events. */
+  withRenderFrame<T>(render: () => T): T {
+    if (this.renderFrame) return render()
+    const size = this.getViewportSize()
+    const projection = this.googleMapsOn && this.map.googleMaps?.overlay?.getProjection()
+    const worldWidth = this.googleMapsOn && this.geoViewBox
+      ? projection?.getWorldWidth() ?? this.worldMapWidth * size.width / this.viewBox.width
+      : undefined
+    this.renderFrame = { size, projection: projection || undefined, worldWidth, points: new WeakMap() }
+    try {
+      return render()
+    } finally {
+      this.renderFrame = undefined
+    }
+  }
+
+  getViewportSize(): { width: number; height: number } {
+    return this.renderFrame?.size ?? this.map.getMapContainerSize?.() ?? {
+      width: this.mapElement.clientWidth,
+      height: this.mapElement.clientHeight,
+    }
   }
 
   getScale() {
-    return this.mapElement.clientWidth / this.viewBox.width
+    const measured = this.getViewportSize().width
+    const width = measured > 0 && Number.isFinite(measured) ? measured : this.mapElement.clientWidth
+    return width / this.viewBox.width
   }
 
   /**
    * Converts SVG coordinates to pixel coordinates relative to the map container
    */
-  convertSVGToPixel(svgPoint: SVGPoint): ScreenPoint {
-    const scale = this.getScale()
-
-    let shiftXByGM = 0
-    const shiftYByGM = 0
-
-    if (this.worldShift) {
-      if (this.viewBox.x - this.defViewBox.x > this.defViewBox.width) {
-        shiftXByGM =
-          this.worldMapWidth *
-          Math.floor((this.viewBox.x - this.defViewBox.x) / this.defViewBox.width)
+  convertSVGToPixel(svgPoint: SVGPoint, referenceX?: number): ScreenPoint {
+    referenceX ??= this.getViewportSize().width / 2
+    const cached = this.renderFrame?.points.get(svgPoint)
+    if (cached && cached.x === svgPoint.x && cached.y === svgPoint.y)
+      return new ScreenPoint(this.wrapPixelX(cached.pixel.x, referenceX), cached.pixel.y)
+    const projection = this.renderFrame?.projection ??
+      (this.googleMapsOn && this.map.googleMaps?.overlay?.getProjection())
+    if (projection && this.geoViewBox) {
+      const geo = this.convertSVGToGeo(svgPoint, false)
+      const point = projection.fromLatLngToContainerPixel({ lat: geo.lat, lng: geo.lng })
+      if (point) {
+        this.renderFrame?.points.set(svgPoint, { x: svgPoint.x, y: svgPoint.y, pixel: new ScreenPoint(point.x, point.y) })
+        return new ScreenPoint(this.wrapPixelX(point.x, referenceX), point.y)
       }
     }
-
+    const scale = this.getScale()
+    const pixel = new ScreenPoint((svgPoint.x - this.viewBox.x) * scale, (svgPoint.y - this.viewBox.y) * scale)
+    this.renderFrame?.points.set(svgPoint, { x: svgPoint.x, y: svgPoint.y, pixel })
     return new ScreenPoint(
-      (svgPoint.x - this.viewBox.x + shiftXByGM) * scale,
-      (svgPoint.y - this.viewBox.y + shiftYByGM) * scale,
+      this.wrapPixelX(pixel.x, referenceX), pixel.y,
     )
+  }
+
+  /** Horizontal period in screen pixels; undefined for ordinary SVG/image maps. */
+  getWorldWidth(): number | undefined {
+    if (!this.googleMapsOn || !this.geoViewBox) return
+    const width = this.renderFrame ? this.renderFrame.worldWidth :
+      this.map.googleMaps?.overlay?.getProjection()?.getWorldWidth() ?? this.worldMapWidth * this.getScale()
+    return width > 0 && Number.isFinite(width) ? width : undefined
+  }
+
+  wrapPixelX(x: number, referenceX?: number): number {
+    referenceX ??= this.getViewportSize().width / 2
+    const width = this.getWorldWidth()
+    return width ? x + Math.round((referenceX - x) / width) * width : x
   }
   /**
    * Converts pixel coordinates (relative to map container) to SVG coordinates
@@ -133,12 +179,12 @@ class Converter {
   /**
    * Converts SVG coordinates to geo-coordinates (latitude/lognitude).
    */
-  convertSVGToGeo(svgPoint: SVGPoint): GeoPoint {
+  convertSVGToGeo(svgPoint: SVGPoint, round = true): GeoPoint {
     if (!this.geoViewBox) {
       throw new Error("Can't do convertSVGToGeo() - geoViewBox is not provided.")
     }
     const tx = svgPoint.x - this.defViewBox.x
-    const ty = svgPoint.y - this.defViewBox.y
+    const ty = svgPoint.y - this.defViewBox.y + this.yShift
 
     const mapOffsetY =
       (this.worldMapRadius / 2) *
@@ -147,8 +193,10 @@ class Converter {
     const a = (equatorY - ty) / this.worldMapRadius
     let lat = (180 / Math.PI) * (2 * Math.atan(Math.exp(a)) - Math.PI / 2)
     let lng = this.geoViewBox.sw.lng + (tx / this.defViewBox.width) * this.mapLonDelta
-    lat = parseFloat(lat.toFixed(6))
-    lng = parseFloat(lng.toFixed(6))
+    if (round) {
+      lat = parseFloat(lat.toFixed(6))
+      lng = parseFloat(lng.toFixed(6))
+    }
     return new GeoPoint(lat, lng)
   }
 

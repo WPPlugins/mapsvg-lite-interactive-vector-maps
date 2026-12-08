@@ -2,7 +2,7 @@ import { mapsvgCore } from "@/Core/Mapsvg"
 import { throttle, ucfirst } from "@/Core/Utils"
 import { ArrayIndexed } from "../../Core/ArrayIndexed"
 import { Events } from "../../Core/Events"
-import { SchemaField, SchemaFieldProps } from "./SchemaField"
+import { isRelationFieldType, SchemaField, SchemaFieldProps } from "./SchemaField"
 import { SchemaModel } from "./SchemaModel"
 
 export type HTTPMethod = "POST" | "GET" | "DELETE" | "PUT"
@@ -25,15 +25,7 @@ export type ApiEndpointName =
 
 export type ApiEndpoints = ArrayIndexed<ApiEndpoint>
 
-export type SchemaType =
-  | "object"
-  | "post"
-  | "api"
-  | "schema"
-  | "region"
-  | "map"
-  | "token"
-  | "postType"
+export type SchemaType = "object" | "post" | "api" | "schema" | "region" | "map"
 export interface SchemaOptions {
   id?: number
   type?: SchemaType
@@ -44,10 +36,31 @@ export interface SchemaOptions {
   apiBaseUrl?: string
   authorization?: AuthorizationCredentials
   objectNameSingular: string
-  objectNamePlural?: string
+  objectNamePlural: string
   strict?: boolean
   remote?: boolean
+  primaryKeyField?: string
   postType?: string
+  regionSupport?: number
+  markerSupport?: number
+  bindings?: SchemaBindings | null
+  zodSettings?: ZodSettings | null
+}
+
+export type ZodSettings = {
+  version: 1
+  jsonSchema: string
+  writeValidation?: "off"
+  [key: string]: unknown
+}
+
+export type SchemaSvgBinding = {
+  match: "elementId"
+  source: "primaryKey"
+}
+
+export type SchemaBindings = {
+  svg?: SchemaSvgBinding
 }
 
 export enum SchemaEventType {
@@ -69,7 +82,6 @@ function getDefaultApiEndpoints(type: SchemaType): ApiEndpoint[] {
       { url: "/objects/%name%/[:id]", method: "DELETE", name: "delete" },
       { url: "/objects/%name%/[:id]/import", method: "POST", name: "import" },
       { url: "/objects/%name%", method: "DELETE", name: "clear" },
-      { url: "/objects/%name%/[:id]/distinct/[:fieldName]", method: "GET", name: "distinct" },
     ]
   } else if (type === "region") {
     return [
@@ -79,7 +91,6 @@ function getDefaultApiEndpoints(type: SchemaType): ApiEndpoint[] {
       { url: "/regions/%name%/[:id]", method: "PUT", name: "update" },
       { url: "/regions/%name%/[:id]/import", method: "POST", name: "import" },
       { url: "/regions/%name%/[:id]", method: "DELETE", name: "delete" },
-      { url: "/regions/%name%/[:id]/distinct/[:fieldName]", method: "GET", name: "distinct" },
     ]
   }
   return []
@@ -95,7 +106,6 @@ export class Schema {
   type: SchemaType
   name: string
   title?: string
-  postType?: string
   fields?: ArrayIndexed<SchemaField>
   lastChangeTime: number
   events: Events
@@ -107,7 +117,12 @@ export class Schema {
   strict: boolean
   remote: boolean
   model: SchemaModel
-
+  primaryKeyField?: string
+  postType?: string
+  regionSupport?: number
+  markerSupport?: number
+  bindings?: SchemaBindings | null
+  zodSettings?: ZodSettings | null
   constructor(options: SchemaOptions) {
     this.fields = new ArrayIndexed("name")
     this.apiEndpoints = new ArrayIndexed("name")
@@ -152,13 +167,118 @@ export class Schema {
     this.objectNamePlural = namePlural
   }
 
-  build(options) {
-    for (const paramName in options) {
-      const setter = "set" + ucfirst(paramName)
-      if (typeof options[paramName] !== "undefined" && typeof this[setter] == "function") {
-        this[setter](options[paramName])
+  build(options: Partial<SchemaOptions> & { [key: string]: any }) {
+    if (!options) return
+    Object.keys(options).forEach((key) => {
+      const setter = `set${ucfirst(key)}`
+      if (typeof this[setter] === "function") {
+        this[setter](options[key])
+      }
+    })
+  }
+
+  setPostType(postType: string) {
+    this.postType = postType
+  }
+
+  setRegionSupport(value: number | boolean) {
+    this.regionSupport = value ? 1 : 0
+  }
+
+  setMarkerSupport(value: number | boolean) {
+    this.markerSupport = value ? 1 : 0
+  }
+
+  static defaultSvgBindings(): SchemaBindings {
+    return {
+      svg: {
+        match: "elementId",
+        source: "primaryKey",
+      },
+    }
+  }
+
+  setBindings(value: SchemaBindings | string | null | undefined) {
+    if (value == null || value === "") {
+      this.bindings = null
+      return
+    }
+    if (typeof value === "string") {
+      try {
+        const parsed = JSON.parse(value)
+        this.bindings = parsed && typeof parsed === "object" ? parsed : null
+      } catch {
+        this.bindings = null
+      }
+      return
+    }
+    this.bindings = value
+  }
+
+  setZodSettings(value: ZodSettings | string | null | undefined) {
+    if (value == null || value === "") {
+      this.zodSettings = null
+      return
+    }
+
+    let parsed: unknown = value
+    if (typeof value === "string") {
+      try {
+        parsed = JSON.parse(value)
+      } catch {
+        throw new Error("Invalid zodSettings: expected a JSON object.")
       }
     }
+
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      throw new Error("Invalid zodSettings: expected an object.")
+    }
+
+    const settings = parsed as Record<string, unknown>
+    if (settings.version !== 1) {
+      throw new Error("Invalid zodSettings: version must be 1.")
+    }
+    if (typeof settings.jsonSchema !== "string") {
+      throw new Error("Invalid zodSettings: jsonSchema must be a JSON string.")
+    }
+
+    let jsonSchema: unknown
+    try {
+      jsonSchema = JSON.parse(settings.jsonSchema)
+    } catch {
+      throw new Error("Invalid zodSettings: jsonSchema must contain a JSON Schema object.")
+    }
+    if (!jsonSchema || typeof jsonSchema !== "object" || Array.isArray(jsonSchema)) {
+      throw new Error("Invalid zodSettings: jsonSchema must contain a JSON Schema object.")
+    }
+    if (settings.writeValidation !== undefined && settings.writeValidation !== "off") {
+      throw new Error('Invalid zodSettings: writeValidation may only be "off".')
+    }
+
+    this.zodSettings = { ...(settings as ZodSettings) }
+  }
+
+  ensureSvgBinding() {
+    if (this.hasExplicitSvgBinding()) {
+      return
+    }
+    const bindings = this.bindings && typeof this.bindings === "object" ? { ...this.bindings } : {}
+    bindings.svg = Schema.defaultSvgBindings().svg
+    this.bindings = bindings
+  }
+
+  hasExplicitSvgBinding(): boolean {
+    return !!(this.bindings && this.bindings.svg)
+  }
+
+  /**
+   * Prefer bindings.svg; fall back to type === "region" for legacy schemas.
+   */
+  hasSvgBinding(): boolean {
+    if (this.hasExplicitSvgBinding()) {
+      return true
+    }
+    return this.type === "region"
   }
 
   setType(val: SchemaType) {
@@ -174,10 +294,9 @@ export class Schema {
       this.setApiEndpoints(endpoints)
       this.setApiBaseUrl(mapsvgCore.routes.api.replace(/\/+$/, ""))
     }
-  }
-
-  setPostType(postType: string) {
-    this.postType = postType
+    if (this.type === "region") {
+      this.ensureSvgBinding()
+    }
   }
 
   update(options) {
@@ -190,6 +309,20 @@ export class Schema {
 
   setStrict(value: boolean) {
     this.strict = value
+  }
+
+  setPrimaryKeyField(name: string) {
+    this.primaryKeyField = name
+  }
+
+  getPrimaryKeyFieldName(): string {
+    if (this.fields && this.fields.length > 0) {
+      const idField = this.fields.find((f) => f.type && f.type.toLowerCase() === "id")
+      if (idField) {
+        return idField.name
+      }
+    }
+    return this.primaryKeyField || "id"
   }
 
   setId(id: number) {
@@ -234,10 +367,18 @@ export class Schema {
   }
   getFieldByType(type) {
     let f = null
+    const matchRelationAlias = isRelationFieldType(type)
     this.fields.forEach(function (field) {
-      if (field.type === type) f = field
+      if (field.type === type) {
+        f = field
+      } else if (matchRelationAlias && isRelationFieldType(field.type)) {
+        f = field
+      }
     })
     return f
+  }
+  getRelationFields() {
+    return this.fields.filter((field) => isRelationFieldType(field.type))
   }
   getColumns(filters) {
     filters = filters || {}
@@ -276,7 +417,12 @@ export class Schema {
       objectNamePlural: this.objectNamePlural,
       objectNameSingular: this.objectNameSingular,
       remote: this.remote,
+      primaryKeyField: this.primaryKeyField,
       postType: this.postType,
+      regionSupport: this.regionSupport,
+      markerSupport: this.markerSupport,
+      bindings: this.bindings,
+      zodSettings: this.zodSettings,
     }
     return data
   }

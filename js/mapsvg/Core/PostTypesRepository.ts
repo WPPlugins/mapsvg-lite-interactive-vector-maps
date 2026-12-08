@@ -22,6 +22,18 @@ export interface PostTypeDetails {
   meta: PostTypeMeta[]
 }
 
+/**
+ * Known full value sets for popular meta keys. Used so status sync can offer every possible value
+ * even when the current database only contains a subset of them (e.g. only "outofstock" exists yet).
+ */
+const KNOWN_META_OPTIONS: { [key: string]: Array<{ label: string; value: string }> } = {
+  _stock_status: [
+    { label: "In stock", value: "instock" },
+    { label: "Out of stock", value: "outofstock" },
+    { label: "On backorder", value: "onbackorder" },
+  ],
+}
+
 export class PostTypesRepository extends Repository {
   baseUrl: string
 
@@ -51,6 +63,19 @@ export class PostTypesRepository extends Repository {
       const options = response.items
         .filter((value) => value !== null && typeof value !== "undefined")
         .map((value) => ({ label: value, value: value }))
+      const known = KNOWN_META_OPTIONS[fieldName]
+      if (known) {
+        const merged = known.slice()
+        const knownValues = known.map((k) => String(k.value))
+        options.forEach((o) => {
+          if (knownValues.indexOf(String(o.value)) === -1) {
+            merged.push(o)
+          }
+        })
+        return new Promise((resolve) => {
+          resolve(merged)
+        })
+      }
       return new Promise((resolve) => {
         resolve(options)
       })
@@ -64,17 +89,29 @@ export class PostTypesRepository extends Repository {
         resolve(options)
       })
     } else {
-      const request = this.getRequest("getFieldValues", { fieldName })
+      const request = this.getRequest("getFieldValues", {
+        fieldName,
+        name: this.schema.postType,
+      })
       return new Promise((resolve, reject) => {
         this.server
           .get(request.url)
           .done((response) => {
-            const data = response.items.map((item) => {
-              return {
-                label: item.label,
-                value: item.value,
-              }
-            })
+            const data = response.items
+              .filter((item) => item !== null && typeof item !== "undefined")
+              .map((item) => {
+                if (typeof item === "object") {
+                  return {
+                    label: item.label,
+                    value: item.value,
+                  }
+                } else {
+                  return {
+                    label: item,
+                    value: item,
+                  }
+                }
+              })
             resolve(data)
           })
           .fail(reject)
@@ -86,7 +123,7 @@ export class PostTypesRepository extends Repository {
    * Fetch taxonomy values for a post type
    */
   getTaxonomyValues(fieldName: string): Promise<any> {
-    const request = this.getRequest("getTaxonomyValues", { fieldName })
+    const request = this.getRequest("getTaxonomyValues", { fieldName, name: this.schema.postType })
     return new Promise((resolve, reject) => {
       this.server.get(request.url).done(resolve).fail(reject)
     })
@@ -96,7 +133,7 @@ export class PostTypesRepository extends Repository {
    * Fetch meta values for a post type
    */
   getMetaValues(fieldName: string): Promise<any> {
-    const request = this.getRequest("getMetaValues", { fieldName })
+    const request = this.getRequest("getMetaValues", { fieldName, name: this.schema.postType })
     return new Promise((resolve, reject) => {
       this.server.get(request.url).done(resolve).fail(reject)
     })

@@ -8,6 +8,22 @@ namespace MapSVG;
  */
 class RepositoryFactory
 {
+  private const INTERNAL_SCHEMA_NAMES = ['map', 'schema', 'token', 'log', 'postType', 'import_settings'];
+  private const INTERNAL_TABLE_NAMES = [
+    'maps', 'tokens', 'settings', 'logs', 'r2o', 'data_to_maps',
+    'import_logs', 'geocoding_cache', 'saved_queries', 'query_folders', 'swap_journal',
+    'map_drafts', 'map_versions', 'map_live_versions', 'svg_assets', 'svg_asset_revisions',
+    'ai_chats', 'ai_messages',
+  ];
+
+  /** Reserved repositories are available to server code, never through collection REST routes. */
+  public static function isInternalSchemaName(string $name): bool
+  {
+    foreach (array_merge(self::INTERNAL_SCHEMA_NAMES, self::INTERNAL_TABLE_NAMES) as $reserved) {
+      if (strcasecmp($name, $reserved) === 0) return true;
+    }
+    return false;
+  }
 
   /**
    * @var Schema
@@ -19,7 +35,7 @@ class RepositoryFactory
   public static function get($schemaName)
   {
     $schema = null;
-    if ($schemaName === "map" || $schemaName === "schema" || $schemaName === "token" || $schemaName === "log" || $schemaName === "postType") {
+    if (in_array($schemaName, self::INTERNAL_SCHEMA_NAMES, true)) {
       $schema = static::getDefaultSchema($schemaName);
     } else {
       $schema = static::loadSchema($schemaName);
@@ -47,9 +63,9 @@ class RepositoryFactory
 
     $repo = static::getRepoForSchema("schema");
     $schemaInDb = $repo->findByName($schema->name);
-    if (!$schemaInDb) {
-      $repo->create($schema);
-    }
+    // Catalog writes clone their input. Repositories must use the persisted
+    // schema (including its ID and existing fields), never the default template.
+    $schema = $schemaInDb ?: $repo->create($schema);
 
     return static::getRepo($schema);
   }
@@ -63,9 +79,14 @@ class RepositoryFactory
 
 
     if ($schema->remote) {
-      throw new \Error("Remote repository is unavaiable in Lite version");
-      
+      // START data_source_api
+      return new RemoteRepository($schema);
+      // REPLACE
+      // throw new \Error("Remote repository is unavaiable in Lite version");
+      // END
     } else {
+      $extension = apply_filters('mapsvg_repository_for_schema', null, $schema);
+      if ($extension !== null) return $extension;
       $name = $schema->objectNameSingular;
 
       switch ($name) {
@@ -78,8 +99,16 @@ class RepositoryFactory
         case "region":
           $repo = new RegionsRepository($schema);
           break;
-        
-        
+        // START debug  
+        case "log":
+          $repo = new LogsRepository($schema);
+          break;
+        // END
+        // START tokens
+        case "token":
+          $repo = new TokenRepository($schema);
+          break;
+        // END
         case "postType":
 
           $repo = new PostTypesRepository($schema);
@@ -156,6 +185,17 @@ class RepositoryFactory
       throw new \Exception("Invalid JSON in schema file: " . esc_html($schema_file));
     }
 
-    return new Schema($schemaJSON);
+    return static::materializeDefaultSchema($schemaJSON, $name);
+  }
+
+  private static function materializeDefaultSchema(array $definition, string $name): Schema
+  {
+    // Type inference generates endpoints from name during construction. The
+    // private collection's concrete name must precede that inference.
+    if (is_string($definition['name'] ?? null)
+      && strpos($definition['name'], '%MAP_ID%') !== false) {
+      $definition['name'] = $name;
+    }
+    return new Schema($definition);
   }
 }

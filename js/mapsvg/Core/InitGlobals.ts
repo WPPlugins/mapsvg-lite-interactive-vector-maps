@@ -1,3 +1,4 @@
+import Sortable from "sortablejs"
 import { MapSVGMap } from "@/Map/Map"
 import { FormBuilder } from "../FormBuilder/FormBuilder"
 import { Query } from "../Infrastructure/Server/Query"
@@ -54,6 +55,7 @@ export class MapsvgClient extends Mapsvg {
   server = Server
   svgPoint = SVGPoint
   map = MapSVGMap
+  distanceSearch: any
   useRepository: typeof useRepository
   utils = utils
   initialized: boolean
@@ -65,16 +67,27 @@ export class MapsvgClient extends Mapsvg {
     this.mediaUploader = mapsvgCore.mediaUploader
     this.templatesLoaded = mapsvgCore.templatesLoaded
     this.routes = mapsvgCore.routes
+    this.styles = mapsvgCore.styles
     this.mouse = mapsvgCore.mouse
     this.useRepository = useRepository
   }
 }
 
+let mapsvgClient: MapsvgClient = null
+
 /**
  * @ignore
  */
 export const initGlobals = () => {
-  window.mapsvg = new MapsvgClient()
+  const extensions = window.MapSVG?.extensions
+  if (!extensions) {
+    throw new Error(
+      "[MapSVG] Shared extension host is missing. Ensure mapsvg-extension-host loads before mapsvg.",
+    )
+  }
+
+  mapsvgClient = new MapsvgClient()
+  window.mapsvg = mapsvgClient
   window.MapSVG = Object.assign(
     Object.create(Object.getPrototypeOf(window.mapsvg)), // Create a new object with the same prototype as window.mapsvg
     window.mapsvg, // Copy own properties from window.mapsvg
@@ -82,6 +95,8 @@ export const initGlobals = () => {
 
   // Now add other properties or methods
   Object.assign(window.MapSVG, {
+    extensions,
+    Sortable: Sortable,
     mouseCoords: utils.env.getMouseCoords,
     isPhone: utils.env.isPhone,
     ...mapsvgCore,

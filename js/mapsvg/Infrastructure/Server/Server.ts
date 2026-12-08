@@ -21,46 +21,54 @@ export class Server {
       : addTrailingSlash(this.apiUrl) + removeLeadingSlash(path)
   }
   get(path: string, data?: any): JQueryPromise<any> {
-    return $.ajax({
-      url: this.getUrl(path),
-      type: "GET",
-      data: data,
-      beforeSend: (xhr) => {
-        this.addNonceHeader(xhr)
-      },
-    })
+    return $.Deferred((deferred) => {
+      this.getOnce(path, data, true)
+        .done((response) => deferred.resolve(response))
+        .fail((jqXHR, textStatus, errorThrown) => {
+          if (this.isInvalidRestNonce(jqXHR)) {
+            this.getOnce(path, data, false)
+              .done((response) => deferred.resolve(response))
+              .fail((retryXhr, retryStatus, retryError) =>
+                deferred.reject(retryXhr, retryStatus, retryError),
+              )
+            return
+          }
+          deferred.reject(jqXHR, textStatus, errorThrown)
+        })
+    }).promise()
   }
   fetch(path: string, data?: any): Promise<any> {
     return fetch(path.indexOf("http:") === 0 ? path : this.apiUrl + path)
   }
-  post(path: string, data?: any): JQueryPromise<any> {
-    const ajaxParams = {
+  post(path: string, data?: any, format: "form" | "json" = "form"): JQueryPromise<any> {
+    const ajaxParams: any = {
       url: this.getUrl(path),
       type: "POST",
-      data: data,
       beforeSend: (xhr) => {
         this.addNonceHeader(xhr)
       },
     }
 
     if (data instanceof FormData) {
-      ajaxParams["processData"] = false
-      ajaxParams["contentType"] = false
-    }
-
-    if (ajaxParams["processData"] !== false) {
+      ajaxParams.data = data
+      ajaxParams.processData = false
+      ajaxParams.contentType = false
+    } else if (format === "json") {
+      ajaxParams.data = JSON.stringify(data)
+      ajaxParams.contentType = "application/json"
+    } else {
+      ajaxParams.data = data
       this.processObjectData(data)
     }
 
     return $.ajax(ajaxParams)
   }
-  put(path: string, data?: any): JQueryPromise<any> {
+  put(path: string, data?: any, format: "form" | "json" = "form"): JQueryPromise<any> {
     return $.Deferred((deferred) => {
       this.ensureMethodAvailability("PUT").then((putAvailable) => {
         const ajaxParams: any = {
           url: this.getUrl(path),
           type: putAvailable ? "PUT" : "POST",
-          data: data,
           beforeSend: (xhr) => {
             this.addNonceHeader(xhr)
             if (!putAvailable) {
@@ -70,11 +78,14 @@ export class Server {
         }
 
         if (data instanceof FormData) {
+          ajaxParams.data = data
           ajaxParams.processData = false
           ajaxParams.contentType = false
-        }
-
-        if (ajaxParams["processData"] !== false) {
+        } else if (format === "json") {
+          ajaxParams.data = JSON.stringify(data)
+          ajaxParams.contentType = "application/json"
+        } else {
+          ajaxParams.data = data
           this.processObjectData(data)
         }
 
@@ -164,10 +175,33 @@ export class Server {
     }
   }
 
+  private getOnce(path: string, data: any, sendNonce: boolean): JQueryPromise<any> {
+    return $.ajax({
+      url: this.getUrl(path),
+      type: "GET",
+      data: data,
+      beforeSend: (xhr) => {
+        if (sendNonce) {
+          this.addNonceHeader(xhr)
+        }
+      },
+    })
+  }
+
+  /**
+   * WordPress REST cookie auth returns 403 rest_cookie_invalid_nonce when a
+   * cached page ships a stale X-WP-Nonce. Public GET routes still work
+   * without the header (unauthenticated).
+   */
+  private isInvalidRestNonce(jqXHR: JQueryXHR): boolean {
+    return jqXHR.status === 403 && jqXHR.responseJSON?.code === "rest_cookie_invalid_nonce"
+  }
+
   private addNonceHeader(xhr: JQueryXHR): void {
-    if (mapsvgCore.nonce) {
-      xhr.setRequestHeader("X-WP-Nonce", mapsvgCore.nonce)
-    }
+    // React renews its WordPress REST nonce without remounting the shared runtime.
+    const admin = window as Window & { mapsvgReactAdminParams?: { nonce?: string } }
+    const nonce = admin.mapsvgReactAdminParams?.nonce || mapsvgCore.nonce
+    if (nonce) xhr.setRequestHeader("X-WP-Nonce", nonce)
   }
 
   /**

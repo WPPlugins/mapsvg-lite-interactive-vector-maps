@@ -14,7 +14,7 @@ export { PostFormElement } from "./Post/PostFormElement.js"
 export { RadioFormElement } from "./Radio/RadioFormElement.js"
 export { RegionsFormElement } from "./Regions/RegionsFormElement.js"
 export { SaveFormElement } from "./Save/SaveFormElement.js"
-
+export { SearchFormElement } from "./Search/SearchFormElement.js"
 export { SelectFormElement } from "./Select/SelectFormElement.js"
 export { StatusFormElement } from "./Status/StatusFormElement.js"
 export { TextFormElement } from "./Text/TextFormElement.js"

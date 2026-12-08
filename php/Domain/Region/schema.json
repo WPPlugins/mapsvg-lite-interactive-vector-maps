@@ -2,7 +2,13 @@
   "name": "regions_%MAP_ID%",
   "objectNameSingular": "region",
   "objectNamePlural": "regions",
-  "type": "object",
+  "type": "region",
+  "bindings": {
+    "svg": {
+      "match": "elementId",
+      "source": "primaryKey"
+    }
+  },
   "fields": [
     {
       "name": "id",
@@ -30,18 +36,23 @@
       "options": [
         {
           "label": "Enabled",
-          "value": 1,
-          "disabled": false,
-          "color": ""
+          "value": 1
         },
         {
           "label": "Disabled",
-          "value": 0,
-          "disabled": true,
-          "color": ""
+          "value": 0
         }
       ],
       "db_default": 1
+    },
+    {
+      "name": "orphaned",
+      "label": "Orphaned",
+      "type": "checkbox",
+      "db_type": "tinyint(1)",
+      "visible": false,
+      "protected": true,
+      "db_default": 0
     },
     {
       "name": "link",

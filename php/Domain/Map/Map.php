@@ -1,6 +1,7 @@
 <?php
 
 namespace MapSVG;
+require_once __DIR__ . '/../../Core/CodeEditorFeature.php';
 
 /**
  * Map class.
@@ -79,21 +80,28 @@ class Map extends Model implements \JsonSerializable
 			return;
 		}
 
+		if (isset($this->options['database']) && !is_array($this->options['database'])) {
+			$this->setOptionsBroken(true);
+			return;
+		}
+
 		if (isset($this->options['database']) && isset($this->options['database']['schemas'])) {
 			if (!$this->validateSchemasStructure($this->options['database']['schemas'])) {
-				// Handle invalid schema structure
-				throw new \Exception('Invalid schemas structure');
+				// Preserve custom table bindings for repair; do not silently replace them.
+				$this->setOptionsBroken(true);
+				return;
 			}
 		}
 
 		if (!isset($this->options['database'])) {
 			$this->options['database'] = ['pagination' => ["on" => true, "perpage" => 30]];
 		} else {
-			if (!isset($this->options['database']['schemas'])) {
-				$this->options['database']['schemas'] = [
-					"regions" => ["name" => "regions_" . $this->id],
-					"objects" => ["name" => "objects_" . $this->id]
-				];
+			// New repository objects have no ID yet. Creation assigns their private sources after insert.
+			if (!isset($this->options['database']['schemas']) && (int) $this->id > 0 && !$this->hasQuerySources()) {
+				foreach (['regions', 'objects'] as $role) {
+					$name = $this->options['database'][$role . 'TableName'] ?? '';
+					$this->options['database']['schemas'][$role]['name'] = is_string($name) && $name !== '' ? $name : $role . '_' . $this->id;
+				}
 			}
 		}
 
@@ -110,6 +118,16 @@ class Map extends Model implements \JsonSerializable
 		}
 	}
 
+	private function hasQuerySources(): bool
+	{
+		if (empty($this->options['scenes'])) return false;
+		foreach ($this->options['scenes'] as $page) foreach (['objects', 'regions'] as $role) {
+			$id = $page['dataBindings'][$role]['queryId'] ?? null;
+			if (!$id || in_array($id, ['getObjects', 'getRegions'], true)) return false;
+		}
+		return true;
+	}
+
 	private function validateSchemasStructure($schemas)
 	{
 		if (!is_array($schemas)) {
@@ -122,6 +140,9 @@ class Map extends Model implements \JsonSerializable
 			}
 
 			if (isset($schemaData['apiEndpoints'])) {
+				if (!is_array($schemaData['apiEndpoints'])) {
+					return false;
+				}
 				foreach ($schemaData['apiEndpoints'] as $endpoint) {
 					if (!is_array($endpoint) || !isset($endpoint['url']) || !isset($endpoint['method']) || !isset($endpoint['name'])) {
 						return false;
@@ -133,8 +154,36 @@ class Map extends Model implements \JsonSerializable
 		return true;
 	}
 
-	public function getRegions()
+	/** Retained v8 builtins only; current bindings derive their source from Query. */
+	public function getLegacyBindingRepository(string $role)
 	{
+		return $role === 'regions' ? $this->getLegacyRegions() : $this->getLegacyObjects();
+	}
+
+	private function getBindingRepository(string $role)
+	{
+		if ($this->optionsBroken || !is_array($this->options)) return null;
+		if (AppEngine::version($this->options) !== 8 && \MapSVG\DataLayer\SavedQuery\GlobalQueriesFeature::isEnabled()) {
+			$pageId = \MapSVG\DataLayer\SavedQuery\PageBindingSource::defaultPageId($this->options);
+			$binding = \MapSVG\DataLayer\SavedQuery\PageBindingQuery::binding($this->options, $role, $pageId);
+			if (!in_array($binding['queryId'], ['getObjects', 'getRegions'], true)) {
+				$source = \MapSVG\DataLayer\SavedQuery\PageBindingSource::resolve($this, $role, $binding);
+				$repository = RepositoryFactory::get($source['schema']->name);
+				if ($role === 'regions' && $repository && method_exists($repository, 'setPrefix')) $repository->setPrefix($this->options['regionPrefix'] ?? '');
+				return $repository;
+			}
+		}
+		return $this->getLegacyBindingRepository($role);
+	}
+
+	public function getRegions() { return $this->getBindingRepository('regions'); }
+	public function getObjects() { return $this->getBindingRepository('objects'); }
+
+	private function getLegacyRegions()
+	{
+		if ($this->optionsBroken || !is_array($this->options)) {
+			return null;
+		}
 
 		if (!$this->regions) {
 			if (isset($this->options['database']) && isset($this->options['database']['schemas']) && isset($this->options['database']['schemas']["regions"]) && isset($this->options['database']['schemas']["regions"]["name"])) {
@@ -144,7 +193,7 @@ class Map extends Model implements \JsonSerializable
 				 */
 				$this->regions = RepositoryFactory::get($this->options['database']['schemas']["regions"]["name"]);
 			} else {
-				$regionsTableName = $this->options['database'] && $this->options['database']['regionsTableName'] ? $this->options['database']['regionsTableName'] : "regions_" . $this->id;
+				$regionsTableName = !empty($this->options['database']['regionsTableName']) ? $this->options['database']['regionsTableName'] : "regions_" . $this->id;
 				if ($regionsTableName) {
 					$this->regions = RepositoryFactory::get($regionsTableName);
 				}
@@ -160,8 +209,11 @@ class Map extends Model implements \JsonSerializable
 		return $this->regions;
 	}
 
-	public function getObjects()
+	private function getLegacyObjects()
 	{
+		if ($this->optionsBroken || !is_array($this->options)) {
+			return null;
+		}
 
 		if (!$this->objects) {
 			if (isset($this->options['database']) && isset($this->options['database']['schemas']) && isset($this->options['database']["schemas"]["objects"]) && isset($this->options['database']["schemas"]["objects"]["name"])) {
@@ -225,12 +277,13 @@ class Map extends Model implements \JsonSerializable
 
 		$data = $this->getData();
 
-		if (isset($data['optionsBroken'])) {
+		if (isset($data['optionsBroken']) || !is_array($data['options'])) {
 			return $data;
 		}
 
 		$data['options']['id'] = $this->id;
 		$data['options']['version'] = $this->version;
+		$data['options']['woocommerce'] = WooCommerceIntegration::isActive();
 
 		return $data;
 	}
@@ -276,8 +329,12 @@ class Map extends Model implements \JsonSerializable
 	{
 		if ($this->svgFilePath !== $svgFilePath) {
 			$this->svgFilePath = $svgFilePath;
-			$this->svgFile = new SVGFile(array('relativeUrl' => $this->svgFilePath));
-			$this->setSvgFileLastChanged($this->svgFile->lastChanged());
+			try {
+				$this->svgFile = new SVGFile(array('relativeUrl' => $this->svgFilePath));
+				$this->setSvgFileLastChanged($this->svgFile->lastChanged());
+			} catch (\Throwable $e) {
+				$this->setSvgFileLastChanged(0);
+			}
 		}
 	}
 
@@ -308,35 +365,187 @@ class Map extends Model implements \JsonSerializable
 		$this->optionsBroken = $value;
 	}
 	/**
+	 * Sanitize loadingText on write.
+	 * Users with unfiltered_html may store limited HTML (no JS); others get plain text.
+	 *
+	 * @param mixed $text
+	 * @return string
+	 */
+	public static function sanitizeLoadingText($text)
+	{
+		if (!is_string($text)) {
+			return '';
+		}
+		if (current_user_can('unfiltered_html')) {
+			return wp_kses_post($text);
+		}
+		return sanitize_text_field($text);
+	}
+
+	/**
+	 * Sanitize loadingText for output / in-memory use (safe HTML, no JS).
+	 *
+	 * @param mixed $text
+	 * @return string
+	 */
+	public static function sanitizeLoadingTextForOutput($text)
+	{
+		if (!is_string($text)) {
+			return '';
+		}
+		return wp_kses_post($text);
+	}
+
+	/**
+	 * Sanitize explicit UI text paths and the existing loadingText HTML policy.
+	 *
+	 * @param array $options
+	 * @return array
+	 */
+	public static function sanitizeOptionsForWrite(array $options)
+	{
+		if (isset($options['loadingText'])) {
+			$options['loadingText'] = self::sanitizeLoadingText($options['loadingText']);
+		}
+		// Explicit UI text paths. Templates, code, identifiers and option values are not text labels.
+		$paths = [
+			'title', 'database.pagination.prev', 'database.pagination.next',
+			'layersControl.label', 'floorsControl.label', 'groups.*.title', 'floors.*.title',
+			'mobileView.labelMap', 'mobileView.labelList', 'mobileView.labelClose',
+			'filters.showButtonText', 'filters.clearButtonText', 'filters.searchButtonText',
+			'menu.searchPlaceholder', 'menu.noResultsText', 'regionStatuses.*.label',
+			'regionDataRules.rows.*.label', 'regionDataRules.legend.title',
+			'regionDataRules.legend.text', 'regionDataRules.legend.description',
+			'regionDataRules.legend.lowLabel', 'regionDataRules.legend.highLabel', 'regionDataRules.exceptions.*.label',
+			'markerDataRules.rows.*.label',
+			'choropleth.labels.low', 'choropleth.labels.high',
+			'choropleth.coloring.gradient.labels.low', 'choropleth.coloring.gradient.labels.high',
+			'choropleth.coloring.noData.description', 'choropleth.coloring.palette.outOfRange.description',
+			'choropleth.coloring.palette.colors.*.description',
+			'choropleth.coloring.legend.title', 'choropleth.coloring.legend.text', 'choropleth.coloring.legend.description',
+		];
+		foreach (['label', 'help', 'placeholder', 'checkboxLabel', 'distanceUnitsLabel', 'fromLabel', 'addressFieldPlaceholder', 'showButtonText'] as $field) {
+			$paths[] = 'filtersSchema.*.' . $field;
+		}
+		$paths[] = 'filtersSchema.*.options.*.label';
+		$paths[] = 'filtersSchema.*.options.*.options.*.label';
+		$paths[] = 'filtersSchema.*.optionsDict.*.label';
+		$paths[] = 'filtersSchema.*.optionsDict.*.options.*.label';
+		// Some elements keep scalar labels in optionsDict; object choices retain their flags.
+		self::sanitizeTextPath($options, ['filtersSchema', '*', 'optionsDict', '*'], true);
+		foreach ($paths as $path) {
+			self::sanitizeTextPath($options, explode('.', $path));
+		}
+		return $options;
+	}
+
+	private static function sanitizeTextPath(&$data, array $path, bool $scalarOnly = false)
+	{
+		$key = array_shift($path);
+		$isObject = $data instanceof \stdClass;
+		if ($isObject) $data = clone $data;
+		$values = $isObject ? get_object_vars($data) : $data;
+		$keys = $key === '*' ? array_keys($values) : [$key];
+		foreach ($keys as $name) {
+			if (!array_key_exists($name, $values)) {
+				continue;
+			}
+			if ($isObject) $value =& $data->{$name};
+			else $value =& $data[$name];
+			if (!$path) {
+				if (!$scalarOnly || is_scalar($value)) $value = is_scalar($value) ? sanitize_text_field((string)$value) : '';
+			} elseif (is_array($value) || $value instanceof \stdClass) {
+				self::sanitizeTextPath($value, $path, $scalarOnly);
+			}
+		}
+	}
+
+	/** Authorize submitted code, preserving stored hooks when an ordinary save omits them. */
+	public static function prepareOptionsForWrite(array $options, array $previous = [])
+	{
+		if (!\MapSVG\Core\CodeEditorFeature::isEnabled()) {
+			// Legacy updates may omit code sections; omission cannot erase stored paid code.
+			foreach (['css', 'templates'] as $key) {
+				if (!array_key_exists($key, $options) && array_key_exists($key, $previous)) $options[$key] = $previous[$key];
+			}
+		}
+		if (!current_user_can('unfiltered_html') || !\MapSVG\Core\JavascriptFeature::isEnabled()) {
+			foreach (AppCodePolicy::HOOKS as $key) {
+				if (array_key_exists($key, $options) && $options[$key] !== ($previous[$key] ?? null) && !self::isEmptyCode($options[$key])) {
+					AppCodePolicy::assertUnchanged($options, $previous);
+				}
+				if (array_key_exists($key, $previous)) {
+					$options[$key] = $previous[$key];
+				} else {
+					unset($options[$key]);
+				}
+			}
+			// Legacy runtime normalizes string templates into {html, css, js} entries.
+			// Omitted/empty JS must preserve the stored callback, like top-level hooks.
+			if (!array_key_exists('templates', $options) && isset($previous['templates'])) {
+				$options['templates'] = $previous['templates'];
+			}
+			if (isset($options['templates']) && is_array($options['templates'])) {
+				foreach ($options['templates'] as $name => &$template) {
+					$old = (array) ($previous['templates'][$name] ?? []);
+					if (is_string($template) && isset($old['js'])) $template = ['html' => $template];
+					if (!is_array($template)) continue;
+					if (!array_key_exists('js', $template) || self::isEmptyCode($template['js'])) {
+						if (array_key_exists('js', $old)) $template['js'] = $old['js'];
+						else unset($template['js']);
+					}
+				}
+				unset($template);
+			}
+		}
+		AppCodePolicy::assertUnchanged($options, $previous);
+		return self::sanitizeOptionsForWrite($options);
+	}
+
+	private static function isEmptyCode($value)
+	{
+		if (is_array($value)) {
+			foreach ($value as $code) {
+				if (!self::isEmptyCode($code)) return false;
+			}
+			return true;
+		}
+		return $value === null || $value === '';
+	}
+
+	/**
 	 * Sets map options
 	 * @param $options
 	 */
 	public function setOptions($options)
 	{
-
 		if (is_string($options)) {
-			try {
-				$tryDecode = json_decode($options, true);
-				if (!$tryDecode) {
-					throw new \Exception("Failed to decode options");
-				}
-				$options = $tryDecode;
-			} catch (\Exception $e) {
+			$decoded = self::fixJsonOptions($options);
+			if (!is_array($decoded)) {
 				$this->setOptionsBroken(true);
 				return;
 			}
+			$options = $decoded;
+		}
+
+		if (!is_array($options)) {
+			$this->setOptionsBroken(true);
+			return;
+		}
+
+		if (isset($options['loadingText'])) {
+			$options['loadingText'] = self::sanitizeLoadingTextForOutput($options['loadingText']);
 		}
 
 		$this->options = $options;
 
-		if ($this->options && is_array($this->options) && isset($this->options['source'])) {
+		if (isset($this->options['source']) && is_string($this->options['source']) && $this->options['source'] !== '') {
 			$this->setOptionsBroken(false);
-			$filePath = isset($this->options['source']) ? $this->options['source'] : '';
-			$this->setSvgFilePath($filePath);
-		} else {
-			$this->setOptionsBroken(true);
+			$this->setSvgFilePath($this->options['source']);
 			return;
 		}
+
+		$this->setOptionsBroken(true);
 	}
 
 	public static function fixJsonOptions($options)
@@ -369,16 +578,34 @@ class Map extends Model implements \JsonSerializable
 
 	/**
 	 * Parses an SVG file, gets all SVG objects that must be added to the "Regions" table
-	 * and updates "regions" table in the database
+	 * and updates "regions" table in the database.
 	 *
-	 * @param $prefix //If prefix is provided, only SVG objects with the provided prefix get
-	 * @param $updateTitles
-	 * into the "Regions" list
+	 * Region IDs present in MySQL but missing from the SVG are marked orphaned=1
+	 * (not deleted) so customers can migrate custom field data manually.
 	 *
+	 * @param string $prefix If prefix is provided, only SVG objects with the provided prefix get into the "Regions" list
+	 * @param bool|null $updateTitles
+	 * @return array{orphanedMarked: int, orphanedRestored: int, inserted: int, orphanedCount: int}
 	 * @throws \Exception
 	 */
-	function setRegionsTable($prefix = '', $updateTitles = null)
+	function setRegionsTable($prefix = '', $updateTitles = null, $regionsRepo = null)
 	{
+		$regionsRepo = $regionsRepo ?? $this->getRegions();
+		$regionsSchema = $regionsRepo->getSchema();
+		// SVG sync targets the schema with bindings.svg (legacy: type === region).
+		if (!$regionsSchema->hasSvgBinding()) {
+			Logger::error(
+				'[SERVER-016] Regions schema is not SVG-bound: ' .
+				($regionsSchema->name ?? '') .
+				' — Read more: https://mapsvg.com/docs/errors#SERVER-016'
+			);
+		} elseif (!$regionsSchema->hasExplicitSvgBinding()) {
+			$regionsSchema->ensureSvgBinding();
+			$schemasRepo = RepositoryFactory::get('schema');
+			if ($schemasRepo) {
+				$schemasRepo->update($regionsSchema, true);
+			}
+		}
 
 		// Convert related URL of the file to absolute server path
 		if (strpos($this->svgFilePath, basename(WP_CONTENT_DIR)) !== false) {
@@ -399,11 +626,11 @@ class Map extends Model implements \JsonSerializable
 					return $error->message;
 				}, $errors);
 				$errorString = implode(', ', $errorMessages);
-				Logger::error("Failed to load SVG file: $fileServerPath. Errors: $errorString");
+				Logger::error("[SERVER-014] Failed to load SVG file: $fileServerPath. Errors: $errorString — Read more: https://mapsvg.com/docs/errors#SERVER-014");
 				throw new \Exception('Failed to load SVG file: ' . esc_html($errorString), 500);
 			}
 		} else {
-			Logger::error("SVG file does not exist: $fileServerPath");
+			Logger::error("[SERVER-015] SVG file does not exist: $fileServerPath — Read more: https://mapsvg.com/docs/errors#SERVER-015");
 			throw new \Exception('File does not exist: ' . esc_html($fileServerPath), 404);
 		}
 
@@ -418,7 +645,7 @@ class Map extends Model implements \JsonSerializable
 		$regionTitlesFromSvg = array();
 		$regions_assoc = array();
 
-		$db_types = $this->getRegions()->getSchema()->getFieldTypes();
+		$db_types = $regionsSchema->getFieldTypes();
 		$db_types = array_flip($db_types);
 
 		$status_field = isset($db_types['status']);
@@ -429,6 +656,10 @@ class Map extends Model implements \JsonSerializable
 
 			if (!empty($nodes)) {
 				foreach ($nodes as $o) {
+					// Match the runtime's SVG-owned region opt-out; keep the shape in the file.
+					if (in_array(strtolower(trim((string) $o['data-mapsvg-region-exclude'])), array('true', '1'), true)) {
+						continue;
+					}
 
 					if (isset($o['id']) && !empty($o['id'])) {
 
@@ -458,9 +689,11 @@ class Map extends Model implements \JsonSerializable
 		sort($regionIdsFromSvg);
 		sort($regionTitlesFromSvg);
 
-		// Now compare the list of Regions found in the SVG file
-		// with the list of Regions in the database
-		$resp = $this->getRegions()->find();
+		// Compare SVG regions to DB (including already orphaned rows)
+		$resp = $regionsRepo->find(new Query(array(
+			'perpage' => 0,
+			'filters' => array('includeOrphans' => 1),
+		)));
 		$regionsFromDb = $resp["items"];
 		$regionIdsFromDb = array();
 		$regionTitlesFromDb = array();
@@ -473,28 +706,45 @@ class Map extends Model implements \JsonSerializable
 		sort($regionIdsFromDb);
 		sort($regionTitlesFromDb);
 
-		// Find the regions presented in DB but missing in SVG
-		$uniqueDbRegionsIds = array_diff($regionIdsFromDb, $regionIdsFromSvg);
+		$diff = RegionSvgDiff::diff($regionIdsFromDb, $regionIdsFromSvg);
 
-		// If there is a difference then delete those regions from the database
-		foreach ($uniqueDbRegionsIds as $id) {
-			$this->getRegions()->delete($id);
-		};
+		// DB-only IDs → keep rows, mark as orphaned (no hard delete)
+		$newlyMarked = 0;
+		if (!empty($diff['toOrphan'])) {
+			foreach ($regionsFromDb as $region) {
+				if (in_array((string) $region->id, $diff['toOrphan'], true) && empty($region->orphaned)) {
+					$newlyMarked++;
+				}
+			}
+			$regionsRepo->setOrphanedByIds($diff['toOrphan'], 1);
+		}
 
-		// Find the regions presented in SVG but missing in DB
-		$uniqueSvgRegionsIds = array_diff($regionIdsFromSvg, $regionIdsFromDb);
+		// IDs present in both that were orphaned → clear flag (region returned in SVG)
+		$toRestore = array();
+		foreach ($regionsFromDb as $region) {
+			if (!empty($region->orphaned) && in_array((string) $region->id, $diff['toRestore'], true)) {
+				$toRestore[] = (string) $region->id;
+			}
+		}
+		if (!empty($toRestore)) {
+			$regionsRepo->setOrphanedByIds($toRestore, 0);
+		}
 
-		// If there is a difference then add regions to database
+		// SVG-only IDs → insert
 		$uniqueSvgRegions = [];
 		$uniqueSvgRegionsTitles = [];
-		if (!empty($uniqueSvgRegionsIds)) {
+		if (!empty($diff['toInsert'])) {
+			$regionsFromSvg = isset($regionsFromSvg) ? $regionsFromSvg : array();
 			foreach ($regionsFromSvg as $regionFromSvg) {
-				if (in_array($regionFromSvg['id'], $uniqueSvgRegionsIds)) {
+				if (in_array($regionFromSvg['id'], $diff['toInsert'], true)) {
+					$regionFromSvg['orphaned'] = 0;
 					$uniqueSvgRegions[] = $regionFromSvg;
 					$uniqueSvgRegionsTitles[] = $regionFromSvg['title'];
-				};
+				}
 			}
-			$this->getRegions()->createOrUpdateAll($uniqueSvgRegions);
+			if (!empty($uniqueSvgRegions)) {
+				$regionsRepo->createOrUpdateAll($uniqueSvgRegions);
+			}
 		}
 
 		// If some titles have changed in the SVG file then update corresponding Regions in the database
@@ -505,14 +755,22 @@ class Map extends Model implements \JsonSerializable
 
 		if ((!empty($changedRegionTitles)) && ($updateTitles === true)) {
 			$changedRegions = [];
+			$regionsFromSvg = isset($regionsFromSvg) ? $regionsFromSvg : array();
 			foreach ($regionsFromSvg as $regionFromSvg) {
 				if (in_array($regionFromSvg['title'], $changedRegionTitles)) {
 					$changedRegions[] = $regionFromSvg;
 				}
 			}
 
-			$this->getRegions()->createOrUpdateAll($changedRegions);
+			$regionsRepo->createOrUpdateAll($changedRegions);
 		}
+
+		return array(
+			'orphanedMarked'   => $newlyMarked,
+			'orphanedRestored' => count($toRestore),
+			'inserted'         => count($diff['toInsert']),
+			'orphanedCount'    => $regionsRepo->countOrphaned(),
+		);
 	}
 
 	/**

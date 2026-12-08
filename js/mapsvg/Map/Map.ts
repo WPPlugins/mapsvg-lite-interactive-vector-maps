@@ -1,10 +1,36 @@
+import { Controller } from "../Core/Controller"
+import { googleMapLanguage, resolveGoogleMapStyles } from "./GoogleMapsOptions"
+import { linkedPostRepository } from "./linkedPost"
+import { formatFilterTagChipText } from "./formatFilterTagValue"
+import { onlySurfaceColorChanges, SURFACE_COLOR_KEYS } from "./surfaceColors"
+import type { DirectoryModule } from "../Directory/DirectoryModule"
+import { hasRuntimeFeature, availableFilterFields } from "../Core/productFeatures"
+import { mobileToolbarPageNodes, projectMobileToolbarLayout, resolveMobileToolbarTargets, slotForNode, visibleMobileToolbar, type MobileToolbarTargets, type MobileToolbarView } from "../Layout/MobileToolbarLayout"
+import { viewportLayoutBreakpoint, containerLayout } from "../Layout/ResponsiveLayout"
+import { applyContainerBackground } from "../Layout/ContainerStyles"
+import { applyStackChildLayout, applyStackContentLayout, filterLayoutPadding, setStackComponentOpen, stackComponentLayout } from "../Layout/StackLayout"
+import { TypographyRuntime } from "../Core/TypographyRuntime"
+import { DEFAULT_TYPOGRAPHY, type TypographyOptions } from "../Core/typography"
+import { readPageBinding, initialBindingPageId, componentBindingRole, showComponentPagination, removeEmptyLegacySources, type BindingRole } from "./pageBindings"
 /// <reference types="@types/google.maps" />
 // import {} from "googlemaps";
+import { createContextualChild } from "./loadAnotherMap"
+import type { ShowAnotherMapModule, MapLoadTarget, AnotherMapAction, ChildMapContextProvider } from "./loadAnotherMap"
+import { RegionDataRulesRuntime } from "../Region/dataRulesRuntime"
+import { Legend } from "../Legend/Legend"
+import { LayersControl } from "../Layers/LayersControl"
+import { applyMapPresentationStyles, canRepaintNodeStyles, layersPresentation, mapPresentationSource } from "../Components/MapPresentation"
+import { normalizeRegionDataRules, type RegionDataRules } from "../Region/dataRules"
+import { markerRuleImage, markerImageUrl, type MarkerDataRules } from "../Marker/dataRules"
+import { textElement } from "@/Core/textElement"
 import tinycolor from "tinycolor2"
 import { ArrayIndexed } from "../Core/ArrayIndexed"
 import { EventWithData, Events } from "../Core/Events"
 
 import { mapsvgCore } from "@/Core/Mapsvg"
+import { ensureIconFontFace } from "@/Core/ensureIconFontFace"
+import { ensureLoadingCriticalCss } from "@/Map/mapPreloader"
+
 import {
   MiddlewareHandler,
   MiddlewareHandlers,
@@ -24,6 +50,7 @@ import utils, {
   isPhone,
   isRemoteUrl,
   isTablet,
+  mergeMapOptions,
   sameDomain,
   splitObjectAndField,
   ucfirst,
@@ -34,7 +61,9 @@ import { SchemaEventType } from "@/Infrastructure/Server/Schema"
 import { MapsvgRequest, Repository, RepositoryEvent } from "../Core/Repository"
 import { ResizeSensor } from "../Core/ResizeSensor"
 import { DetailsController } from "../Details/Details"
-
+// START directory
+import type { DirectoryController } from "../Directory/Directory"
+// END
 import { FiltersController } from "../Filters/Filters"
 import { Query } from "../Infrastructure/Server/Query"
 import { Schema } from "../Infrastructure/Server/Schema"
@@ -52,12 +81,18 @@ import {
 } from "../Location/Location"
 import { MapObject, MapObjectEvent, MapObjectType } from "../MapObject/MapObject"
 import { Marker } from "../Marker/Marker"
-import { MarkerCluster } from "../MarkerCluster/MarkerCluster"
+import { WorldCopies } from "../Marker/WorldCopies"
+import { MarkerSpread } from "../Marker/MarkerSpread"
+import type { MarkerCluster } from "../MarkerCluster/MarkerCluster"
+import type { ClusteringModule } from "../MarkerCluster/ClusteringModule"
 import { Model } from "../Model/Model"
 import { PopoverController } from "../Popover/Popover"
 import { Region } from "../Region/Region"
+import { isSvgRegionElement } from "../Region/svgRegion"
 import { Tooltip } from "../Tooltips/Tooltip"
 import { Converter } from "./Converter"
+import { ConfiguredEventHandlers } from "./configuredEventHandlers"
+import { isKeyboardControlTarget } from "./keyboardTarget"
 import {
   GalleryOptionsInterface,
   GroupOptionsInterface,
@@ -67,10 +102,55 @@ import {
 } from "./OptionsInterfaces/MapOptions"
 import { ToolbarController } from "./Toolbar"
 import { GeoViewBox, ViewBox } from "./ViewBox"
+import {
+  clampViewBoxToScrollBoundaries,
+  viewBoxForZoomLevel,
+} from "./clampViewBoxToScrollBoundaries"
 import { DefaultOptions } from "./default-options"
+import { concatTemplateCss } from "./templateCss"
+import {
+  getTemplateHtml,
+  normalizeTemplateEntry,
+  rewritePartialRefs,
+  wrapTemplatePartialHtml,
+  type TemplateEntry,
+} from "./templateEntry"
+import { inlineSvgUses } from "../WooCommerce/inlineSvgUses"
+import {
+  buildLayoutGridShell,
+  mountLayoutSlotHosts,
+  reconcileLayoutChildren,
+  reconcileLayoutGridShell,
+  pickLayoutGrid,
+  type LayoutGridBreakpoint,
+} from "../Layout/LayoutGridRuntime"
+import { normalizeNodesOptions, type MapSvgNode } from "@/Components/NodesRegistry"
+import { isMapInternalType, mapContentRoots } from "@/Components/MapChildren"
+import {
+  buildMapChromeShell,
+  findReachableNodesByType,
+  isNodeTypeReachable,
+  isTreeLayoutMode,
+  pickMapChromeGrid,
+  resolveDirectoryLocation,
+  resolveFiltersLocation,
+  resolveModalMount,
+  type ModalMountResolution,
+} from "@/Components/NodesRuntime"
+import { applyGroupsVisibility } from "./applySvgObjectVisibility"
+import { getPinchScale } from "./getPinchScale"
+import { forwardFirefoxPageScrollKey, lockFirefoxDocumentScroll, shouldResetFirefoxDocumentScroll } from "./firefoxPageScroll"
+import {
+  captureGoogleMapsViewport,
+  hasVisibleMapSize,
+  shouldSkipGoogleMapsResize,
+  shouldSyncGoogleMapsOverlay,
+} from "./googleMapsViewport"
 import "./map.css"
+import { getGalleryModule, type GalleryController } from "../Gallery/GalleryModule"
 
 const $ = jQuery
+let firefoxScrollHandlerId = 0
 
 enum MapEventType {
   AFTER_INIT = "afterInit",
@@ -120,15 +200,97 @@ export type ZoomLevel = {
  * ```
  */
 export class MapSVGMap {
+  private legacyApiSchemas: Partial<Record<BindingRole, any>> = {}
+  activePageId: string
+  private pageBindingKeys: Partial<Record<BindingRole, string>> = {}
+
+  private pageRepositorySchema(role: BindingRole) {
+    const legacyApi = this.legacyApiSchemas[role]
+    if (legacyApi && ["getObjects", "getRegions"].includes(this.getPageBinding(role).queryId)) return legacyApi
+    return { name: `page_binding_${role}`, type: role === "regions" ? "region" : "object",
+      objectNameSingular: role === "regions" ? "region" : "object", objectNamePlural: role, fields: [] }
+  }
+
+  getPageBinding(role: BindingRole) { return readPageBinding(this.options, role, this.activePageId) }
+  getComponentBindingRole(component: "directory" | "filters") { return componentBindingRole(this.options, component) }
+  private componentSource(component: "directory" | "filters") { return this.getComponentBindingRole(component) === "regions" ? "regions" : "database" }
+  setActivePage(pageId: string): void {
+    if (this.activePageId === pageId) return
+    if (!this.options.scenes?.some(page => page.id === pageId)) throw new Error("Page not found")
+    this.activePageId = pageId
+    this.refreshPageBindings()
+    if (this.containersCreated) this.refreshTreeLayout()
+  }
+  setScenes(scenes: MapOptions["scenes"]): void {
+    this.options.scenes = scenes
+    this.refreshPageBindings()
+  }
+
+  private applyPageBinding(role: BindingRole, repository: Repository, refresh = false): boolean {
+    const binding = this.getPageBinding(role)
+    const key = JSON.stringify([this.activePageId, binding])
+    if (refresh && key === this.pageBindingKeys[role]) return false
+    this.pageBindingKeys[role] = key
+    if (refresh) {
+      repository.invalidateReads(true)
+      repository.setSchema?.(new Schema(this.pageRepositorySchema(role)))
+    }
+    repository.query.resetFilters(binding.initialFilters)
+    repository.query.page = 1
+    return true
+  }
+
+  refreshPageBindings(): void {
+    if (!this.globalQueriesEnabled) return
+    let changed = false
+    for (const role of ["objects", "regions"] as const) {
+      const repository = role === "objects" ? this.objectsRepository : this.regionsRepository
+      if (!repository) continue
+      if (!this.applyPageBinding(role, repository, true)) continue
+      changed = true
+      if (repository.loaded || repository.hasStartedRead) {
+        repository.objects.clear()
+        repository.reload({ initial: true })
+      }
+    }
+    if (!changed) return
+    this.startDatabaseAutoRefetch()
+    this.startRegionsAutoRefetch()
+    if (this.controllers?.filters) this.setFilters()
+    if (this.controllers?.directory) this.loadDirectory()
+    if (this.containersCreated) this.setPagination()
+  }
+
+  private regionRulesRuntime = new RegionDataRulesRuntime()
+  private legendView?: Legend
+  private layersControlView?: LayersControl
+
+  setRegionDataRules(rules?: RegionDataRules): void {
+    if (rules) this.options.regionDataRules = normalizeRegionDataRules(deepMerge({}, this.options.regionDataRules, rules))
+    else delete this.options.regionDataRules
+    this.reloadAllRegionStyles()
+    if (this.$gauge?.container) this.$gauge.container.toggle(!rules && !!this.options.choropleth?.on)
+  }
   id: number
+  setMarkerDataRules(rules?: MarkerDataRules): void {
+    if (rules) this.options.markerDataRules = structuredClone(rules)
+    else delete this.options.markerDataRules
+    this.reloadMarkerImages()
+  }
+  reloadMarkerImages(): void {
+    this.markers?.forEach(marker => {
+      if (this.options.markerDataRules && marker.src === this.getMarkerImage(marker.object, marker.location)) return
+      marker.setImage(undefined, true)
+    })
+  }
   version: string
-  containerId: string
+  container: HTMLElement
   markerOptions: Record<string, unknown> = { src: mapsvgCore.routes.root + "markers/pin1_red.png" }
   middlewares: MiddlewareList
   controllerMiddleWare: MiddlewareHandler
   private previousPaddingBottom: number = 0
-
   converter: Converter
+  private _counter: number = 0
 
   dirtyFields: string[] = []
 
@@ -141,10 +303,12 @@ export class MapSVGMap {
   schemaRepository: SchemaRepository
 
   events: Events
+  private configuredEventHandlers = new ConfiguredEventHandlers()
 
   resizeSensor: ResizeSensor
 
   liveCss: HTMLStyleElement
+  templatesCss: HTMLStyleElement
 
   defaults: MapOptions
   options: MapOptions
@@ -173,6 +337,11 @@ export class MapSVGMap {
     initialized: boolean
     maxZoomService?: google.maps.MaxZoomService
     currentMaxZoom?: number
+    savedViewport?: {
+      center: google.maps.LatLngLiteral
+      zoom: number
+    }
+    needsViewportRestore?: boolean
   } = {
     loaded: false,
     initialized: false,
@@ -187,6 +356,11 @@ export class MapSVGMap {
   })
 
   galleries: ArrayIndexed<GalleryOptionsInterface>
+  private galleryController?: GalleryController
+
+  /** Lazy-loaded WooCommerce cart controller (only when options.woocommerce). */
+  private wooCart?: import("../WooCommerce/WooCart").default
+  private wooCartLoading?: Promise<void>
 
   svgDefault: {
     viewBox?: ViewBox
@@ -211,9 +385,9 @@ export class MapSVGMap {
     current: number
   }
   /**
-   * Geo ViewBiox, containing to geo-points: SW(lat,lng) and NE(lat,lng)
+   * Geo ViewBiox, containing two geo-points: SW(lat,lng) and NE(lat,lng)
    */
-  geoViewBox: GeoViewBox = new GeoViewBox(new GeoPoint(0, 0), new GeoPoint(0, 0))
+  geoViewBox: GeoViewBox | null
 
   mapLonDelta: number
   mapLatBottomDegree: number
@@ -239,6 +413,11 @@ export class MapSVGMap {
    */
   scale: number = 1
   superScale: number
+
+  private _prevTx: number
+  private _prevTy: number
+  private _prevScale: number
+
   /**
    * Scroll coordinates
    */
@@ -275,16 +454,22 @@ export class MapSVGMap {
   /**
    * Flag defining whether map needs to be downscaled or upscaled to prevent blurring on iOS devices
    */
-  iosDownscaleFactor: number
+  iosDownscaleFactor: number = 1
 
   /**
    * Map containers
    */
   containers: {
+    root?: HTMLElement
+    shadowRoot?: ShadowRoot
     /**
      * SVG image container
      */
     svg?: SVGSVGElement
+    /**
+     * SVG sizer
+     */
+    svgWrapper?: HTMLElement
     /**
      * Map container
      */
@@ -370,6 +555,8 @@ export class MapSVGMap {
     markersCss?: HTMLStyleElement
     controls?: HTMLElement
     zoomButtons?: HTMLElement
+    /** CSS grid overlay hosting Layers + Controls chrome widgets */
+    mapChromeGrid?: HTMLElement
     legend?: {
       title: HTMLElement
       text: HTMLElement
@@ -384,6 +571,7 @@ export class MapSVGMap {
     }
   } = {}
   containersCreated: boolean = false
+  private layoutPreviewBreakpoint: LayoutGridBreakpoint | null = null
   eventsBaseInitialized: boolean = false
 
   /**
@@ -398,8 +586,11 @@ export class MapSVGMap {
   controllers: {
     detailsView?: DetailsController
     popover?: PopoverController
-    directory?: {[key: string]: any}
-    
+    // START directory
+    directory?: DirectoryController
+    // REPLACE
+    // directory?: {[key: string]: any}
+    // END
     tooltips?: {
       cluster?: Tooltip
       marker?: Tooltip
@@ -424,6 +615,8 @@ export class MapSVGMap {
    * ```
    */
   markers: ArrayIndexed<Marker> = new ArrayIndexed("id", [], { unique: true })
+  private markerSpread?: MarkerSpread
+  private overlappingMarkerSpreadDisabled = false
   /**
    * Array of Marker clusters
    */
@@ -461,7 +654,7 @@ export class MapSVGMap {
   /**
    * Schema for the map filters (set of fields and their parameters)
    */
-  filtersSchema: Schema
+  filtersSchema?: Schema | undefined
 
   layers: {
     [key: string]: HTMLElement
@@ -470,8 +663,11 @@ export class MapSVGMap {
     zoom: HTMLElement
     userLocation: HTMLElement
     zoomReset: HTMLElement
-    previousMap?: {[key: string]: any}
-    
+    // START show_another_map
+    previousMap?: HTMLElement
+    // REPLACE
+    // previousMap?: {[key: string]: any}
+    // END
   }
   formBuilder: any
 
@@ -485,7 +681,11 @@ export class MapSVGMap {
     insideIframe: boolean
     scrollX: number
     scrollY: number
+    lockPageScroll?: boolean
+    lockUntil?: number
   }
+  private readonly firefoxScrollNamespace = ".mapsvg.firefoxScroll" + ++firefoxScrollHandlerId
+  pointerOverMap: boolean = false
   canZoom: boolean
   eventsPreventList: { [key: string]: boolean } = {}
   googleMapsScript: HTMLScriptElement
@@ -522,23 +722,45 @@ export class MapSVGMap {
   svgFileLoadedResolve: (value: boolean | PromiseLike<boolean>) => void
   mapDataPromise: Promise<void | Response>
   mapDataLoaded: boolean = false
+  globalQueriesEnabled: boolean = false
   extras: {
     // Map options can be prefetched on start from an API endpoint
     prefetch?: boolean
+    publishedVersionId?: number
+    inBackend?: boolean
+    resolvePrefetchedOptions?: (savedOptions: MapOptions) => MapOptions | undefined
+    /** Runtime-only per-child transport/lifecycle; native code owns construction. */
+    getChildMapContext?: ChildMapContextProvider
     [key: string]: any
   }
 
   private debouncedShowTooltip: (object: Marker | Region | MarkerCluster) => void
 
+  // Touch event handlers for mobile scrolling
+  private touchMoveHandler: (e: TouchEvent) => void
+  private touchEndHandler: (e: TouchEvent) => void
+  private touchActive = false
+  private databaseAutoRefetchTimer: ReturnType<typeof setInterval> | null = null
+  private regionsAutoRefetchTimer: ReturnType<typeof setInterval> | null = null
+  /** Filters afterLoad blocker is currently reserved (must be released exactly once). */
+  private filtersAfterLoadBlockerActive = false
   /**
    * Initializes a new instance of the Map class.
    *
-   * @param containerId The ID of the HTML element that will contain the map.
+   * @param container The ID or HTML element that will contain the map.
    * @param mapParams An object containing map parameters such as ID, options, SVG file last changed timestamp, and version.
    * @param params Additional parameters for the map, including options for prefetching and backend mode.
    */
+  private directoryModule(): DirectoryModule | undefined {
+    return window.MapSVG?.extensions?.get<DirectoryModule>("runtime.component", "directory")
+  }
+  private directoryServices() {
+    const module = this.directoryModule()
+    return { DirectoryController: module?.controller(Controller), utils, deepMerge, isTreeLayoutMode, resolveDirectoryLocation, isPhone, MiddlewareType, hasRuntimeFeature }
+  }
+
   constructor(
-    containerId: string,
+    container: string | HTMLElement,
     mapParams: {
       id?: number
       options?: MapOptions
@@ -548,7 +770,18 @@ export class MapSVGMap {
     params: {
       // Map options can be prefetched on start from an API endpoint
       prefetch?: boolean
+      /** Immutable published snapshot selected by this shortcode instance. */
+      publishedVersionId?: number
       inBackend?: boolean
+      /**
+       * Optional admin/editor hook that can replace the saved server options
+       * before MapSVG initializes. Used by persistent editor drafts so a draft
+       * is restored before events/controllers are created, not patched on top
+       * of an already initialized saved map.
+       */
+      resolvePrefetchedOptions?: (savedOptions: MapOptions) => MapOptions | undefined
+      /** Runtime-only per-child transport/lifecycle; never serialized into settings. */
+      getChildMapContext?: ChildMapContextProvider
       [key: string]: any
     } = {
       prefetch: true,
@@ -567,7 +800,7 @@ export class MapSVGMap {
       )
     }
 
-    this.containerId = containerId
+    this.container = typeof container === "string" ? document.getElementById(container) : container
     this.id = mapParams.id
     this.svgFileLastChanged =
       typeof mapParams.svgFileLastChanged === "number"
@@ -578,23 +811,35 @@ export class MapSVGMap {
       contextName: "map",
       map: this,
     })
-    this.options = <MapOptions>deepMerge({}, DefaultOptions, mapParams.options)
+    this.options = <MapOptions>mergeMapOptions(
+      deepMerge({}, DefaultOptions, this.directoryModule()?.defaults ?? {}),
+      mapParams.options,
+    )
+    const normalizedNodes = normalizeNodesOptions(this.options as MapOptions & Record<string, any>)
+    this.options.nodes = normalizedNodes.nodes
+    this.options.scenes = normalizedNodes.scenes
+    this.activePageId = initialBindingPageId(this.options)
 
     this.svgFileLoadedPromise = new Promise<boolean>((resolve, reject) => {
       this.svgFileLoadedResolve = resolve
     })
 
     this.setLoadingText(mapParams.options ? mapParams.options.loadingText || "" : "")
+    ensureLoadingCriticalCss(document.head)
     this.addLoadingMessage()
     this.showLoadingMessage()
 
     this.middlewares = new MiddlewareList()
 
+    // in constructor (or init):
+    this.touchMoveHandler = this.touchMove.bind(this)
+    this.touchEndHandler = this.touchEnd.bind(this)
+
     this.init()
   }
 
   loadSvgFile(svgFileUrl, svgFileLastChanged = 1): Promise<void | Response> {
-    this.svgFilePromise = fetch(svgFileUrl + "?version=" + (svgFileLastChanged || ""))
+    const load = () => fetch(svgFileUrl + "?version=" + (svgFileLastChanged || ""))
       .then(async (response) => {
         if (!response.ok) {
           if (response.status === 404) {
@@ -602,15 +847,18 @@ export class MapSVGMap {
               "MapSVG couldn't load SVG file. Please check if the file exists: " +
               this.options.source +
               ". If the file exists, please contact support (this message is showing up only in wp-admin area)."
-            throw new Error(msg)
+            throw Object.assign(new Error(msg), { status: response.status })
           } else if (response.status >= 500) {
-            throw new Error(`MapSVG: SVG file loading error! status: ${response.status}`)
+            throw Object.assign(new Error(`MapSVG: SVG file loading error! status: ${response.status}`), { status: response.status })
           } else {
-            throw new Error(`MapSVG: SVG file loading error! status: ${response.status}`)
+            throw Object.assign(new Error(`MapSVG: SVG file loading error! status: ${response.status}`), { status: response.status })
           }
         }
         return (await response.text()).trim()
       })
+    this.svgFilePromise = Promise.resolve().then(() => this.extras.resolveSvgFile
+      ? this.extras.resolveSvgFile(this.options.source, svgFileLastChanged, load)
+      : load())
       .then(async (svgFileString) => {
         const parser = new DOMParser()
         const svgData = parser.parseFromString(svgFileString, "image/svg+xml")
@@ -627,11 +875,15 @@ export class MapSVGMap {
         }, 500)
       })
       .catch((error) => {
+        // Editor callers must be able to leave the loading state when an asset is unavailable.
+        this.extras.onLoadError?.(error)
         // Handle network or HTTP error
         if (this.inBackend) {
           $.growl.error({ message: error, duration: 60000 })
         } else {
-          console.error("MapSVG couldn't load SVG file")
+          console.error(
+            "[CLIENT-001] MapSVG couldn't load SVG file — Read more: https://mapsvg.com/docs/errors#CLIENT-001",
+          )
         }
       })
     return this.svgFilePromise
@@ -684,11 +936,15 @@ export class MapSVGMap {
           this.initMap(options)
         })
         .catch((error) => {
-          console.error("Failed to update options:", error)
+          console.error(
+            "[CLIENT-002] Failed to update options — Read more: https://mapsvg.com/docs/errors#CLIENT-002",
+            error,
+          )
           // Handle the error, maybe with a fallback or notification
         })
     } else {
       const dataTypes = []
+
       const withData =
         this.options?.database?.loadOnStart === true || this.inBackend
           ? "objects,regions"
@@ -697,21 +953,67 @@ export class MapSVGMap {
       // Build the base URL for the map data endpoint
       const baseUrl = mapsvgCore.routes.api + `maps/${this.id}`
       const separator = baseUrl.includes("?") ? "&" : "?"
-      const url = `${baseUrl}${separator}withData=${withData}`
-      this.mapDataPromise = fetch(url)
+      const orphanParam = this.inBackend ? "&includeOrphans=1" : ""
+      const previewParams = new URLSearchParams(window.location.search)
+      const previewQuery = new URLSearchParams()
+      if (!this.inBackend && Number(previewParams.get("mapsvg_preview_app")) === this.id) {
+        for (const key of ["mapsvg_preview_app", "mapsvg_preview_draft", "mapsvg_preview_nonce"]) {
+          const value = previewParams.get(key)
+          if (value) previewQuery.set(key, value)
+        }
+        // WP REST cookie auth requires its own nonce in addition to the user/App-bound preview nonce.
+        previewQuery.set("_wpnonce", mapsvgCore.nonce)
+      }
+      const versionQuery = !this.inBackend && this.extras.publishedVersionId !== undefined ? `&mapsvg_version=${encodeURIComponent(String(this.extras.publishedVersionId))}` : ""
+      const url = `${baseUrl}${separator}withData=${withData}${orphanParam}${versionQuery}${previewQuery.size ? "&" + previewQuery.toString() : ""}`
+      const editorRead = this.extras.fallbackMapData ? new AbortController() : undefined
+      const readTimeout = editorRead ? setTimeout(() => editorRead.abort(), 8000) : undefined
+      this.mapDataPromise = (this.extras.fetchMapData ?? fetch)(url, editorRead ? { signal: editorRead.signal } : undefined)
         .then(async (response) => {
           if (!response.ok) {
             // Handle HTTP error
-            throw new Error(`HTTP error! status: ${response.status}`)
+            throw Object.assign(new Error(`HTTP error! status: ${response.status}`), { status: response.status })
           }
           return await response.json()
         })
+        .finally(() => { if (readTimeout !== undefined) clearTimeout(readTimeout) })
+        .catch(error => {
+          if (this.extras.fallbackMapData) return this.extras.fallbackMapData(error)
+          throw error
+        })
         .then(async (res) => {
+          if (res.offlineCached === true) this.extras.offline = true
           const mapData = res.map
+          this.globalQueriesEnabled = res.globalQueriesEnabled === true
           this.version = mapData.version
           this.svgFileLastChanged = mapData.svgFileLastChanged
 
-          deepMerge(this.options, mapData.options)
+          const resolvedPrefetchedOptions =
+            this.extras.resolvePrefetchedOptions?.(mapData.options)
+
+          if (resolvedPrefetchedOptions) {
+            // The resolver returns a complete canonical options snapshot.
+            // Rebuild from defaults + snapshot so keys removed in the draft do
+            // not survive from the saved server object through deep-merge.
+            this.options = <MapOptions>mergeMapOptions(
+              deepMerge({}, DefaultOptions, this.directoryModule()?.defaults ?? {}),
+              resolvedPrefetchedOptions,
+            )
+          } else {
+            mergeMapOptions(this.options, mapData.options)
+          }
+
+          // Constructor normalization uses default options before the server
+          // responds. Do not mistake those provisional nodes for a saved tree
+          // when opening a legacy map with no nodes/scenes in its payload.
+          const canonicalPrefetchedOptions =
+            resolvedPrefetchedOptions || mapData.options
+          if (!Array.isArray(canonicalPrefetchedOptions?.nodes)) this.options.nodes = []
+          if (!Array.isArray(canonicalPrefetchedOptions?.scenes)) this.options.scenes = []
+          const normalizedNodes = normalizeNodesOptions(this.options as MapOptions & Record<string, any>)
+          this.options.nodes = normalizedNodes.nodes
+          this.options.scenes = normalizedNodes.scenes
+          this.activePageId = initialBindingPageId(this.options)
 
           // Convert options.regions to an object if it's an array
           if (Array.isArray(this.options.regions)) {
@@ -754,16 +1056,33 @@ export class MapSVGMap {
             isRemoteUrl(this.options.source) &&
             !sameDomain(this.options.source, mapsvgCore.routes.home)
               ? // proxy SVG file loading if it's on another domain
-                mapsvgCore.routes.api + `maps/${this.id}/svg`
+                mapsvgCore.routes.api + `maps/${this.id}/svg` + (versionQuery ? `?${versionQuery.slice(1)}` : "")
               : // otherwise load the file directly
                 this.urlToRelativePath(this.options.source)
           this.loadSvgFile(svgFileUrl, this.svgFileLastChanged)
 
           // Need to await loading viewBox and geoViewBox from SVG file, to be able to add locations from repo.loadDataFromResponse()
+          // React can replace a published v8 bootstrap with a v9 draft before
+          // pageBindings exists on the response. Keep its API transport schema;
+          // pageRepositorySchema selects it only for the retained built-in alias.
+          for (const role of ["objects", "regions"] as const) {
+            if (res[role]?.schema?.type === "api") this.legacyApiSchemas[role] = res[role].schema
+          }
           await this.initMap(this.options)
-
-          // Load Regions
-          if (!res.regions && this.id && this.options.database.regionsTableName) {
+          if (res.offlineCached === true) this.loadMockRegions()
+          // Load Regions. When an editor draft replaced the saved options,
+          // the prefetched rows belong to the saved table/schema and must not
+          // be injected into repositories created from the draft bindings.
+          if (resolvedPrefetchedOptions || res.pageBindings) {
+            if (!this.extras.offline && this.id && (this.globalQueriesEnabled || this.options.database.regionsTableName || this.options.database.schemas?.regions?.name)) {
+              this.regionsRepository.events.once(RepositoryEvent.AFTER_LOAD, () => {
+                this.decrementAfterloadBlockers()
+              })
+              this.regionsRepository.find(undefined, { initial: true })
+            } else {
+              this.decrementAfterloadBlockers()
+            }
+          } else if (!res.regions && this.id && (this.options.database.regionsTableName || this.options.database.schemas?.regions?.name)) {
             this.regionsRepository.events.once(RepositoryEvent.AFTER_LOAD, () => {
               this.decrementAfterloadBlockers()
             })
@@ -789,8 +1108,21 @@ export class MapSVGMap {
             }
           }
 
-          // Load objects
-          if (!res.objects && this.id && mapData.options.database.objectsTableName) {
+          // Load objects. See Regions above: a resolved draft may point to a
+          // different table/schema, so bypass saved prefetched rows.
+          if (resolvedPrefetchedOptions || res.pageBindings) {
+            if (
+              !this.extras.offline && (this.globalQueriesEnabled || this.options.database.objectsTableName || this.options.database.schemas?.objects?.name) &&
+              (this.globalQueriesEnabled || this.inBackend || this.options.database.loadOnStart)
+            ) {
+              this.objectsRepository.events.once(RepositoryEvent.AFTER_LOAD, () => {
+                this.decrementAfterloadBlockers()
+              })
+              this.objectsRepository.find(undefined, { initial: true })
+            } else {
+              this.decrementAfterloadBlockers()
+            }
+          } else if (!res.objects && this.id && mapData.options.database.objectsTableName) {
             if (mapData.options.database.loadOnStart) {
               this.objectsRepository.events.once(RepositoryEvent.AFTER_LOAD, () => {
                 this.decrementAfterloadBlockers()
@@ -825,8 +1157,12 @@ export class MapSVGMap {
           }
         })
         .catch((error) => {
+          this.extras.onLoadError?.(error)
           // Handle network or HTTP error
-          console.error("Fetch error:", error)
+          console.error(
+            "[CLIENT-003] Fetch error — Read more: https://mapsvg.com/docs/errors#CLIENT-003",
+            error,
+          )
         })
     }
 
@@ -853,12 +1189,18 @@ export class MapSVGMap {
 
     options = this.middlewares.run(MiddlewareType.MAP_LOAD, [options, { map: this }])
 
-    this.regionsRepository = useRepository(options.database.schemas.regions, this)
+    this.regionsRepository = useRepository(this.globalQueriesEnabled ? this.pageRepositorySchema("regions") as any : options.database.schemas.regions, this)
+    if (this.globalQueriesEnabled) this.applyPageBinding("regions", this.regionsRepository)
     this.regionsRepository.init()
     // Turn off pagination for Regions:
     this.regionsRepository.query.update({ perpage: 0 })
+    // Admin editor: keep orphaned region rows so users can copy data to new SVG IDs.
+    if (this.inBackend) {
+      this.regionsRepository.query.update({ filters: { includeOrphans: 1 } })
+    }
 
-    this.objectsRepository = useRepository(options.database.schemas.objects, this)
+    this.objectsRepository = useRepository(this.globalQueriesEnabled ? this.pageRepositorySchema("objects") as any : options.database.schemas.objects, this)
+    if (this.globalQueriesEnabled) this.applyPageBinding("objects", this.objectsRepository)
     this.objectsRepository.init()
     this.objectsRepository.query.update({
       perpage: options.database.pagination.on ? options.database.pagination.perpage : 0,
@@ -904,18 +1246,21 @@ export class MapSVGMap {
     this.update(restNewOptions)
 
     // 4. Google maps API blocker?
-    if (this.options.googleMaps.on) {
+    if (!this.extras.offline && this.isGeo() && this.options.googleMaps.on) {
       this.afterLoadBlockers++
     }
 
-    // 5. Filters may block loading too because they load remote HTML templates
-    if (this.filtersShouldBeShown()) {
+    // 5. Filters may block loading too because they load remote HTML templates.
+    // Only reserve a blocker when the filters node is reachable (draw rule).
+    if (!this.extras.offline && this.filtersShouldBeShown() && isNodeTypeReachable(this.options, "filters")) {
       this.afterLoadBlockers++
+      this.filtersAfterLoadBlockerActive = true
     }
 
-    
+    this.setGalleries(this.options.galleries ?? [])
 
     if (
+      this.isGeo() &&
       mapsvgCore.googleMaps.apiKey &&
       (this.inBackend ||
         this.options.googleMaps.on ||
@@ -990,40 +1335,30 @@ export class MapSVGMap {
       this.options.groups = this.groups
     }
 
-    this.groups.forEach((g: GroupOptionsInterface) => {
-      g.objects &&
-        g.objects.length &&
-        g.objects.forEach((obj) => {
-          const elems = this.containers.svg.querySelector(`[id="${obj.value}"]`)
-          if (elems) {
-            elems.classList.toggle("mapsvg-hidden", !g.visible)
-          }
-        })
-    })
+    applyGroupsVisibility(this.containers.svg, this.groups)
+    if (this.layersControlView) this.setLayersControl()
   }
 
   /**
    * Returns the list of options for visibility settings in admin.js
    */
   getGroupSelectOptions(): any[] {
-    const _this = this
-    let id
     const optionGroups = []
     const options = []
     const options2 = []
 
-    $(_this.containers.svg)
+    $(this.containers.svg)
       .find("g")
       .each(function (index) {
         const id = $(this)[0].getAttribute("id")
         if (id) {
-          const title = $(this)[0].getAttribute("title")
+          const title = $(this)[0].getAttribute("title") || ""
           options.push({ label: title || id, value: id })
         }
       })
     optionGroups.push({ title: "SVG Layers / Groups", options: options })
 
-    $(_this.containers.svg)
+    $(this.containers.svg)
       .find("path,ellipse,circle,polyline,polygon,rectangle,img,text")
       .each(function (index) {
         const id = $(this)[0].getAttribute("id")
@@ -1043,99 +1378,76 @@ export class MapSVGMap {
    * @private
    */
   setLayersControl(options?: LayersControlOptionsInterface): void {
-    const _this = this
-
     if (options) deepMerge(this.options.layersControl, options)
-
-    if (this.options.layersControl.on) {
-      if (!this.containers.layersControl) {
-        this.containers.layersControl = document.createElement("div")
-        this.containers.layersControl.classList.add("mapsvg-layers-control")
-
-        this.containers.layersControlLabel = document.createElement("div")
-        this.containers.layersControlLabel.classList.add("mapsvg-layers-label")
-        this.containers.layersControl.appendChild(this.containers.layersControlLabel)
-
-        const layersControlWrap = document.createElement("div")
-        layersControlWrap.classList.add("mapsvg-layers-list-wrap")
-        this.containers.layersControl.appendChild(layersControlWrap)
-
-        this.containers.layersControlListNano = document.createElement("div")
-        this.containers.layersControlListNano.classList.add("nano")
-        layersControlWrap.appendChild(this.containers.layersControlListNano)
-
-        this.containers.layersControlList = document.createElement("div")
-        this.containers.layersControlList.classList.add("mapsvg-layers-list")
-        this.containers.layersControlList.classList.add("nano-content")
-        this.containers.layersControlListNano.appendChild(this.containers.layersControlList)
-
-        this.containers.mapContainer.appendChild(this.containers.layersControl)
-      }
-      this.containers.layersControl.style.display = "block"
-      this.containers.layersControlLabel.innerHTML = this.options.layersControl.label
-
-      this.containers.layersControlLabel.style.display = "block"
-      this.containers.layersControlList.innerHTML = ""
-      while (this.containers.layersControlList.firstChild) {
-        this.containers.layersControlList.removeChild(this.containers.layersControlList.firstChild)
-      }
-      this.containers.layersControl.classList.remove(
-        "mapsvg-top-left",
-        "mapsvg-top-right",
-        "mapsvg-bottom-left",
-        "mapsvg-bottom-right",
-      )
-      this.containers.layersControl.classList.add("mapsvg-" + this.options.layersControl.position)
-      if (
-        this.options.menu.on &&
-        !this.options.menu.customContainer &&
-        this.options.layersControl.position.indexOf("left") !== -1
-      ) {
-        this.containers.layersControl.style.left = this.options.menu.width
-      }
-
-      this.containers.layersControl.style.maxHeight = this.options.layersControl.maxHeight
-
-      this.options.groups.forEach((g) => {
-        const item = document.createElement("div")
-        item.classList.add("mapsvg-layers-item")
-        item.setAttribute("data-group-id", g.id)
-        item.innerHTML =
-          '<input type="checkbox" class="ios8-switch ios8-switch-sm" ' +
-          (g.visible ? "checked" : "") +
-          " /><label>" +
-          g.title +
-          "</label>"
-        this.containers.layersControlList.appendChild(item)
-      })
-
-      // @ts-ignore
-      $(this.containers.layersControlListNano).nanoScroller({
-        preventPageScrolling: true,
-        iOSNativeScrolling: true,
-      })
-
-      $(this.containers.layersControl).off()
-      $(this.containers.layersControl).on("click", ".mapsvg-layers-item", function () {
-        const id = $(this).data("group-id")
-        const input = $(this).find("input")
-        input.prop("checked", !input.prop("checked"))
-        _this.groups.forEach(function (g) {
-          if (g.id === id) g.visible = !g.visible
-        })
-        _this.setGroups()
-      })
-      $(this.containers.layersControlLabel).off()
-      $(this.containers.layersControlLabel).on("click", () => {
-        $(_this.containers.layersControl).toggleClass("closed")
-      })
-
-      $(this.containers.layersControl).toggleClass("closed", !this.options.layersControl.expanded)
-    } else {
-      if (this.containers.layersControl) {
-        this.containers.layersControl.style.display = "none"
-      }
+    const node = this.mapPresentationNode("layers")
+    const viewOptions = layersPresentation(this.options.layersControl, node)
+    const mount = node && this.mapPresentationMount(node)
+    if (!node || !viewOptions.on || !mount) {
+      if (this.containers.layersControl) this.containers.layersControl.style.display = "none"
+      return
     }
+    if (!this.layersControlView) {
+      this.layersControlView = new LayersControl(this.eventDocument || this.containers.map.ownerDocument)
+      Object.assign(this.containers, {
+        layersControl: this.layersControlView.element,
+        layersControlLabel: this.layersControlView.label,
+        layersControlListNano: this.layersControlView.listNano,
+        layersControlList: this.layersControlView.list,
+      })
+    }
+    this.layersControlView.update(viewOptions, Array.from(this.groups || this.options.groups || []), (id, visible) => {
+      this.groups.forEach(group => { if (String(group.id) === String(id)) group.visible = visible })
+      this.setGroups()
+    })
+    const element = this.containers.layersControl
+    element.style.display = mount.inline ? "block" : "flex"
+    // Tree Layout owns size constraints. Legacy chrome limits must not cap its view.
+    element.style.maxHeight = mount.inline ? viewOptions.maxHeight || "" : ""
+    element.classList.toggle("mapsvg-layers-slotted", !mount.inline)
+    element.classList.remove("mapsvg-top-left", "mapsvg-top-right", "mapsvg-bottom-left", "mapsvg-bottom-right")
+    if (mount.inline) {
+      this.applyMapChromeShell()
+      this.mountChromeWidget("layers", element)
+      element.dataset.mapsvgNodeId = node.id
+      if (!this.getChromeSlot("layers")) element.classList.add("mapsvg-" + viewOptions.position)
+    } else {
+      element.removeAttribute("data-mapsvg-node-id")
+      element.style.position = "relative"
+      element.style.left = element.style.right = element.style.top = element.style.bottom = ""
+      if (element.parentElement !== mount.host) mount.host.append(element)
+    }
+    applyMapPresentationStyles(element, node, mount.inline ? undefined : mount.host)
+  }
+
+  private mapPresentationNode(type: "legend" | "layers"): MapSvgNode | undefined {
+    const nodes = mobileToolbarPageNodes(Array.from(this.options.nodes || []), Array.from(this.options.scenes || []), this.activePageId) as MapSvgNode[]
+    const node = findReachableNodesByType(this.options, type).find(item => nodes.some(candidate => candidate.id === item.id))
+    if (!node) return undefined
+    return mapPresentationSource(nodes, node) ? node : undefined
+  }
+
+  private mapPresentationMount(node: MapSvgNode): { host: HTMLElement; inline: boolean } | undefined {
+    const tree = isTreeLayoutMode(this.options)
+    if (tree && this.containersCreated && !this.activeTreeNodeIds.has(node.id)) return undefined
+    const inline = !tree
+    const host = inline ? this.containers.map : this.layoutNodeHosts.get(node.id)
+    return host ? { host, inline } : undefined
+  }
+
+  private syncLegend(): void {
+    const model = this.regionRulesRuntime?.legendModel
+    const node = this.mapPresentationNode("legend")
+    const mount = node && this.mapPresentationMount(node)
+    const enabled = node?.settings?.on ?? this.options.regionDataRules?.legend?.on
+    if (!model || !node || !mount || !enabled) { this.legendView?.element.remove(); return }
+    this.legendView ??= new Legend(this.eventDocument || mount.host.ownerDocument)
+    this.legendView.update(model, typeof node.settings?.title === "string" ? node.settings.title : model.title)
+    const element = this.legendView.element
+    element.classList.toggle("mapsvg-legend-inline", mount.inline)
+    if (mount.inline) element.dataset.mapsvgNodeId = node.id
+    else element.removeAttribute("data-mapsvg-node-id")
+    if (element.parentElement !== mount.host) mount.host.append(element)
+    applyMapPresentationStyles(element, node, mount.inline ? undefined : mount.host)
   }
 
   loadDataObjects(params?: any): JQueryDeferred<any> {
@@ -1145,154 +1457,15 @@ export class MapSVGMap {
   /**
    * Loads items from a source defined in settings  to the directory. The source can be "Regions" or "Database".
    */
-  loadItemsToDirectory() {
-    let items = []
-    const _this = this
-
-    if (!this.controllers.directory?.repository || !this.controllers.directory?.repository.loaded)
-      return false
-
-    // If "categories" option is enabled, then:
-    if (
-      this.options.menu.categories &&
-      this.options.menu.categories.on &&
-      this.options.menu.categories.groupBy
-    ) {
-      // Get category field to group objects by
-      const categoryField = this.options.menu.categories.groupBy
-      // Get the list of categories
-      if (
-        this.controllers.directory?.repository.getSchema().getField(categoryField) === undefined ||
-        this.controllers.directory?.repository.getSchema().getField(categoryField).options ===
-          undefined
-      ) {
-        return false
-      }
-      const categories = this.controllers.directory?.repository
-        .getSchema()
-        .getField(categoryField).options
-      // Get the list of items for every category
-      categories.forEach((category) => {
-        let dbItems = this.controllers.directory?.repository
-          .getLoaded()
-          .map((item) => item.getData())
-        dbItems = this.directoryFilterOut(dbItems)
-        const itemArr: Array<any> = []
-        dbItems.forEach((item) => {
-          itemArr.push(item)
-        })
-        const catItems = itemArr.filter(function (object) {
-          if (categoryField === "regions") {
-            const objectRegions =
-              typeof object[categoryField] !== "undefined" && object[categoryField].length
-                ? object[categoryField]
-                : []
-            const objectRegionIDs = objectRegions.map(function (region) {
-              return region.id
-            })
-            return objectRegionIDs.indexOf(category.id) !== -1
-          } else {
-            return object[categoryField] == category.value
-          }
-        })
-        category.counter = catItems.length
-        if (categoryField === "regions") {
-          category.label = category.title
-          category.value = category.id
-        }
-
-        catItems.sort(function (a, b) {
-          const field = _this.options.menu.sortBy
-          const direction = _this.options.menu.sortDirection === "asc" ? 1 : -1
-
-          if (a[field] === b[field]) {
-            return 0
-          } else {
-            return a[field] > b[field] ? direction : -direction
-          }
-        })
-
-        items.push({ ...category, items: catItems })
-      })
-      // Filter out empty categories, if needed:
-      if (this.options.menu.categories.hideEmpty) {
-        items = items.filter(function (item) {
-          return item.counter > 0
-        })
-      }
-
-      this.controllers.directory?.setState({ categories: items, items: null })
-    } else {
-      // If categories are not enabled then just get the list of DB items:
-      if (this.options.menu.source === "regions") {
-        items = this.controllers.directory?.repository
-          .getLoaded()
-          .map((r) => {
-            const data = r.getData()
-            const mapRegion = this.getRegion(data.id)
-            if (mapRegion) {
-              data.objects = this.getRegion(data.id).objects
-              return data
-            } else {
-              return null
-            }
-          })
-          .filter((region) => region !== null)
-        items = this.directoryFilterOut(items)
-      } else {
-        items = this.controllers.directory?.repository.getLoaded().map((r) => r.getData())
-      }
-
-      this.controllers.directory?.setState({ categories: null, items })
-    }
-  }
+  loadItemsToDirectory() { return this.directoryModule()?.loadItemsToDirectory.call(this, this.directoryServices()) }
 
   /**
    * Filter out directory items
    */
-  directoryFilterOut(items) {
-    const _this = this
-
-    if (this.controllers.directory?.repository.schema.objectNameSingular.indexOf("region") !== -1) {
-      const f: { field: string; val: number | string } = {
-        field: "",
-        val: "",
-      }
-      if (this.options.menu.filterout.field) {
-        f.field = this.options.menu.filterout.field
-        f.val = this.options.menu.filterout.val
-      }
-
-      items = items.filter(function (item) {
-        let ok = true
-        const status = _this.options.regionStatuses
-        if (status[item.status]) {
-          ok = !status[item.status].disabled
-        }
-
-        if (ok && f.field) {
-          ok = item[f.field] != f.val
-        }
-        return ok
-      })
-    }
-
-    return items
-  }
+  directoryFilterOut(items) { return this.directoryModule()?.directoryFilterOut.call(this, this.directoryServices(), items) ?? items }
 
   loadDirectory(): void {
-    // If "Load DB on start" is off then
-    // don't load directory to avoid showing 'no records found' message
-    if (
-      !this.inBackend &&
-      this.options.menu.source === "database" &&
-      !this.objectsRepository.loaded
-    ) {
-      return
-    }
-    if (this.options.menu.on) {
-      this.controllers.directory && this.loadItemsToDirectory()
-    }
+    this.directoryModule()?.loadDirectory.call(this, this.directoryServices())
     this.setPagination()
   }
 
@@ -1303,28 +1476,28 @@ export class MapSVGMap {
     this.containers.pagerMap && $(this.containers.pagerMap).empty().remove()
     this.containers.pagerDir && $(this.containers.pagerDir).empty().remove()
 
-    const paginationMap = ["map", "both"].includes(this.options.database.pagination.showIn)
-    const paginationDir = ["directory", "both"].includes(this.options.database.pagination.showIn)
-
-    const paginationEnabledInGeneral =
-      this.options.database.pagination.on && this.options.database.pagination.perpage !== 0
+    const paginationMap = showComponentPagination(this.options, "map", this.activePageId)
+    const paginationDir = showComponentPagination(this.options, "directory", this.activePageId)
 
     const paginationInDirectoryEnabled =
       paginationDir &&
-      paginationEnabledInGeneral &&
       this.controllers.directory &&
-      this.options.menu.on
+      (hasRuntimeFeature("directory") && this.options.menu.on)
 
     const paginationForDirectory = paginationInDirectoryEnabled ? this.getPagination() : null
     if (this.controllers.directory) {
       this.controllers.directory?.setPagination(paginationForDirectory)
     }
 
-    const paginationInMapEnabled = paginationMap && paginationEnabledInGeneral
+    const paginationInMapEnabled = paginationMap
     this.containers.pagerMap = paginationInMapEnabled ? this.getPagination() : null
     if (this.containers.pagerMap) {
       this.containers.map.appendChild(this.containers.pagerMap)
     }
+  }
+  setShowPagination(on: boolean): void {
+    this.options.showPagination = on
+    this.setPagination()
   }
   /**
    * Generates HTML with pagination buttons and attaches callback event on button click
@@ -1332,25 +1505,33 @@ export class MapSVGMap {
    */
   getPagination(callback?: () => void): HTMLElement {
     const _this = this
+    const repository = this.globalQueriesEnabled && this.getComponentBindingRole("directory") === "regions" ? this.regionsRepository : this.objectsRepository
+    const paginationSettings = this.globalQueriesEnabled ? this.getPageBinding(this.getComponentBindingRole("directory")).pagination : this.options.database.pagination
+    const perpage = this.globalQueriesEnabled ? repository?.query?.perpage ?? paginationSettings.perpage : paginationSettings.perpage
 
     // pager && (pager.empty().remove());
-    const pager = $(
-      '<nav class="mapsvg-pagination"><ul class="pager"><!--<li class="mapsvg-first"><a href="#">First</a></li>--><li class="mapsvg-prev"><a href="#">&larr; ' +
-        _this.options.database.pagination.prev +
-        " " +
-        _this.options.database.pagination.perpage +
-        '</a></li><li class="mapsvg-next"><a href="#">' +
-        _this.options.database.pagination.next +
-        " " +
-        _this.options.database.pagination.perpage +
-        ' &rarr;</a></li><!--<li class="mapsvg-last"><a href="#">Last</a></li>--></ul></nav>',
-    )
+    const nav = textElement("nav", "mapsvg-pagination")
+    const list = textElement("ul", "pager")
+    for (const direction of ["prev", "next"]) {
+      const item = textElement("li", "mapsvg-" + direction)
+      const options = paginationSettings
+      const label =
+        direction === "prev"
+          ? `← ${options.prev ?? ""} ${perpage}`
+          : `${options.next ?? ""} ${perpage} →`
+      const link = textElement("a", "", label)
+      link.setAttribute("href", "#")
+      item.appendChild(link)
+      list.appendChild(item)
+    }
+    nav.appendChild(list)
+    const pager = $(nav)
 
-    if (!this.objectsRepository) {
+    if (!repository) {
       return pager[0]
     }
 
-    if (this.objectsRepository.onFirstPage() && this.objectsRepository.onLastPage()) {
+    if (repository.onFirstPage() && repository.onLastPage()) {
       pager.hide()
     } else {
       pager.find(".mapsvg-prev").removeClass("disabled")
@@ -1358,11 +1539,11 @@ export class MapSVGMap {
       pager.find(".mapsvg-last").removeClass("disabled")
       pager.find(".mapsvg-next").removeClass("disabled")
 
-      this.objectsRepository.onLastPage() &&
+      repository.onLastPage() &&
         pager.find(".mapsvg-next").addClass("disabled") &&
         pager.find(".mapsvg-last").addClass("disabled")
 
-      this.objectsRepository.onFirstPage() &&
+      repository.onFirstPage() &&
         pager.find(".mapsvg-prev").addClass("disabled") &&
         pager.find(".mapsvg-first").addClass("disabled")
     }
@@ -1370,33 +1551,33 @@ export class MapSVGMap {
     pager
       .on("click", ".mapsvg-next:not(.disabled)", (e) => {
         e.preventDefault()
-        if (this.objectsRepository.onLastPage()) return
-        const query = new Query({ page: this.objectsRepository.query.page + 1 })
-        this.objectsRepository.find(query).done(function () {
+        if (repository.onLastPage()) return
+        const query = { page: repository.query.page + 1 }
+        repository.find(query).done(function () {
           callback && callback()
         })
       })
       .on("click", ".mapsvg-prev:not(.disabled)", function (e) {
         e.preventDefault()
-        if (_this.objectsRepository.onFirstPage()) return
-        const query = new Query({ page: _this.objectsRepository.query.page - 1 })
-        _this.objectsRepository.find(query).done(function () {
+        if (repository.onFirstPage()) return
+        const query = { page: repository.query.page - 1 }
+        repository.find(query).done(function () {
           callback && callback()
         })
       })
       .on("click", ".mapsvg-first:not(.disabled)", function (e) {
         e.preventDefault()
-        if (_this.objectsRepository.onFirstPage()) return
-        const query = new Query({ page: 1 })
-        _this.objectsRepository.find(query).done(function () {
+        if (repository.onFirstPage()) return
+        const query = { page: 1 }
+        repository.find(query).done(function () {
           callback && callback()
         })
       })
       .on("click", ".mapsvg-last:not(.disabled)", function (e) {
         e.preventDefault()
-        if (_this.objectsRepository.onLastPage()) return
-        const query = new Query({ lastpage: true })
-        _this.objectsRepository.find(query).done(function () {
+        if (repository.onLastPage()) return
+        const query = { lastpage: true }
+        repository.find(query).done(function () {
           callback && callback()
         })
       })
@@ -1408,6 +1589,7 @@ export class MapSVGMap {
    * Delete all markers
    */
   deleteMarkers() {
+    this.collapseMarkerSpread()
     while (this.markers.length) {
       this.markerDelete(this.markers[0])
     }
@@ -1416,14 +1598,16 @@ export class MapSVGMap {
   /**
    * Delete all clusters from the map
    */
+  private clusteringModule(): ClusteringModule | undefined {
+    return window.MapSVG?.extensions?.get<ClusteringModule>("runtime.component", "clustering")
+  }
+
+  private clusteringServices() {
+    return { MapObject, MapObjectType, SVGPoint, ScreenPoint, ViewBox, MapEventType, WorldCopies }
+  }
+
   deleteClusters(): void {
-    if (this.markersClusters) {
-      this.markersClusters.forEach(function (markerCluster) {
-        markerCluster.destroy()
-      })
-      this.markersClusters.clear()
-    }
-    this.clustersFromWorker = []
+    return this.clusteringModule()?.deleteClusters.call(this, this.clusteringServices())
   }
 
   /**
@@ -1463,98 +1647,14 @@ export class MapSVGMap {
    * @ignore
    */
   addClustersFromWorker(clusters): void {
-    this.clustersFromWorker = []
-
-    for (const cell in clusters) {
-      const markers = clusters[cell].markers.map((marker) => {
-        const object = this.objectsRepository.objects.findById(marker.id)
-        if (object && object["location"]) return object["location"].marker
-      })
-      this.clustersFromWorker.push(
-        new MarkerCluster(
-          {
-            markers: markers,
-            svgPoint: new SVGPoint(clusters[cell].x, clusters[cell].y),
-            cellX: clusters[cell].cellX,
-            cellY: clusters[cell].cellY,
-          },
-          this,
-        ),
-      )
-    }
-
-    this.clusterizeMarkers()
+    return this.clusteringModule()?.addClustersFromWorker.call(this, this.clusteringServices(), clusters)
   }
   /**
    * Starts clusterizer worker in a separate thread
    * @private
    */
   async startClusterizer(): Promise<void | boolean> {
-    this.clustersFromWorker = []
-
-    if (!this.objectsRepository || this.objectsRepository.getLoaded().length === 0) {
-      return
-    }
-    const locationField = this.objectsRepository.getSchema().getFieldByType("location")
-    if (!locationField) {
-      return false
-    }
-
-    if (!this.clusterizerWorker) {
-      this.clusterizerWorker = new Worker(
-        mapsvgCore.routes.root + "js/mapsvg/Core/ClusteringWorker.js",
-      )
-      // Receive messages from postMessage() calls in the Worker
-      this.clusterizerWorker.onmessage = (evt) => {
-        if (evt.data.clusters) {
-          this.addClustersFromWorker(evt.data.clusters)
-        }
-      }
-      this.events.on(MapEventType.ZOOM, () => {
-        if (this.clusterizerWorker && this.options.clustering.on) {
-          this.clusterizerWorker.postMessage({
-            message: "zoom",
-            zoomLevel: this.zoomLevel,
-            viewBox: this.viewBox,
-          })
-        }
-      })
-      this.events.on(MapEventType.RESIZE, (event) => {
-        if (this.clusterizerWorker && this.options.clustering.on) {
-          this.clusterizerWorker.postMessage({
-            message: "resize",
-            viewBox: event.data.viewBox,
-            mapWidth: event.data.mapWidth,
-            mapHeight: event.data.mapHeight,
-          })
-        }
-      })
-    }
-
-    // Pass data to the WebWorker
-    const objectsData = []
-    this.objectsRepository
-      .getLoaded()
-      .filter((object) => {
-        return object["location"] && object["location"].marker
-      })
-      .forEach((object) => {
-        const { x, y } = object["location"].marker.svgPoint
-        objectsData.push({
-          id: object.getData().id,
-          x,
-          y,
-        })
-      })
-    this.clusterizerWorker.postMessage({
-      objects: objectsData,
-      cellSize: 50,
-      mapWidth: this.containers.map.clientWidth,
-      zoomLevel: this.zoomLevel,
-      zoomDelta: this.zoomDelta,
-      svgViewBox: this.svgDefault.viewBox,
-      viewBox: this.viewBox,
-    })
+    return this.clusteringModule()?.startClusterizer.call(this, this.clusteringServices())
   }
   /**
    * Starts clustering markers on the map
@@ -1563,44 +1663,7 @@ export class MapSVGMap {
    * @private
    */
   clusterizeMarkers(skipFitMarkers?: boolean): void {
-    $(this.layers.markers)
-      .children()
-      .each((i, obj) => {
-        $(obj).detach()
-      })
-    this.markers.clear()
-    this.markersClusters.clear()
-
-    $(this.containers.map).addClass("no-transitions-markers")
-
-    if (this.clustersFromWorker && this.clustersFromWorker.length > 0) {
-      this.clustersFromWorker.forEach((cluster) => {
-        // Don't clusterize on google maps with zoom level >= 17
-        if (this.googleMaps.map && this.googleMaps.map.getZoom() >= 17) {
-          this.markerAdd(cluster.markers[0])
-        } else {
-          if (cluster.markers.length > 1) {
-            this.markersClusterAdd(cluster)
-          } else {
-            this.markerAdd(cluster.markers[0])
-          }
-        }
-      })
-    }
-
-    if (this.editingMarker) {
-      this.markerAdd(this.editingMarker)
-    }
-
-    if (!skipFitMarkers) {
-      this.mayBeFitMarkers()
-    }
-
-    if (this.options.labelsMarkers.on) {
-      this.setLabelsMarkers()
-    }
-
-    $(this.containers.map).removeClass("no-transitions-markers")
+    return this.clusteringModule()?.clusterizeMarkers.call(this, this.clusteringServices(), skipFitMarkers)
   }
   /**
    * Returns URL of the mapsvg.css file
@@ -1671,7 +1734,13 @@ export class MapSVGMap {
         if (JSON.stringify(val) == JSON.stringify(this.defaults[key])) delete options[key]
       })
 
+    if (this.globalQueriesEnabled) removeEmptyLegacySources(options)
     return options
+  }
+
+  /** Read effective runtime settings without changing the authoring document. */
+  getRuntimeOptions(): Record<string, unknown> {
+    return { ...this.getOptions(false, false), viewBox: this.viewBox.toArray() }
   }
 
   /**
@@ -1688,6 +1757,10 @@ export class MapSVGMap {
     functions: { [K in MiddlewareType]: string | MiddlewareHandlers[K] },
     unique = false,
   ): void {
+    if (!hasRuntimeFeature("javascript")) {
+      deepMerge(this.options.middlewares, functions)
+      return
+    }
     let compiledFunction
 
     for (const eventName in functions) {
@@ -1727,7 +1800,7 @@ export class MapSVGMap {
         break
       }
       default:
-        null
+        break
     }
   }
 
@@ -1736,39 +1809,17 @@ export class MapSVGMap {
    * @param {object} functions Object containing the event handlers: `{eventName: callback, eventName2: callback}`
    */
   setEvents(functions: { [key: string]: string }, unique?: boolean) {
-    // TODO add namespaces for events as done in jQuery
-
-    let compiledFunction
-
-    for (const eventName in functions) {
-      if (typeof functions[eventName] === "string") {
-        compiledFunction =
-          functions[eventName] != "" ? functionFromString(<string>functions[eventName]) : null
-        if (
-          !compiledFunction ||
-          compiledFunction.error ||
-          compiledFunction instanceof TypeError ||
-          compiledFunction instanceof SyntaxError
-        ) {
-          continue
-        }
-      } else if (typeof functions[eventName] === "function") {
-        compiledFunction = functions[eventName]
-      }
-
-      // Set new event
-      this.events.on(eventName, compiledFunction, { unique: unique ?? false })
-
-      if (eventName.indexOf("directory") !== -1) {
-        const event = eventName.split(".")[0]
-
-        if (this.controllers && this.controllers.directory) {
-          this.controllers.directory?.events.off(event)
-          this.controllers.directory?.events.on(event, compiledFunction)
-        }
-      }
+    if (!hasRuntimeFeature("javascript")) {
+      deepMerge(this.options.events, functions)
+      return
     }
-
+    this.configuredEventHandlers.apply(
+      functions,
+      unique ?? false,
+      functionFromString,
+      this.events,
+      this.controllers?.directory?.events,
+    )
     deepMerge(this.options.events, functions)
   }
   /**
@@ -1793,6 +1844,15 @@ export class MapSVGMap {
   setDetailsView(options?: { [key: string]: any }) {
     options = options || this.options.detailsView || {}
     deepMerge(this.options.detailsView, options)
+    if (this.controllers.detailsView) {
+      this.controllers.detailsView.applyDetailsStyles()
+      if (options.margin !== undefined || options.width !== undefined) {
+        this.controllers.detailsView.setStyles({
+          margin: this.options.detailsView.margin,
+          width: this.options.detailsView.width,
+        })
+      }
+    }
   }
   /**
    * Sets mobile view options
@@ -1800,6 +1860,8 @@ export class MapSVGMap {
    */
   setMobileView(options): void {
     deepMerge(this.options.mobileView, options)
+    this.controllers.toolbar?.setState(this.options.mobileView)
+    if (isTreeLayoutMode(this.options) && this.containersCreated) this.refreshTreeLayout()
   }
 
   /**
@@ -1807,7 +1869,7 @@ export class MapSVGMap {
    * @param object
    */
   attachDataToRegions(object?: Model) {
-    const regions = object.getRegionsForTable(this.options.database.regionsTableName)
+    const regions = object.getRegionsForTable(this.globalQueriesEnabled ? this.regionsRepository.schema.name : this.options.database.regionsTableName)
     const regionIds = regions.map((region) => region.id)
 
     this.regions
@@ -1817,7 +1879,7 @@ export class MapSVGMap {
       })
 
     this.objectsRepository.getLoaded().forEach((obj, index) => {
-      const regions = obj.getRegionsForTable(this.options.database.regionsTableName)
+      const regions = obj.getRegionsForTable(this.globalQueriesEnabled ? this.regionsRepository.schema.name : this.options.database.regionsTableName)
       if (regions && regions.length) {
         regions.forEach((region) => {
           const r = this.getRegion(region.id)
@@ -1828,42 +1890,142 @@ export class MapSVGMap {
   }
 
   /**
-   * Sets templates body
-   * @param {object} templates - Key:value pairs of template names and HTML content
+   * Sets templates body.
+   * Dual-registers each template as root (compile) and map-scoped partial.
+   * Injects concatenated flat template CSS into styleRoot (no auto-scope).
+   * @param {object} templates - Key:value pairs of template names and TemplateEntry (or legacy string)
    */
   setTemplates(templates): void {
     this.templates = this.templates || {}
-    for (const name in templates) {
-      if (name !== undefined) {
-        this.options.templates[name] = templates[name]
-        if (name == "directoryItem" || name == "directoryCategoryItem") {
-          Handlebars.unregisterPartial(name)
-          try {
-            Handlebars.registerPartial(name, templates[name])
-          } catch (error) {
-            Handlebars.registerPartial(name, "")
-            console.error(error)
-          }
-        } else {
-          try {
-            this.options.templates[name] = templates[name]
-            this.templates[name] = Handlebars.compile(templates[name], { strict: false })
-          } catch (err) {
-            console.error(err)
-            this.templates[name] = Handlebars.compile("", { strict: false })
-          }
-        }
+    this.options.templates = this.options.templates || {}
 
-        if (
-          this.inBackend &&
-          (name == "directory" || name == "directoryCategoryItem" || name == "directoryItem") &&
-          this.controllers &&
-          this.controllers.directory
-        ) {
-          this.controllers.directory.templates.main = this.templates.directory
-          this.controllers.directory?.redraw()
+    let directoryNeedsRedraw = false
+
+    for (const name in templates) {
+      if (name === undefined) {
+        continue
+      }
+      // Skip already-compiled functions (re-entrant update paths).
+      // TemplateEntry objects must still pass through normalizeTemplateEntry.
+      if (typeof templates[name] === "function") {
+        continue
+      }
+
+      const incoming = templates[name]
+      const existing = this.options.templates[name]
+      let entry: TemplateEntry
+
+      if (typeof incoming === "string") {
+        entry = normalizeTemplateEntry(
+          {
+            ...(typeof existing === "object" && existing ? existing : {}),
+            html: incoming,
+          } as TemplateEntry,
+          name,
+        )
+      } else if (incoming && typeof incoming === "object") {
+        const base =
+          typeof existing === "object" && existing
+            ? normalizeTemplateEntry(existing, name)
+            : normalizeTemplateEntry(undefined, name)
+        entry = normalizeTemplateEntry(
+          {
+            html: incoming.html !== undefined ? incoming.html : base.html,
+            css: incoming.css !== undefined ? incoming.css : base.css,
+            js: incoming.js !== undefined ? incoming.js : base.js,
+            type: incoming.type !== undefined ? incoming.type : base.type,
+          },
+          name,
+        )
+      } else {
+        entry = normalizeTemplateEntry(existing, name)
+      }
+
+      this.options.templates[name] = entry
+      const html = wrapTemplatePartialHtml(
+        name,
+        rewritePartialRefs(entry.html, this.id),
+      )
+
+      Handlebars.unregisterPartial(name + "-" + this.id)
+      Handlebars.unregisterPartial(name)
+
+      try {
+        const compiled = Handlebars.compile(html, { strict: false })
+        this.templates[name] = compiled
+        Handlebars.registerPartial(name + "-" + this.id, compiled)
+      } catch (err) {
+        console.error(
+          "[CLIENT-005] Handlebars compilation error — Read more: https://mapsvg.com/docs/errors#CLIENT-005",
+          err,
+        )
+        const empty = Handlebars.compile("", { strict: false })
+        this.templates[name] = empty
+        try {
+          Handlebars.registerPartial(name + "-" + this.id, empty)
+        } catch (partialErr) {
+          console.error(
+            "[CLIENT-004] Handlebars template error — Read more: https://mapsvg.com/docs/errors#CLIENT-004",
+            partialErr,
+          )
         }
       }
+
+      if (name == "directory" || name == "directoryCategoryItem" || name == "directoryItem") {
+        directoryNeedsRedraw = true
+      }
+    }
+
+    this.injectTemplatesCss()
+
+    if (
+      directoryNeedsRedraw &&
+      this.inBackend &&
+      this.controllers &&
+      this.controllers.directory
+    ) {
+      this.controllers.directory.templates.main = this.templates.directory
+      this.controllers.directory?.redraw()
+    }
+  }
+
+  /**
+   * Inject per-template CSS as one flat &lt;style data-mapsvg-templates&gt; in styleRoot.
+   */
+  injectTemplatesCss(): void {
+    const css = concatTemplateCss(this.options.templates || {}, this.id)
+
+    if (!this.templatesCss) {
+      const style = this.eventDocument.createElement("style")
+      style.setAttribute("data-mapsvg-templates", String(this.id))
+      this.appendToStyleRoot(style)
+      this.templatesCss = style
+    }
+
+    this.templatesCss.textContent = css
+    this.refreshControllerCustomCss()
+  }
+
+  /**
+   * Compiled template with map-scoped partial refs (from setTemplates).
+   * Falls back to compile + rewrite if missing.
+   */
+  getCompiledTemplate(name: string) {
+    if (this.templates && this.templates[name]) {
+      return this.templates[name]
+    }
+    const html = wrapTemplatePartialHtml(
+      name,
+      rewritePartialRefs(getTemplateHtml(this.options.templates?.[name], name), this.id),
+    )
+    try {
+      return Handlebars.compile(html, { strict: false })
+    } catch (err) {
+      console.error(
+        "[CLIENT-005] Handlebars compilation error — Read more: https://mapsvg.com/docs/errors#CLIENT-005",
+        err,
+      )
+      return Handlebars.compile("", { strict: false })
     }
   }
   /**
@@ -1926,6 +2088,26 @@ export class MapSVGMap {
     }
   }
 
+  /** App-owned Gallery presets update without restarting the map. */
+  setGalleries(galleries: MapOptions["galleries"]): void {
+    const previous = this.options.galleries
+    const changed = JSON.stringify(this.options.galleries) !== JSON.stringify(galleries ?? [])
+    this.options.galleries = galleries ?? []
+    if (!this.events) return
+    const module = getGalleryModule()
+    if (!hasRuntimeFeature("gallery") || !module) {
+      this.galleryController?.destroy()
+      this.galleryController = undefined
+      Handlebars.registerHelper("mapsvg_gallery", () => "")
+      return
+    }
+    if (!this.galleryController) {
+      this.galleryController = module.create(this)
+      this.galleryController.init()
+    }
+    if (changed) this.galleryController.refresh(previous)
+  }
+
   getDirtyFields(): { [key: string]: any } {
     return this.getData()
   }
@@ -1970,8 +2152,10 @@ export class MapSVGMap {
   setLoadingText(message: string): void {
     this.options.loadingText = message
     if (this.containers.loading) {
-      $(this.containers.loading).find(".mapsvg-loading-text")[0].innerHTML =
-        this.options.loadingText
+      const el = $(this.containers.loading).find(".mapsvg-loading-text")[0] as HTMLElement
+      if (el) {
+        this.applyLoadingText(el, this.options.loadingText)
+      }
     }
   }
   /**
@@ -2013,6 +2197,15 @@ export class MapSVGMap {
     on = utils.numbers.parseBoolean(on)
     deepMerge(this.options, { disableAll: on })
     $(this.containers.map).toggleClass("mapsvg-disabled-regions", on)
+  }
+
+  /**
+   * Disables all Regions if "true" is passed.
+   * @param {object} options
+   */
+  setClustering(options) {
+    deepMerge(this.options.clustering, options)
+    this.clusteringModule()?.sync.call(this, this.clusteringServices())
   }
 
   /**
@@ -2091,25 +2284,48 @@ export class MapSVGMap {
     // Capture region in the outer scope
     const capturedRegion = region
 
-    // Get all available statuses
+    const dataRules = this.options.regionDataRules
+    const dataResult = dataRules ? this.regionRulesRuntime.results.get(String(region.id)) : undefined
+
+    // Get all available statuses (schema values + presentation keys)
     const statusField = this.regionsRepository.getSchema().getFieldByType("status") || {
       options: [],
     }
 
-    const statuses = statusField ? statusField.options.map((option) => option.value) : []
+    const statusKeys = new Set<string>()
+    ;(statusField.options || []).forEach((option) => {
+      if (option && option.value != null && option.value !== "") {
+        statusKeys.add(String(option.value))
+      }
+    })
+    Object.keys(this.options.regionStatuses || {}).forEach((key) => statusKeys.add(String(key)))
+    const statuses = Array.from(statusKeys)
     statuses.push("undefined")
+    if (dataRules && region.status != null && !statuses.includes(String(region.status))) statuses.push(String(region.status))
 
     for (const status of statuses) {
       const styleDefault: Region["style"] = {}
       const styleSelected: Region["style"] = {}
       const styleHover: Region["style"] = {}
 
-      const currentStatus = statusField.options.find((option) => option.value === status)
+      const currentStatus = (statusField.options || []).find(
+        (option) => String(option.value) === String(status),
+      )
+      const presentation =
+        (this.options.regionStatuses && this.options.regionStatuses[status]) ||
+        (this.options.regionStatuses && this.options.regionStatuses[String(status)])
+      const presentationColor =
+        (presentation && presentation.color) ||
+        (this.options.colors &&
+          this.options.colors.status &&
+          (this.options.colors.status[status] || this.options.colors.status[String(status)]))
 
-      // Use capturedRegion instead of region
-      if (currentStatus?.color) {
+      // Presentation first; schema options color is legacy fallback
+      if (!dataRules && presentationColor) {
+        styleDefault.fill = presentationColor
+      } else if (!dataRules && currentStatus?.color) {
         styleDefault.fill = currentStatus.color
-      } else if (this.options.choropleth.on) {
+      } else if (!dataRules && this.options.choropleth.on) {
         styleDefault.fill = this.getChoroplethColor(capturedRegion)
       } else if (
         this.options.regions[capturedRegion.id] &&
@@ -2124,6 +2340,11 @@ export class MapSVGMap {
       } else {
         styleDefault.fill = "none"
       }
+
+      if (dataResult?.gradient) {
+        const { low, high, ratio } = dataResult.gradient
+        styleDefault.fill = tinycolor.mix(low, high, ratio * 100).toRgbString()
+      } else if (dataResult?.color) styleDefault.fill = dataResult.color
 
       // Set selected and hover styles
       if (isNumber(this.options.colors.selected)) {
@@ -2166,7 +2387,9 @@ export class MapSVGMap {
     // Update or add new regions based on incoming options
     for (const [id, regionOptions] of Object.entries(options)) {
       if (Array.isArray(regionOptions.style)) {
-        console.error("MapSVG: wrong format of region style options.")
+        console.error(
+          "[CLIENT-006] MapSVG: wrong format of region style options. Read more: https://mapsvg.com/docs/errors#CLIENT-006",
+        )
         continue
       }
       if (this.options.regions[id]) {
@@ -2194,9 +2417,42 @@ export class MapSVGMap {
     const colors = {}
     for (const key in statuses) {
       const s = statuses[key]
-      colors[s.value] = s.color.length ? s.color : null
+      colors[s.value] = s.color && s.color.length ? s.color : null
     }
     this.setColors({ status: colors })
+  }
+
+  /**
+   * Sync presentation regionStatuses keys/labels from schema status options.
+   * Preserves existing color/disabled; does not copy presentation from schema.
+   */
+  syncRegionStatusesFromSchema(
+    options: Array<{ label?: string; value?: string | number; color?: string; disabled?: boolean }>,
+  ): void {
+    const existing = this.options.regionStatuses || {}
+    const next: Record<
+      string,
+      { label: string; value: string; disabled: boolean; color: string }
+    > = {}
+    ;(options || []).forEach((opt) => {
+      if (opt == null || opt.value === "" || opt.value == null) {
+        return
+      }
+      const key = String(opt.value)
+      const prev = existing[key] || existing[opt.value as string] || ({} as any)
+      next[key] = {
+        label: opt.label != null && opt.label !== "" ? String(opt.label) : prev.label || key,
+        value: key,
+        color: prev.color != null && prev.color !== "" ? prev.color : opt.color || "",
+        disabled:
+          typeof prev.disabled === "boolean"
+            ? prev.disabled
+            : typeof opt.disabled === "boolean"
+              ? opt.disabled
+              : false,
+      }
+    })
+    this.setRegionStatuses(next)
   }
   /**
    * @deprecated
@@ -2223,15 +2479,19 @@ export class MapSVGMap {
     for (const i in colors) {
       if (i === "status") {
         for (const s in colors[i] as object) {
-          fixColorHash(colors[i][s])
+          colors[i][s] = fixColorHash(colors[i][s] as string)
         }
       } else {
         if (typeof colors[i] == "string") {
-          fixColorHash(colors[i] as string)
+          colors[i] = fixColorHash(colors[i] as string)
         }
       }
     }
 
+    const surfaceOnly = colors && Object.keys(colors).length > 0 && (
+      Object.keys(colors).every(key => SURFACE_COLOR_KEYS.has(key)) ||
+      onlySurfaceColorChanges(this.options.colors, { ...this.options.colors, ...colors })
+    )
     deepMerge(this.options, { colors: colors })
 
     if (colors && colors.status) this.options.colors.status = colors.status
@@ -2244,8 +2504,8 @@ export class MapSVGMap {
       }
     }
 
-    if (this.options.colors.background)
-      $(this.containers.map).css({ background: this.options.colors.background })
+    if (this.options.colors.background !== undefined)
+      $(this.containers.map).css({ background: this.options.colors.background ?? "" })
     if (this.options.colors.hover) {
       // Typescript compiler thinks isNaN can't accept strings
       // @ts-ignore
@@ -2269,6 +2529,7 @@ export class MapSVGMap {
     })
     $(this.containers.header).css({ "background-color": this.options.colors.header })
     $(this.containers.footer).css({ "background-color": this.options.colors.footer })
+    this.applyTreeSlotColors()
 
     if (this.controllers.detailsView && this.options.colors.detailsView !== undefined) {
       this.controllers.detailsView.setStyles({ backgroundColor: this.options.colors.detailsView })
@@ -2277,11 +2538,18 @@ export class MapSVGMap {
       this.controllers.directory?.setStyles({ backgroundColor: this.options.colors.directory })
     }
     if (this.controllers.filters) {
-      if (this.options.colors.directorySearch) {
-        this.controllers.filters.setStyles({ backgroundColor: this.options.colors.directorySearch })
-      } else {
-        this.controllers.filters.setStyles({ backgroundColor: "" })
-      }
+      this.controllers.filters.setStyles({
+        backgroundColor: (this.controllers.filters.modal
+          ? "transparent"
+          : this.options.colors.directorySearch) || "",
+      })
+    }
+
+    if (this.controllers.popover && this.options.colors.popover !== undefined)
+      this.controllers.popover.setStyles({ backgroundColor: this.options.colors.popover })
+    for (const tooltip of Object.values(this.controllers.tooltips || {})) {
+      if (tooltip && this.options.colors.tooltip !== undefined)
+        tooltip.setStyles({ backgroundColor: this.options.colors.tooltip })
     }
 
     if ($(this.containers.filtersModal) && this.options.colors.modalFilters !== undefined) {
@@ -2290,38 +2558,19 @@ export class MapSVGMap {
       })
     }
 
-    if (!this.containers.clustersCss) {
-      this.containers.clustersCss = <HTMLStyleElement>$("<style></style>").appendTo("body")[0]
+    // A palette gesture is a CSS paint, not a Region/Legend or marker-style update.
+    if (surfaceOnly) {
+      $.each(this.options.colors, (key, color) => {
+        if (color === null) delete this.options.colors[key]
+      })
+      return
     }
-    let css = ""
-    if (this.options.colors.clusters) {
-      css += "background-color: " + this.options.colors.clusters + ";"
-    }
-    if (this.options.colors.clustersBorders) {
-      css += "border-color: " + this.options.colors.clustersBorders + ";"
-    }
-    if (this.options.colors.clustersText) {
-      css += "color: " + this.options.colors.clustersText + ";"
-    }
-    $(this.containers.clustersCss).html(".mapsvg-marker-cluster {" + css + "}")
 
-    if (!this.containers.clustersHoverCss) {
-      this.containers.clustersHoverCss = <HTMLStyleElement>$("<style></style>").appendTo("body")[0]
-    }
-    let cssHover = ""
-    if (this.options.colors.clustersHover) {
-      cssHover += "background-color: " + this.options.colors.clustersHover + ";"
-    }
-    if (this.options.colors.clustersHoverBorders) {
-      cssHover += "border-color: " + this.options.colors.clustersHoverBorders + ";"
-    }
-    if (this.options.colors.clustersHoverText) {
-      cssHover += "color: " + this.options.colors.clustersHoverText + ";"
-    }
-    $(this.containers.clustersHoverCss).html(".mapsvg-marker-cluster:hover {" + cssHover + "}")
+    this.clusteringModule()?.setColors.call(this)
 
     if (!this.containers.markersCss) {
-      this.containers.markersCss = <HTMLStyleElement>$("<style></style>").appendTo("head")[0]
+      this.containers.markersCss = this.eventDocument.createElement("style")
+      this.appendToStyleRoot(this.containers.markersCss)
     }
     const markerCssText =
       ".mapsvg-with-marker-active .mapsvg-marker {\n" +
@@ -2391,6 +2640,10 @@ export class MapSVGMap {
 
     deepMerge(this.options, { tooltips: options })
 
+    if (!isNodeTypeReachable(this.options, "tooltip")) {
+      this.options.tooltips.on = false
+    }
+
     this.controllers.tooltips = {}
   }
   /**
@@ -2409,6 +2662,10 @@ export class MapSVGMap {
     if (options.on !== undefined) options.on = utils.numbers.parseBoolean(options.on)
 
     deepMerge(this.options.popovers, options)
+
+    if (!isNodeTypeReachable(this.options, "popover")) {
+      this.options.popovers.on = false
+    }
   }
   /**
    * Sets region prefix
@@ -2416,7 +2673,13 @@ export class MapSVGMap {
    * @private
    */
   setRegionPrefix(prefix) {
+    const changed = this.options.regionPrefix !== prefix
     this.options.regionPrefix = prefix
+    if (changed && this.svgFileLoaded && this.containers?.svg) {
+      this.deselectAllRegions()
+      this.reloadRegions()
+      if (this.regionsRepository?.loaded) this.reloadRegionsFull()
+    }
   }
   /**
    * Sets initial viewbox
@@ -2439,31 +2702,44 @@ export class MapSVGMap {
   setSvgTagViewBox(viewBox: ViewBox) {
     this.containers.svg.setAttribute("viewBox", viewBox.toString())
 
-    // if ((env.getDevice().ios || env.getDevice().android) && this.svgDefault.viewBox.width > 1500) {
-    //   this.iosDownscaleFactor = this.svgDefault.viewBox.width > 9999 ? 100 : 10
-    //   this.containers.svg.style.width =
-    //     (this.svgDefault.viewBox.width / this.iosDownscaleFactor).toString() + "px"
-    // } else {
-    //   this.containers.svg.style.width = this.svgDefault.viewBox.width + "px"
-    // }
+    if (env.getBrowser().safari && !this.useShadowRoot) {
+      // const maxSize = 4096 // текущий WebKit порог около 4k
+      // const maxDim = Math.max(this.svgDefault.viewBox.width, this.svgDefault.viewBox.height)
+      // const factor = Math.ceil(maxDim / maxSize)
+      this.containers.svg.style.width = "1000%"
+      this.iosDownscaleFactor = 0.1
+      // this.containers.svg.style.transform = "scale(.01)"
+    } else {
+      this.containers.svg.style.width = "auto"
+    }
 
     this.vbStart = true
   }
+
   /**
    * Sets map viewbox
    * @param {ViewBox} viewBox
    * @param {boolean} adjustGoogleMap
    */
-  setViewBox(viewBox?: ViewBox, adjustGoogleMap = true): boolean {
+  setViewBox(viewBox?: ViewBox | number[], adjustGoogleMap = true): boolean {
     if (!this.svgFileLoaded) {
       return
     }
 
     let isZooming = false
+    let isMoving = false
+    let preserveMarkerSpread = false
 
     if (viewBox) {
-      isZooming = this.checkIfZoomIsNeeded(viewBox)
-      this.viewBox.update(viewBox)
+      const next = viewBox instanceof ViewBox ? viewBox : new ViewBox(viewBox)
+      // Google also redraws its overlay on a click without changing the camera.
+      // Keep the expanded hit targets until an actual viewport change occurs.
+      preserveMarkerSpread = !!this.googleMaps.map && adjustGoogleMap === false &&
+        next.x === this.viewBox.x && next.y === this.viewBox.y &&
+        next.width === this.viewBox.width && next.height === this.viewBox.height
+      isZooming = this.checkIfZoomIsNeeded(next)
+      isMoving = next.x !== this.viewBox.x || next.y !== this.viewBox.y
+      this.viewBox.update(next)
     }
     // Calculate new padding
     const newPaddingBottom = (this.viewBox.height * 100) / this.viewBox.width
@@ -2505,13 +2781,34 @@ export class MapSVGMap {
       if (isZooming) {
         this.googleFitCurrentGeoBounds()
       }
-      if (googlePrevZoom !== this.googleMaps.map.getZoom()) {
+      if (googlePrevZoom !== this.googleMaps.map.getZoom() || (isMoving && !isZooming)) {
         this.googleMaps.map.setCenter(this.getCenterGeoPoint())
       }
     } else {
       const scale = this.getRelativeScale()
 
-      this.containers.scrollpane.style.transform = `translate(${this.scroll.tx}px, ${this.scroll.ty}px) scale(${scale})`
+      // if (isPhone()) {
+      //   this.animateTransform(
+      //     {
+      //       tx: this._prevTx ?? this.scroll.tx,
+      //       ty: this._prevTy ?? this.scroll.ty,
+      //       scale: this._prevScale ?? this.scale,
+      //     },
+      //     {
+      //       tx: this.scroll.tx,
+      //       ty: this.scroll.ty,
+      //       scale: scale,
+      //     },
+      //   )
+
+      //   this._prevTx = this.scroll.tx
+      //   this._prevTy = this.scroll.ty
+      //   this._prevScale = scale
+      // } else {
+      this.containers.svg.style.transform = `translate(${this.scroll.tx}px, ${this.scroll.ty}px) scale(${scale * this.iosDownscaleFactor})`
+      // }
+
+      // this.containers.svgWrapper.style.transform = `scale(${this.scale})`
 
       this.events.trigger(MapEventType.AFTER_CHANGE_BOUNDS, {
         center: {
@@ -2524,16 +2821,16 @@ export class MapSVGMap {
       })
     }
 
-    this.movingItemsAdjustScreenPosition()
+    this.movingItemsAdjustScreenPosition(preserveMarkerSpread)
 
     if (isZooming) {
       this.adjustStrokes()
       this.throttle(this.toggleSvgLayerOnZoom, 50, this)
-      if (this.options.clustering.on) {
-        // Google Maps is calling setViewBox 20-30 times per zoom cycle (400ms)
-        // until the animation finishes. So we have to use .throttle to avoid calling
-        // the expensive operation multiple times.
-        this.throttle(this.clusterizeOnZoom, 400, this)
+      if (hasRuntimeFeature("clustering") && this.options.clustering.on) {
+        // Google can move a former cluster entirely offscreen during a fast zoom.
+        // Submit each projected scale immediately; Worker request IDs reject stale replies.
+        if (this.googleMaps.map) this.clusterizeOnZoom()
+        else this.throttle(this.clusterizeOnZoom, 400, this)
       } else {
         this.events.trigger(MapEventType.ZOOM)
       }
@@ -2552,7 +2849,8 @@ export class MapSVGMap {
     if (!this.converter) {
       return new GeoPoint(0, 0)
     } else {
-      return this.converter.convertSVGToGeo(this.getCenterSvgPoint(fromZeroLevel, viewBox))
+      // Camera coordinates must retain full precision, especially at high Google zoom.
+      return this.converter.convertSVGToGeo(this.getCenterSvgPoint(fromZeroLevel, viewBox), false)
     }
   }
 
@@ -2607,8 +2905,7 @@ export class MapSVGMap {
    */
 
   clusterizeOnZoom(): void {
-    this.events.trigger(MapEventType.ZOOM)
-    this.clusterizeMarkers(true)
+    return this.clusteringModule()?.clusterizeOnZoom.call(this, this.clusteringServices())
   }
   /**
    * Delays method execution.
@@ -2645,36 +2942,46 @@ export class MapSVGMap {
    * Used to overlay SVG map on Google Map.
    */
   setViewBoxByGoogleMapBounds(): void {
-    const googleMapBounds = this.googleMaps.map.getBounds()
-    if (!googleMapBounds) return
-    const googleMapBoundsJSON = googleMapBounds.toJSON()
-
-    if (googleMapBoundsJSON.west == -180 && googleMapBoundsJSON.east == 180) {
-      const center = this.googleMaps.map.getCenter().toJSON()
-    }
-    const ne = new GeoPoint(
-      googleMapBounds.getNorthEast().lat(),
-      googleMapBounds.getNorthEast().lng(),
-    )
-    const sw = new GeoPoint(
-      googleMapBounds.getSouthWest().lat(),
-      googleMapBounds.getSouthWest().lng(),
-    )
-
-    const xyNE = this.converter.convertGeoToSVG(ne)
-    const xySW = this.converter.convertGeoToSVG(sw)
-
-    // Check if map is on border between 180/-180 longitude
-    if (xyNE.x < xySW.y) {
-      const mapPointsWidth = (this.svgDefault.viewBox.width / this.converter.mapLonDelta) * 360
-      xySW.x = -(mapPointsWidth - xySW.y)
-    }
-
-    const width = xyNE.x - xySW.x
-    const height = xySW.y - xyNE.y
-    const viewBox = new ViewBox(xySW.x, xyNE.y, width, height)
-    this.setViewBox(viewBox)
+    this.setViewBoxByGoogleMapsOverlay()
   }
+  /**
+   * Whether the map container currently has a non-zero layout size.
+   * Google Maps treats a hidden (display:none) container as 0x0 and resets to world zoom.
+   */
+  isMapContainerVisible(): boolean {
+    const map = this.containers.map
+    return hasVisibleMapSize(map?.clientWidth ?? 0, map?.clientHeight ?? 0)
+  }
+
+  /**
+   * Stores the current Google Maps center and zoom so they can be restored
+   * after the map is shown again (e.g. mobile Map/List toggle).
+   */
+  saveGoogleMapsViewport(): void {
+    if (!this.googleMaps?.map || this.googleMaps.needsViewportRestore) {
+      return
+    }
+    const captured = captureGoogleMapsViewport(
+      this.isMapContainerVisible(),
+      this.googleMaps.map.getCenter()?.toJSON(),
+      this.googleMaps.map.getZoom(),
+    )
+    if (captured) {
+      this.googleMaps.savedViewport = captured
+    }
+  }
+
+  /**
+   * Restores the last saved Google Maps center and zoom after a resize/show.
+   */
+  restoreGoogleMapsViewport(): void {
+    if (!this.googleMaps?.map || !this.googleMaps.savedViewport) {
+      return
+    }
+    this.googleMaps.map.setCenter(this.googleMaps.savedViewport.center)
+    this.googleMaps.map.setZoom(this.googleMaps.savedViewport.zoom)
+  }
+
   /**
    * Redraws the map.
    * Must be called when the map is shown after being hidden.
@@ -2686,10 +2993,20 @@ export class MapSVGMap {
     // }
 
     if (this.googleMaps.map) {
-      // var center = this.googleMaps.map.getCenter();
-      google.maps.event.trigger(this.googleMaps.map, "resize")
-      // this.googleMaps.map.setCenter(center);
-      // this.setViewBoxByGoogleMapBounds();
+      if (shouldSkipGoogleMapsResize(this.isMapContainerVisible())) {
+        // A 0x0 Google Map resize snaps the camera to world zoom.
+        this.googleMaps.needsViewportRestore = true
+      } else {
+        if (!this.googleMaps.needsViewportRestore) {
+          this.saveGoogleMapsViewport()
+        }
+        // Resize may synchronously emit idle. Freeze capture until restoration is complete.
+        this.googleMaps.needsViewportRestore = true
+        google.maps.event.trigger(this.googleMaps.map, "resize")
+        this.restoreGoogleMapsViewport()
+        this.googleMaps.needsViewportRestore = false
+        this.setViewBoxByGoogleMapsOverlay()
+      }
     } else {
       this.setViewBox(this.viewBox)
     }
@@ -2812,37 +3129,57 @@ export class MapSVGMap {
 
     deepMerge(this.options, { zoom: options })
     $(this.containers.scrollpaneWrap).off("wheel.mapsvg")
+    $(this.layers.markers).off("wheel.mapsvg")
+    $(this.containers.scrollpaneWrap).off(this.firefoxScrollNamespace)
+    $(this.eventDocument).off("scroll" + this.firefoxScrollNamespace)
+    if (this.firefoxScroll) this.firefoxScroll.lockPageScroll = false
 
     if (this.options.zoom.mousewheel) {
       // var lastZoomTime = 0;
       // var zoomTimeDelta = 0;
 
       if (utils.env.getBrowser().firefox) {
-        this.firefoxScroll = { insideIframe: false, scrollX: 0, scrollY: 0 }
+        this.firefoxScroll = {
+          insideIframe: false,
+          scrollX: 0,
+          scrollY: 0,
+          lockPageScroll: false,
+        }
 
         $(this.containers.scrollpaneWrap)
-          .on("mouseenter", () => {
+          .on("mouseenter" + this.firefoxScrollNamespace, () => {
             this.firefoxScroll.insideIframe = true
-            this.firefoxScroll.scrollX = window.scrollX
-            this.firefoxScroll.scrollY = window.scrollY
+            this.firefoxScroll.scrollX = this.eventWindow.scrollX
+            this.firefoxScroll.scrollY = this.eventWindow.scrollY
           })
-          .on("mouseleave", () => {
+          .on("mouseleave" + this.firefoxScrollNamespace, () => {
             this.firefoxScroll.insideIframe = false
+            this.firefoxScroll.lockPageScroll = false
           })
 
-        $(document).scroll(() => {
-          if (this.firefoxScroll.insideIframe)
-            window.scrollTo(this.firefoxScroll.scrollX, this.firefoxScroll.scrollY)
+        // Lock the page only for wheel-triggered scrolls (Firefox still
+        // scrolls the document while zooming). Keyboard page-scroll keys
+        // must not be reset — see handleFirefoxPageScrollKey().
+        $(this.eventDocument).on("scroll" + this.firefoxScrollNamespace, () => {
+          if (shouldResetFirefoxDocumentScroll(this.firefoxScroll)) {
+            this.eventWindow.scrollTo(this.firefoxScroll.scrollX, this.firefoxScroll.scrollY)
+          }
         })
       }
 
       $(this.containers.scrollpaneWrap).on("wheel.mapsvg", (event: JQuery.MouseEventBase) => {
+        if (this.firefoxScroll) {
+          lockFirefoxDocumentScroll(this.firefoxScroll, this.eventWindow)
+        }
         event.preventDefault()
         this.mouseWheelZoom(event)
         // this.throttle(this.mouseWheelZoom, 500, this, [event]);
         return false
       })
       $(this.layers.markers).on("wheel.mapsvg", (event: JQuery.MouseEventBase) => {
+        if (this.firefoxScroll) {
+          lockFirefoxDocumentScroll(this.firefoxScroll, this.eventWindow)
+        }
         event.preventDefault()
         this.mouseWheelZoom(event)
         return false
@@ -2853,9 +3190,22 @@ export class MapSVGMap {
 
   mouseWheelZoom(event: JQuery.MouseEventBase<any, any, any, any>): void {
     event.preventDefault()
+    if (this.canZoom === false) return
     // @ts-ignore - doesn't recognize .deltaY
     const d = Math.sign(-event.originalEvent.deltaY)
-    const center = this.getSvgPointAtClick(event.originalEvent)
+    if (!d) return
+    let point = this.getScreenPointAtClick(event.originalEvent)
+    if (this.options.googleMaps?.on) {
+      const element = $(event.originalEvent.target).closest(".mapsvg-marker")[0] as HTMLElement | undefined
+      const marker = element && this.markers.get(element.dataset.mapsvgCopyOf || element.id)
+      if (marker && !marker.screenOffset && !marker.clusterOffset) {
+        const anchor = this.converter.convertSVGToPixel(marker.svgPoint, point.x)
+        // Wheel coordinates can be integral while the pin's anchor is fractional.
+        // Keep an effectively exact tip hit from magnifying that subpixel mismatch.
+        if (Math.hypot(anchor.x - point.x, anchor.y - point.y) <= 1) point = anchor
+      }
+    }
+    const center = this.converter.convertPixelToSVG(point)
     d > 0 ? this.zoomIn(center) : this.zoomOut(center)
   }
 
@@ -2883,6 +3233,14 @@ export class MapSVGMap {
       this.options.controls.previousMap,
     )
 
+    // Draw rule: skip chrome Controls when node is not reachable from scenes.
+    if (!isNodeTypeReachable(this.options, "controls")) {
+      if (this.containers.controls) {
+        $(this.containers.controls).hide()
+      }
+      return
+    }
+
     const loc = this.options.controls.location || "right"
 
     if (!this.containers.controls) {
@@ -2890,23 +3248,43 @@ export class MapSVGMap {
 
       const zoomGroup = $("<div />").addClass("mapsvg-btn-group").appendTo(buttons)
       const zoomIn = $("<div />").addClass("mapsvg-btn-map mapsvg-in")
+      const zoomInIcon =
+        '<svg viewBox="0 0 20 20" width="20" height="20" fill-rule="evenodd" version="1.1" id="svg134" xmlns="http://www.w3.org/2000/svg" xmlns:svg="http://www.w3.org/2000/svg"><path fill-rule="evenodd" d="M 9,0 V 9 H 0 v 2 h 9 v 9 h 2 v -9 h 9 V 9 H 11 V 0 Z" /></svg>'
+      zoomIn.html(zoomInIcon)
 
-      zoomIn.on("touchend click", (e) => {
-        if (e.cancelable) {
-          e.preventDefault()
-        }
-        e.stopPropagation()
-        this.zoomIn()
-      })
+      zoomIn
+        .on("touchstart", (e) => {
+          if (e.cancelable) {
+            e.preventDefault()
+          }
+          e.stopPropagation()
+        })
+        .on("touchend click", (e) => {
+          if (e.cancelable) {
+            e.preventDefault()
+          }
+          e.stopPropagation()
+          this.zoomIn()
+        })
 
       const zoomOut = $("<div />").addClass("mapsvg-btn-map mapsvg-out")
-      zoomOut.on("touchend click", (e) => {
-        if (e.cancelable) {
-          e.preventDefault()
-        }
-        e.stopPropagation()
-        this.zoomOut()
-      })
+      const zoomOutIcon =
+        '<svg viewBox="0 0 20 20" width="20" height="20" fill-rule="evenodd" version="1.1" id="svg134" xmlns="http://www.w3.org/2000/svg" xmlns:svg="http://www.w3.org/2000/svg"><path fill-rule="evenodd" d="m 0,9 v 2 H 20 V 9 Z" /></svg>'
+      zoomOut.html(zoomOutIcon)
+      zoomOut
+        .on("touchstart", (e) => {
+          if (e.cancelable) {
+            e.preventDefault()
+          }
+          e.stopPropagation()
+        })
+        .on("touchend click", (e) => {
+          if (e.cancelable) {
+            e.preventDefault()
+          }
+          e.stopPropagation()
+          this.zoomOut()
+        })
       zoomGroup.append(zoomIn).append(zoomOut)
 
       const location = $("<div />").addClass("mapsvg-btn-map mapsvg-btn-location")
@@ -2944,26 +3322,33 @@ export class MapSVGMap {
       const zoomResetGroup = $("<div />").addClass("mapsvg-btn-group").appendTo(buttons)
       zoomResetGroup.append(zoomResetButton)
 
-      
+
 
       this.containers.controls = buttons[0]
       this.controls = {
         zoom: zoomGroup[0],
         userLocation: locationGroup[0],
         zoomReset: zoomResetGroup[0],
-        
       }
-      $(this.containers.map).append($(this.containers.controls))
+    }
+
+    this.applyMapChromeShell()
+    if (this.containers.controls) {
+      this.mountChromeWidget("controls", this.containers.controls)
+      // A prior unreachable update hides the wrapper. Legacy mounts do not
+      // project node visibility, so restore it once Controls is reachable again.
+      if (!isTreeLayoutMode(this.options)) $(this.containers.controls).show()
     }
 
     $(this.controls.zoom).toggle(this.options.controls.zoom)
     $(this.controls.userLocation).toggle(this.options.controls.userLocation)
     $(this.controls.zoomReset).toggle(this.options.controls.zoomReset)
-    
+    this.anotherMapModule()?.controls(this, this.containers.controls)
 
     $(this.containers.controls).removeClass("left")
     $(this.containers.controls).removeClass("right")
-    if (loc === "right" || loc === "left") {
+    // Legacy left/right only when chrome grid cell is missing.
+    if (!this.getChromeSlot("controls") && (loc === "right" || loc === "left")) {
       $(this.containers.controls).addClass(loc)
     }
   }
@@ -2975,16 +3360,10 @@ export class MapSVGMap {
    * @returns ViewBox for the specified zoom level
    */
   getZoomLevelViewBox(level: number): ViewBox {
-    const viewBox = this.getAdjustedSvgDefaultViewBox()
-
     const delta = this.googleMaps.map ? 2 : this.options.zoom.delta
-
-    // Calculate scale using the same logic as setZoomLevels
-    const scale = level >= 0 ? Math.pow(delta, level) : 1 / Math.pow(delta, Math.abs(level))
-
-    viewBox.update(0, 0, viewBox.width / scale, viewBox.height / scale)
-
-    return viewBox
+    return new ViewBox(
+      viewBoxForZoomLevel(this.getAdjustedSvgDefaultViewBox(), level, delta),
+    )
   }
   /**
    * Sets mouse pointer cursor style on hover on regions / markers.
@@ -3066,17 +3445,10 @@ export class MapSVGMap {
       if (!this.containers.choroplethSourceSelect) {
         const sourceSelectOptions = []
         this.options.choropleth.sourceFieldSelect.variants.forEach((variant) => {
-          sourceSelectOptions.push(
-            $(
-              '<option value="' +
-                variant +
-                '" ' +
-                (variant === this.options.choropleth.sourceField ? "selected" : "") +
-                ">" +
-                variant +
-                "</option>",
-            ),
-          )
+          const option = textElement("option", "", variant) as HTMLOptionElement
+          option.value = variant
+          option.selected = variant === this.options.choropleth.sourceField
+          sourceSelectOptions.push(option)
         })
 
         this.containers.choroplethSourceSelect = {
@@ -3114,17 +3486,10 @@ export class MapSVGMap {
         $(this.containers.choroplethSourceSelect.select).find("option").remove()
         this.containers.choroplethSourceSelect.options = []
         this.options.choropleth.sourceFieldSelect.variants.forEach((variant) => {
-          this.containers.choroplethSourceSelect.options.push(
-            $(
-              '<option value="' +
-                variant +
-                '" ' +
-                (variant === this.options.choropleth.sourceField ? "selected" : "") +
-                ">" +
-                variant +
-                "</option>",
-            )[0],
-          )
+          const option = textElement("option", "", variant) as HTMLOptionElement
+          option.value = variant
+          option.selected = variant === this.options.choropleth.sourceField
+          this.containers.choroplethSourceSelect.options.push(option)
         })
         $(this.containers.choroplethSourceSelect.select).append(
           this.containers.choroplethSourceSelect.options,
@@ -3152,109 +3517,79 @@ export class MapSVGMap {
 
     if (this.options.choropleth.on && this.options.choropleth.coloring.legend.on) {
       const legend = this.options.choropleth.coloring.legend
-      let coloring = ""
-
-      if (this.options.choropleth.coloring.mode === "gradient") {
-        //Gradient mode
-        coloring +=
-          '<div class="mapsvg-choropleth-legend-gradient-no-data">' +
-          this.options.choropleth.coloring.noData.description +
-          "</div>"
-
-        let legendGradient = ""
-
+      const coloringOptions = this.options.choropleth.coloring
+      const mode = coloringOptions.mode === "gradient" ? "gradient" : "palette"
+      const coloring = textElement("div", "mapsvg-choropleth-legend-" + mode)
+      if (mode === "gradient") {
+        coloring.appendChild(
+          textElement(
+            "div",
+            "mapsvg-choropleth-legend-gradient-no-data",
+            coloringOptions.noData.description,
+          ),
+        )
+        const colors = textElement("div", "mapsvg-choropleth-legend-gradient-colors")
         for (let chunkIdx = 1; chunkIdx < 5; chunkIdx++) {
-          legendGradient +=
-            '<div class="mapsvg-choropleth-legend-gradient-chunk">' +
-            ((this.options.choropleth.coloring.gradient.values.maxAdjusted * chunkIdx) / 5 +
-              this.options.choropleth.coloring.gradient.values.min) +
-            "</div>"
+          const values = coloringOptions.gradient.values
+          colors.appendChild(
+            textElement(
+              "div",
+              "mapsvg-choropleth-legend-gradient-chunk",
+              (values.maxAdjusted * chunkIdx) / 5 + values.min,
+            ),
+          )
         }
-
-        coloring +=
-          '<div class="mapsvg-choropleth-legend-gradient-colors">' + legendGradient + "</div>"
+        coloring.appendChild(colors)
       } else {
-        //Palette mode
-
-        coloring +=
-          '<div class="mapsvg-choropleth-legend-palette-color-wrap" data-idx="no-data">' +
-          '<div class="mapsvg-choropleth-legend-palette-color"></div>' +
-          '<div class="mapsvg-choropleth-legend-palette-color-description">' +
-          this.options.choropleth.coloring.noData.description +
-          "</div>" +
-          "</div>"
-
-        coloring +=
-          '<div class="mapsvg-choropleth-legend-palette-color-wrap" data-idx="out-of-range">' +
-          '<div class="mapsvg-choropleth-legend-palette-color"></div>' +
-          '<div class="mapsvg-choropleth-legend-palette-color-description">' +
-          this.options.choropleth.coloring.palette.outOfRange.description +
-          "</div>" +
-          "</div>"
-
-        const paletteColors = this.options.choropleth.coloring.palette.colors
-
-        paletteColors.forEach((paletteColor, idx) => {
-          let paletteColorElementText = ""
-          if (paletteColor.description) {
-            paletteColorElementText = paletteColor.description
-          } else {
-            if (idx === 0 && !paletteColor.valueFrom && paletteColor.valueFrom !== 0) {
-              if (legend.layout === "vertical") {
-                paletteColorElementText = "Less then " + paletteColor.valueTo
-              } else {
-                paletteColorElementText = "< " + paletteColor.valueTo
-              }
-            } else if (idx === paletteColors.length - 1 && !paletteColor.valueTo) {
-              if (legend.layout === "vertical") {
-                paletteColorElementText = paletteColor.valueFrom + " or more"
-              } else {
-                paletteColorElementText = paletteColor.valueFrom + " <"
-              }
+        const addColor = (index: string | number, description: unknown) => {
+          const row = textElement("div", "mapsvg-choropleth-legend-palette-color-wrap")
+          row.setAttribute("data-idx", String(index))
+          row.append(
+            textElement("div", "mapsvg-choropleth-legend-palette-color"),
+            textElement("div", "mapsvg-choropleth-legend-palette-color-description", description),
+          )
+          coloring.appendChild(row)
+        }
+        addColor("no-data", coloringOptions.noData.description)
+        addColor("out-of-range", coloringOptions.palette.outOfRange.description)
+        const paletteColors = coloringOptions.palette.colors
+        paletteColors.forEach((color, idx) => {
+          let description = color.description
+          if (!description) {
+            if (idx === 0 && !color.valueFrom && color.valueFrom !== 0) {
+              description =
+                legend.layout === "vertical" ? "Less then " + color.valueTo : "< " + color.valueTo
+            } else if (idx === paletteColors.length - 1 && !color.valueTo) {
+              description =
+                legend.layout === "vertical" ? color.valueFrom + " or more" : color.valueFrom + " <"
             } else {
-              paletteColorElementText = paletteColor.valueFrom + " &#8804; " + paletteColor.valueTo
+              description = color.valueFrom + " ≤ " + color.valueTo
             }
           }
-
-          coloring +=
-            '<div class="mapsvg-choropleth-legend-palette-color-wrap" data-idx="' +
-            idx +
-            '">' +
-            '<div class="mapsvg-choropleth-legend-palette-color"></div>' +
-            '<div class="mapsvg-choropleth-legend-palette-color-description">' +
-            paletteColorElementText +
-            "</div>" +
-            "</div>"
+          addColor(idx, description)
         })
       }
-
       this.containers.legend = {
-        title: $('<div class="mapsvg-choropleth-legend-title">' + legend.title + "</div>")[0],
-        text: $('<div class="mapsvg-choropleth-legend-text">' + legend.text + "</div>")[0],
-        coloring: $(
-          '<div class="mapsvg-choropleth-legend-' +
-            this.options.choropleth.coloring.mode +
-            '">' +
-            coloring +
-            "</div>",
-        )[0],
-        description: $(
-          '<div class="mapsvg-choropleth-legend-description">' + legend.description + "</div>",
-        )[0],
-        container: $("<div />").addClass(
+        title: textElement("div", "mapsvg-choropleth-legend-title", legend.title),
+        text: textElement("div", "mapsvg-choropleth-legend-text", legend.text),
+        coloring,
+        description: textElement("div", "mapsvg-choropleth-legend-description", legend.description),
+        container: textElement(
+          "div",
           "mapsvg-choropleth-legend mapsvg-choropleth-legend-" +
             legend.layout +
             " mapsvg-choropleth-legend-container-" +
             legend.container,
-        )[0],
+        ),
       }
-
-      $(this.containers.legend.container)
-        .append(this.containers.legend.title)
-        .append(this.containers.legend.text)
-        .append(this.containers.legend.coloring)
-        .append(this.containers.legend.description)
-      $(this.containers.map).append(this.containers.legend.container)
+      const elements = this.containers.legend
+      elements.container.append(
+        elements.title,
+        elements.text,
+        elements.coloring,
+        elements.description,
+      )
+      this.containers.map.appendChild(elements.container)
 
       this.setChoroplethLegendCSS()
 
@@ -3393,19 +3728,180 @@ export class MapSVGMap {
       })
     }
   }
+
+  get useShadowRoot(): boolean {
+    return this.options.useShadowRoot || this.inBackend
+  }
+
+  /**
+   * True when the map container already lives inside a ShadowRoot that this Map
+   * did not create (e.g. Gutenberg / host app put the container into a shadow).
+   */
+  get isInsideForeignShadowRoot(): boolean {
+    const node = this.container
+    if (!node || typeof node.getRootNode !== "function") {
+      return false
+    }
+    const root = node.getRootNode()
+    if (!(root instanceof ShadowRoot)) {
+      return false
+    }
+    // Own shadow after createContainers — not "foreign".
+    if (this.containers?.shadowRoot && root === this.containers.shadowRoot) {
+      return false
+    }
+    return true
+  }
+
+  /**
+   * Whether Map should call attachShadow itself.
+   * Skip when already inside a foreign ShadowRoot (avoid nested shadows).
+   */
+  get shouldCreateShadowRoot(): boolean {
+    return this.useShadowRoot && !this.isInsideForeignShadowRoot
+  }
+
+  /**
+   * Document that owns the map container. Differs from global `document` when
+   * MapSVG runs in a parent window but the container lives in an iframe
+   * (Gutenberg editor canvas).
+   */
+  get eventDocument(): Document {
+    return this.container?.ownerDocument ?? document
+  }
+
+  /**
+   * Window that owns the map container (see {@link eventDocument}).
+   */
+  get eventWindow(): Window & typeof globalThis {
+    return (this.eventDocument.defaultView as Window & typeof globalThis) ?? window
+  }
+
+  /**
+   * Where stylesheets / &lt;style&gt; tags must be injected:
+   * own shadowRoot → foreign ShadowRoot (getRootNode) → document.
+   */
+  get styleRoot(): ShadowRoot | Document {
+    if (this.containers?.shadowRoot) {
+      return this.containers.shadowRoot
+    }
+    const node = this.container ?? this.containers?.wrapAll ?? this.containers?.map
+    if (node && typeof node.getRootNode === "function") {
+      const root = node.getRootNode()
+      if (root instanceof ShadowRoot) {
+        return root
+      }
+    }
+    return this.eventDocument
+  }
+
+  /**
+   * Append a &lt;link&gt; / &lt;style&gt; into {@link styleRoot}.
+   */
+  appendToStyleRoot(node: Node): void {
+    const root = this.styleRoot
+    if (root instanceof Document) {
+      ;(root.head || root.documentElement).appendChild(node)
+    } else {
+      root.appendChild(node)
+    }
+  }
+
+  /**
+   * Inject core MapSVG + theme stylesheets into {@link styleRoot}.
+   */
+  private injectMapStylesheets(): void {
+    const root = this.styleRoot
+    const doc = this.eventDocument
+    const injectIntoShadow = root instanceof ShadowRoot
+
+    const hasStylesheet = (dataAttr: string, dataValue: string): boolean => {
+      if (!injectIntoShadow) {
+        return false
+      }
+      const links = root.querySelectorAll(`link[${dataAttr}]`)
+      for (let i = 0; i < links.length; i++) {
+        if (links[i].getAttribute(dataAttr) === dataValue) {
+          return true
+        }
+      }
+      return false
+    }
+
+    const appendStylesheet = (href: string, dataAttr: string, dataValue: string): void => {
+      if (hasStylesheet(dataAttr, dataValue)) {
+        return
+      }
+      const link = doc.createElement("link")
+      link.rel = "stylesheet"
+      link.href = href
+      link.setAttribute(dataAttr, dataValue)
+      this.appendToStyleRoot(link)
+    }
+
+    if (injectIntoShadow || !mapsvgCore.stylesAddedToBody) {
+      for (const style of mapsvgCore.styles) {
+        appendStylesheet(style.url + "?ver=" + style.version, "data-mapsvg-css", style.url)
+      }
+      if (!injectIntoShadow) {
+        mapsvgCore.stylesAddedToBody = true
+      }
+    }
+
+    const themeName = (this.options.theme && this.options.theme.name) || "default"
+    appendStylesheet(
+      mapsvgCore.routes.root + "themes/" + themeName + "/assets/css/styles.css?ver=" + mapsvgCore.version,
+      "data-mapsvg-theme",
+      themeName,
+    )
+  }
+
   /**
    * Sets custom map CSS.
    * CSS is added as <style>...</style> tag in the page <header>
    * @param {string} css
    * @private
    */
+  private typographyResizeTimer?: number
+  private typographyResize = () => {
+    this.eventWindow.clearTimeout(this.typographyResizeTimer)
+    if (this.options.typography?.mode === "theme") this.typographyResizeTimer = this.eventWindow.setTimeout(() => this.setTypography(), 200)
+  }
+  private typographyRuntime = new TypographyRuntime(() => this.events?.trigger("typographyChanged"))
+
+  getTypographyStatus(): string { return this.typographyRuntime.status }
+
+  mountTypography(element: HTMLElement): void {
+    const root = element.getRootNode() as Document | ShadowRoot
+    this.typographyRuntime.mount(element, root)
+  }
+
+  setTypography(options?: Partial<TypographyOptions>): void {
+    this.options.typography = deepMerge(this.options.typography ?? structuredClone(DEFAULT_TYPOGRAPHY), options ?? {})
+    if (this.containers?.wrapAll) void this.typographyRuntime.update(this.options.typography, this.eventDocument, this.inBackend, window.mapsvgFrontendParams?.typographyProbeUrl)
+  }
+
   setCss(css?: string): void {
     if (css && css.indexOf("%id%") !== -1) {
       css = css.replace(/%id%/g, "" + this.id)
     }
-    this.options.css = css || this.options.css
-    this.liveCss = this.liveCss || <HTMLStyleElement>$("<style></style>").appendTo("head")[0]
-    $(this.liveCss).html(this.options.css)
+    if (css !== undefined) this.options.css = css
+
+    if (!this.liveCss) {
+      const style = this.eventDocument.createElement("style")
+      this.appendToStyleRoot(style)
+      this.liveCss = style
+    }
+
+    this.liveCss.textContent = this.options.css
+    this.refreshControllerCustomCss()
+  }
+
+  private refreshControllerCustomCss(): void {
+    const views = [...Object.values(this.controllers || {}), ...Object.values(this.controllers?.tooltips || {})]
+    for (const controller of new Set(views)) {
+      if (controller && "refreshCustomCss" in controller && typeof controller.refreshCustomCss === "function") controller.refreshCustomCss()
+    }
   }
   /**
    * Sets the filters schema for the map.
@@ -3451,6 +3947,22 @@ export class MapSVGMap {
       return
     }
 
+    // Draw rule: filters mounts only when reachable in the nodes tree.
+    const treeMode = isTreeLayoutMode(this.options)
+    const legacyCustom = treeMode && this.hasLegacyCustomTreePlacement("filters")
+    const treeHost = treeMode && !legacyCustom ? this.getTreeComponentHost("filters") : null
+    const nodeLocation = resolveFiltersLocation(this.options)
+    if (nodeLocation === null || (treeMode && !treeHost && !legacyCustom)) {
+      this.controllers.filters?.destroy()
+      this.controllers.filters = null
+      // initMap may still have reserved a filters afterLoad blocker (schema on + unreachable).
+      this.releaseFiltersAfterLoadBlocker()
+      return
+    }
+    if (!treeMode && nodeLocation !== "custom") {
+      this.options.filters.location = nodeLocation
+    }
+
     const scrollable = false
 
     if (
@@ -3469,7 +3981,7 @@ export class MapSVGMap {
       )
     }
 
-    if (
+    if (!treeMode &&
       ["leftSidebar", "rightSidebar", "header", "footer", "custom", "map"].indexOf(
         this.options.filters.location,
       ) === -1
@@ -3495,13 +4007,17 @@ export class MapSVGMap {
 
       let container: HTMLElement
 
-      if (this.options.filters.location === "custom") {
+      if (treeHost) {
+        container = treeHost
+      } else if (this.options.filters.location === "custom") {
         if ($("#" + this.options.filters.containerId).length) {
           container = $("#" + this.options.filters.containerId)[0]
         } else {
           this.decrementAfterloadBlockers()
           console.error(
-            "MapSVG: filter container #" + this.options.filters.containerId + " does not exist",
+            "[CLIENT-007] MapSVG: filter container #" +
+              this.options.filters.containerId +
+              " does not exist — Read more: https://mapsvg.com/docs/errors#CLIENT-007",
           )
           return
         }
@@ -3512,7 +4028,7 @@ export class MapSVGMap {
         } else {
           const location = isPhone() ? "header" : this.options.filters.location
           if (
-            this.options.menu.on &&
+            (hasRuntimeFeature("directory") && this.options.menu.on) &&
             this.controllers.directory &&
             this.options.menu.location === this.options.filters.location
           ) {
@@ -3564,10 +4080,13 @@ export class MapSVGMap {
       this.objectsRepository.query.filters &&
       this.objectsRepository.query.filters.distance
     ) {
-      const dist = this.objectsRepository.query.filters.distance
-      mapsvgCore.distanceSearch = this.objectsRepository.query.filters.distance
+      if (window && window.mapsvg) {
+        window.mapsvg.distanceSearch = this.objectsRepository.query.filters.distance
+      }
     } else {
-      mapsvgCore.distanceSearch = null
+      if (window && window.mapsvg) {
+        window.mapsvg.distanceSearch = null
+      }
     }
   }
 
@@ -3576,14 +4095,14 @@ export class MapSVGMap {
       this.containers.filterTags || $('<div class="mapsvg-filter-tags"></div>')[0]
     $(this.containers.filterTags).empty()
     $(this.containers.filterTags).off()
-    if (this.options.filters.on) {
+    if (this.filtersShouldBeShown()) {
       $(this.containers.filterTags).hide()
       return
     } else {
       $(this.containers.filterTags).show()
     }
 
-    if (this.options.menu.on && this.controllers.directory) {
+    if ((hasRuntimeFeature("directory") && this.options.menu.on) && this.controllers.directory) {
       $(this.controllers.directory?.containers.toolbar).append(this.containers.filterTags)
       this.controllers.directory?.updateTopShift()
     } else {
@@ -3617,7 +4136,7 @@ export class MapSVGMap {
         const filterField = $(e.target).data("filter")
         $(e.target).parent().remove()
         const repo =
-          this.options.filters.source === "regions"
+          this.componentSource("filters") === "regions"
             ? this.regionsRepository
             : this.objectsRepository
         if (filterField === "search") {
@@ -3626,72 +4145,110 @@ export class MapSVGMap {
           repo.query.removeFilter(filterField)
         }
 
+        repo.query.page = 1
         this.deselectAllRegions()
         repo.find()
       },
     )
   }
 
+  private getRegionFilterTagLabel(regionId: string): string | undefined {
+    const region = this.getRegion(regionId)
+    const title = region?.title || region?.data?.getData?.()?.title ||
+      this.regionsRepository?.getLoadedObject?.(regionId)?.getData?.()?.title
+    return title ? String(title) : undefined
+  }
+
   private updateFilterTags() {
     this.seFilterTags()
-    if (this.options.filters.on) {
+    if (this.filtersShouldBeShown()) {
       return
     }
 
     const repo =
-      this.options.filters.source === "regions" ? this.regionsRepository : this.objectsRepository
+      this.componentSource("filters") === "regions" ? this.regionsRepository : this.objectsRepository
 
-    const tags: { label: string; value: string; name: string }[] = []
+    const tags: { text: string; name: string }[] = []
 
     if (repo.query.search) {
-      tags.push({ label: "", value: repo.query.search, name: "search" })
+      tags.push({ text: repo.query.search, name: "search" })
     }
 
     const { distance, ...filters } = repo.query.filters
     if (distance && distance.address) {
-      tags.push({ label: "", value: distance.address, name: "distance" })
+      tags.push({ text: distance.address, name: "distance" })
     }
 
     for (const field_name in filters) {
       const field_value = filters[field_name]
-      const filterField = this.filtersSchema.getField(field_name)
+      const filterField = this.filtersSchema?.getField(field_name)
       const repoFieldName = filterField ? filterField.parameterNameShort : field_name
       const repoField = repo.getSchema().getField(repoFieldName)
       if (!repoField) {
         continue
       }
-      const fieldFormattedName = filterField ? filterField.label : (repoField.label ?? "")
       let fieldFormattedValue = field_value
-
-      if (filterField) {
-        if (filterField.type === "select") {
-          if (filterField.multiselect) {
-            fieldFormattedValue = field_value.map((value) => value.label).join(", ")
-          } else {
-            fieldFormattedValue = filterField.options.find(
-              (option) => option.value === field_value,
-            ).label
-          }
-        }
+      if (repoField.type === "post" && field_value && typeof field_value === "object" && !Array.isArray(field_value)) {
+        fieldFormattedValue = field_value.name ?? field_value.ID ?? field_value.id ?? ""
       }
 
-      tags.push({ label: fieldFormattedName, value: fieldFormattedValue, name: field_name })
+      tags.push({
+        text: formatFilterTagChipText(field_name, fieldFormattedValue, {
+          filterField,
+          fieldLabel: filterField ? filterField.label : (repoField.label ?? ""),
+          getRegionLabel: (id) => this.getRegionFilterTagLabel(id),
+        }),
+        name: field_name,
+      })
     }
 
-    $(this.containers.filterTags).html(
-      tags
-        .map(
-          (tag) =>
-            `<div class="mapsvg-filter-tag">${tag.label ? tag.label + ": " : ""}${tag.value}<span class="mapsvg-filter-delete" data-filter="${tag.name}">×</span></div>`,
-        )
-        .join(""),
-    )
+    this.containers.filterTags.replaceChildren()
+    for (const tag of tags) {
+      const element = textElement("div", "mapsvg-filter-tag", tag.text)
+      const remove = textElement("span", "mapsvg-filter-delete", "×")
+      remove.setAttribute("data-filter", tag.name)
+      element.appendChild(remove)
+      this.containers.filterTags.appendChild(element)
+    }
+  }
+
+  /**
+   * Inline critical region-label CSS before mapsvg-bundle.css finishes loading,
+   * so label size/position are correct on first paint (esp. in Shadow DOM).
+   */
+  injectCriticalRegionLabelCss(target: ParentNode): void {
+    if (
+      target === document.head &&
+      document.head.querySelector('style[data-mapsvg-critical="region-labels"]')
+    ) {
+      return
+    }
+
+    const style = document.createElement("style")
+    style.setAttribute("data-mapsvg-critical", "region-labels")
+    style.textContent = `
+.mapsvg-region-label {
+  font-size: var(--mapsvg-font-size, 14px);
+  padding: 2px 12px;
+  border-radius: 15px;
+  background: #ffffffbb;
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+  font-family: var(--mapsvg-font-family, Helvetica, Arial, sans-serif);
+}
+.mapsvg-region-label:empty {
+  display: none;
+}
+`.trim()
+    target.appendChild(style)
   }
 
   createContainers() {
     this.containers = {
       ...this.containers,
-      map: document.getElementById(this.containerId),
+      map: this.container,
       scrollpane: $('<div class="mapsvg-scrollpane"></div>')[0],
       scrollpaneWrap: $('<div class="mapsvg-scrollpane-wrap"></div>')[0],
       layers: $('<div class="mapsvg-layers-wrap"></div>')[0],
@@ -3702,14 +4259,18 @@ export class MapSVGMap {
     this.containers.scrollpaneWrap.appendChild(this.containers.scrollpane)
 
     this.containers.map.classList.add("mapsvg")
+    // Repeated shortcode embeds keep independent document/ShadowRoot host IDs.
+    const instanceId = this.containers.map.id.startsWith(`mapsvg-${this.id}-`)
+      ? this.containers.map.id.slice("mapsvg-".length)
+      : String(this.id)
 
-    this.containers.wrapAll = document.createElement("div")
-    this.containers.wrapAll.classList.add("mapsvg-wrap-all")
-    this.containers.wrapAll.id = "mapsvg-map-" + this.id
-    this.containers.wrapAll.setAttribute("data-map-id", this.id ? this.id.toString() : "")
+    // this.containers.wrapAll = document.createElement("div")
+    // this.containers.wrapAll.classList.add("mapsvg-wrap-all")
+    // this.containers.wrapAll.id = "mapsvg-map-" + this.id
+    // this.containers.wrapAll.setAttribute("data-map-id", this.id ? this.id.toString() : "")
 
-    this.containers.wrap = document.createElement("div")
-    this.containers.wrap.classList.add("mapsvg-wrap")
+    // this.containers.wrap = document.createElement("div")
+    // this.containers.wrap.classList.add("mapsvg-wrap")
 
     this.containers.mapContainer = document.createElement("div")
     this.containers.mapContainer.classList.add("mapsvg-map-container")
@@ -3727,7 +4288,7 @@ export class MapSVGMap {
     this.containers.footer.className = "mapsvg-footer mapsvg-top-container"
 
     this.containers.wrapAll = $('<div class="mapsvg-wrap-all"></div>')
-      .attr("id", "mapsvg-map-" + this.id)
+      .attr("id", "mapsvg-map-" + instanceId)
       .attr("data-map-id", this.id)[0]
     this.containers.wrap = $('<div class="mapsvg-wrap"></div>')[0]
     this.containers.mapContainer = $('<div class="mapsvg-map-container"></div>')[0]
@@ -3758,7 +4319,40 @@ export class MapSVGMap {
     this.containers.wrap.appendChild(this.containers.mapContainer)
     this.containers.wrap.appendChild(this.containers.rightSidebar)
 
+    this.applyLayoutGridShell()
+
+    if (this.shouldCreateShadowRoot) {
+      // Host keeps WP-facing id; map chrome lives inside the shadow.
+      this.containers.root = $('<div class="mapsvg-shadow-root"></div>')
+        .attr("id", "mapsvg-map-" + instanceId)
+        .attr("data-map-id", this.id)[0]
+
+      // open — accessible as host.shadowRoot from outside
+      this.containers.shadowRoot = this.containers.root.attachShadow({ mode: "open" })
+      this.containers.wrapAll.parentNode.insertBefore(this.containers.root, this.containers.wrapAll)
+      this.containers.shadowRoot.appendChild(this.containers.wrapAll)
+    }
+
+    // Own shadow, foreign shadow (getRootNode), or document.head
+    this.injectMapStylesheets()
+    this.mountTypography(this.containers.wrapAll)
+    this.setTypography(this.options.typography)
+    this.eventWindow.addEventListener("resize", this.typographyResize)
+
+    // @font-face inside Shadow DOM is ignored; register the icon font on the document
+    ensureIconFontFace(mapsvgCore.routes.root, mapsvgCore.version)
+
+    const styleHost =
+      this.styleRoot instanceof Document
+        ? this.styleRoot.head || this.styleRoot.documentElement
+        : this.styleRoot
+    this.injectCriticalRegionLabelCss(styleHost)
+    ensureLoadingCriticalCss(styleHost)
+
+    this.containers.wrapAll.setAttribute("data-mapsvg-theme", this.options.theme.name)
+
     this.containersCreated = true
+    this.ensureTreeBreakpointListener()
 
     if (!this.resizeSensor) {
       this.resizeSensor = new ResizeSensor(this.containers.map, () => {
@@ -3777,9 +4371,12 @@ export class MapSVGMap {
       })
     }
 
-    // ADD MOBILE TOOLBAR
-    this.containers.toolbar = $('<div class="mapsvg-map-toolbar"></div>')[0]
-    this.containers.wrapAll.appendChild(this.containers.toolbar)
+    // Legacy maps keep the historical toolbar mount outside the layout grid.
+    // Tree-layout maps mount Mobile Toolbar through an explicit component node.
+    if (!isTreeLayoutMode(this.options)) {
+      this.containers.toolbar = $('<div class="mapsvg-map-toolbar"></div>')[0]
+      this.containers.wrapAll.appendChild(this.containers.toolbar)
+    }
 
     this.disableAnimation()
     this.addLayer("markers")
@@ -3787,6 +4384,591 @@ export class MapSVGMap {
     this.addLayer("bubbles")
     this.addLayer("popovers")
     this.addLayer("scrollpane")
+    this.applyTreeInternalVisibility()
+  }
+
+  /**
+   * Optional grid shell from `options.layout.grids` (desktop/tablet/mobile).
+   * Keeps existing container refs and moves them into named slot cells.
+   */
+  private applyLayoutGridShell(): void {
+    const breakpoint = this.getLayoutBreakpoint()
+    const selected = pickLayoutGrid(this.options.layout, {
+      isPhone: isPhone(),
+      isTablet: isTablet(),
+      breakpoint,
+    })
+    if (!selected || !this.containers.wrapAll) return
+
+    const doc = this.eventDocument
+    const mobile = this.resolveTreeMobileToolbar(selected.widgets, breakpoint)
+    const projection = mobile ? projectMobileToolbarLayout(Array.from(this.options.nodes || []), selected.widgets, breakpoint, mobile.targets) : null
+    const treeMode = isTreeLayoutMode(this.options)
+    const candidate = buildLayoutGridShell(doc, projection ? { ...selected, widgets: projection.widgets } : selected, {
+      rowSizing: "content",
+      ...(treeMode ? {
+        nodes: (projection?.nodes ?? Array.from(this.options.nodes || [])) as MapSvgNode[],
+        breakpoint,
+      } : {}),
+    })
+    const existing = treeMode ? Array.from(this.containers.wrapAll.children).find(child => child.classList.contains("mapsvg-layout-grid")) as HTMLElement | undefined : undefined
+    const { grid, slots, retired } = reconcileLayoutGridShell(existing, candidate)
+
+    grid.dataset.mapsvgLayoutBreakpoint = breakpoint
+
+    const slotElements: Record<string, HTMLElement | undefined> = {
+      Header: this.containers.header,
+      LeftSidebar: this.containers.leftSidebar,
+      Main: this.containers.wrap,
+      RightSidebar: this.containers.rightSidebar,
+      Footer: this.containers.footer,
+      // Backward alias while old JSON may still contain Map
+      Map: this.containers.wrap,
+    }
+
+    if (!treeMode) this.restoreLegacyMapShell()
+    this.activeLayoutSlotIds = new Set(slots.keys())
+    this.layoutSlotHosts = mountLayoutSlotHosts(
+      doc, slots, slotElements, this.layoutSlotHosts, treeMode,
+    )
+
+    const toolbar = this.containers.toolbar
+    if (!treeMode) this.containers.wrapAll.innerHTML = ""
+    if (grid.parentElement !== this.containers.wrapAll) this.containers.wrapAll.appendChild(grid)
+    if (toolbar && !treeMode) {
+      this.containers.wrapAll.appendChild(toolbar)
+    }
+    if (treeMode) {
+      this.containers.leftSidebar?.remove()
+      this.containers.rightSidebar?.remove()
+      this.applyTreeSlotColors()
+      this.mountTreeLayoutNodes()
+      for (const cell of retired) cell.remove()
+      if (mobile && projection) {
+        const mapCell = slots.get(mobile.targets.mapId)
+        const listCell = slots.get(mobile.targets.listId)
+        if (mapCell && listCell) {
+          // Keep Map in layout as the row-height anchor, preserving camera and controllers.
+          mapCell.style.opacity = mobile.view === "list" ? "0" : ""
+          mapCell.inert = mobile.view === "list"
+          if (mobile.view === "list") mapCell.setAttribute("aria-hidden", "true")
+          listCell.style.display = mobile.view === "map" ? "none" : ""
+          listCell.style.zIndex = "1"
+          grid.dataset.mapsvgMobileView = mobile.view
+        }
+      }
+    }
+    this.events.trigger("layoutBreakpointChange", { breakpoint })
+  }
+
+  private treeMobileToolbar?: { key: string; targets: MobileToolbarTargets; view: MobileToolbarView }
+
+  private resolveTreeMobileToolbar(widgets: import("../Layout/LayoutGridRuntime").LayoutGridWidget[], breakpoint: LayoutGridBreakpoint) {
+    if (!hasRuntimeFeature("directory") || !isTreeLayoutMode(this.options) || this.layoutPreviewBreakpoint || this.options.menu?.on === false) {
+      this.treeMobileToolbar = undefined
+      return undefined
+    }
+    const nodes = Array.from(this.options.nodes || []) as MapSvgNode[]
+    const pageNodes = mobileToolbarPageNodes(nodes, Array.from(this.options.scenes || []), this.activePageId)
+    const toolbar = visibleMobileToolbar(pageNodes, widgets, breakpoint)
+    const { targets } = resolveMobileToolbarTargets(pageNodes, this.options.mobileView ?? {})
+    if (!toolbar || !targets || !widgets.some(widget => widget.id === targets.mapId) ||
+      [targets.mapId, targets.listId].includes(slotForNode(nodes, toolbar.id) || "")) {
+      this.treeMobileToolbar = undefined
+      return undefined
+    }
+    const first = this.options.mobileView?.showFirst ?? this.options.menu?.showFirst ?? "map"
+    const key = JSON.stringify([this.activePageId, toolbar.id, targets.mapId, targets.listId, breakpoint, first])
+    if (this.treeMobileToolbar?.key !== key) this.treeMobileToolbar = { key, targets, view: first === "list" || first === "directory" ? "list" : "map" }
+    return this.treeMobileToolbar
+  }
+
+  /** Temporary visitor view; does not update App options or trigger draft autosave. */
+  setMobileToolbarView(view: MobileToolbarView): void {
+    if (!this.treeMobileToolbar || (view !== "map" && view !== "list")) return
+    if (this.treeMobileToolbar.view === view) return
+    if (view === "list") {
+      this.saveGoogleMapsViewport()
+      if (this.googleMaps) this.googleMaps.needsViewportRestore = true
+    }
+    this.treeMobileToolbar.view = view
+    this.applyLayoutGridShell()
+    this.controllers.toolbar?.setActive(view === "list" ? "menu" : "map")
+    if (view === "map") this.redraw()
+    this.events.trigger("mobileViewChange", { view })
+  }
+
+  private layoutSlotHosts = new Map<string, HTMLElement>()
+  private activeLayoutSlotIds = new Set<string>()
+  private layoutNodeHosts = new Map<string, HTMLElement>()
+  private activeTreeNodeIds = new Set<string>()
+  private treeViewportResizeListener?: () => void
+  private treeViewportBreakpoint?: LayoutGridBreakpoint
+
+  private restoreLegacyMapShell(): void {
+    const { wrap, leftSidebar, mapContainer, rightSidebar } = this.containers
+    if (!wrap || !mapContainer) return
+    if (mapContainer.parentElement !== wrap) wrap.appendChild(mapContainer)
+    if (leftSidebar) wrap.insertBefore(leftSidebar, mapContainer)
+    if (rightSidebar) wrap.appendChild(rightSidebar)
+  }
+
+  private applyTreeSlotColors(): void {
+    if (!isTreeLayoutMode(this.options)) return
+    const nodes = Array.from(this.options.nodes || []) as MapSvgNode[]
+    for (const [slotId, host] of this.layoutSlotHosts) {
+      const node = nodes.find(item => item.id === slotId)
+      if (!node) continue
+      // Paint the whole grid cell, including empty/fill space; avoid double alpha.
+      const cell = host.parentElement?.classList.contains("mapsvg-layout-slot") ? host.parentElement : host
+      if (cell !== host) host.style.backgroundColor = ""
+      applyContainerBackground(cell, node, this.options.colors)
+    }
+  }
+
+  /** Route explicit legacy location overrides to visible tree slots when possible. */
+  private getLocationContainer(location: string): HTMLElement | undefined {
+    if (isTreeLayoutMode(this.options)) {
+      const slotId = ({
+        header: "Header",
+        leftSidebar: "LeftSidebar",
+        rightSidebar: "RightSidebar",
+        footer: "Footer",
+      } as Record<string, string>)[location]
+      if (slotId) {
+        return this.activeLayoutSlotIds.has(slotId) ? this.layoutSlotHosts.get(slotId) : undefined
+      }
+    }
+    return this.containers[location]
+  }
+  private readonly onTreeBreakpointChange = () => {
+    if (!isTreeLayoutMode(this.options) || this.layoutPreviewBreakpoint || !this.containersCreated) return
+    this.applyLayoutGridShell()
+    this.setContainers(this.options.containers)
+    this.applyMapChromeShell()
+    if (this.containers.layersControl) this.mountChromeWidget("layers", this.containers.layersControl)
+    if (this.containers.controls) this.mountChromeWidget("controls", this.containers.controls)
+    this.refreshTreeControllers()
+  }
+
+  private ensureTreeBreakpointListener(): void {
+    if (!isTreeLayoutMode(this.options) || this.treeViewportResizeListener) return
+    const viewport = this.eventWindow
+    this.treeViewportBreakpoint = viewportLayoutBreakpoint(viewport.innerWidth)
+    this.treeViewportResizeListener = () => {
+      const breakpoint = viewportLayoutBreakpoint(viewport.innerWidth)
+      if (breakpoint === this.treeViewportBreakpoint) return
+      this.treeViewportBreakpoint = breakpoint
+      this.onTreeBreakpointChange()
+    }
+    viewport.addEventListener("resize", this.treeViewportResizeListener)
+  }
+
+  private stopTreeBreakpointListener(): void {
+    if (!this.treeViewportResizeListener) return
+    this.eventWindow.removeEventListener("resize", this.treeViewportResizeListener)
+    this.treeViewportResizeListener = undefined
+    this.treeViewportBreakpoint = undefined
+  }
+
+  /** Keep actual component DOM attached to stable hosts while grid breakpoints change. */
+  private mountTreeLayoutNodes(): void {
+    const currentNodes = Array.from(this.options.nodes || []) as MapSvgNode[]
+    if (currentNodes.some(node => node.type === "map" && mapContentRoots(currentNodes, node.id).length > 0)) {
+      const normalized = normalizeNodesOptions(this.options as MapOptions & Record<string, any>)
+      this.options.nodes = normalized.nodes
+      this.options.scenes = normalized.scenes
+    }
+    this.activeTreeNodeIds.clear()
+    const breakpoint = this.getLayoutBreakpoint()
+    if (this.containers.wrap) {
+      this.containers.wrap.style.flexDirection = "column"
+      this.containers.wrap.style.width = "100%"
+    }
+    const nodes = Array.from((this.options.nodes || []) as ArrayLike<MapSvgNode>)
+    const byId = new Map(nodes.map((node) => [node.id, node]))
+    const visited = new Set<string>()
+    const mountedHosts = new Set<string>()
+    let mapMounted = false
+
+    const mountChildren = (parent: MapSvgNode, host: HTMLElement, bounded = false) => {
+      const children: HTMLElement[] = []
+      for (const childId of parent.children || []) {
+        const child = byId.get(childId)
+        if (!child || visited.has(child.id)) continue
+        visited.add(child.id)
+        if (child.settings?.on === false || containerLayout(child, breakpoint).hidden) continue
+        this.activeTreeNodeIds.add(child.id)
+
+        if (child.type === "map") {
+          if (this.containers.mapContainer && this.containers.wrap) {
+            this.containers.wrap.dataset.mapsvgNodeId = child.id
+            children.push(this.containers.wrap)
+            mapMounted = true
+            mountChildren(child, this.containers.mapContainer, true)
+          }
+          continue
+        }
+        if (isMapInternalType(child.type)) {
+          continue // Map-owned features keep their existing canvas/chrome mount points.
+        }
+
+        let childHost = this.layoutNodeHosts.get(child.id)
+        if (!childHost) {
+          childHost = this.eventDocument.createElement("div")
+          childHost.className = child.type === "frame" ? "mapsvg-layout-frame" : "mapsvg-layout-component"
+          childHost.dataset.mapsvgNodeId = child.id
+          this.layoutNodeHosts.set(child.id, childHost)
+        }
+        const presentation = stackComponentLayout(child, breakpoint, nodes)
+        if (child.type === "modal") {
+          const details = this.controllers.detailsView
+          setStackComponentOpen(childHost, !!details?.opened && details.containers.parent === childHost)
+        }
+        const childBounded = applyStackChildLayout(childHost, child.type === "filters" ? { ...presentation, padding: 0, paddingBottom: undefined } : presentation, bounded)
+        if (child.type === "frame") applyContainerBackground(childHost, child, this.options.colors)
+        childHost.style.zIndex = child.type === "modal" ? "30"
+          : ["legend", "layers"].includes(child.type) ? "3" : parent.type === "map" ? "21"
+          : child.type === "filters" ? "3" : ""
+        children.push(childHost)
+        mountedHosts.add(child.id)
+        if (child.type === "frame") mountChildren(child, childHost, childBounded)
+      }
+      reconcileLayoutChildren(host, children)
+    }
+
+    for (const slotId of this.activeLayoutSlotIds) {
+      const node = byId.get(slotId)
+      const host = this.layoutSlotHosts.get(slotId)
+      if (node?.type === "slot" && host) {
+        const settings = containerLayout(node, breakpoint)
+        const cell = host.parentElement
+        const bounded = cell?.dataset.mapsvgHeightMode === "fixed" || cell?.dataset.mapsvgRowFollower === "true" || settings.maxHeight !== undefined
+        // The cell owns dimensions; a bounded content stack distributes the remainder.
+        applyStackContentLayout(host, settings, bounded)
+        if (cell) {
+          cell.style.display = "flex"
+          cell.style.flexDirection = "column"
+          cell.style.overflow = "visible"
+        }
+        mountChildren(node, host, bounded)
+      }
+    }
+    for (const [id, host] of this.layoutNodeHosts) if (!mountedHosts.has(id)) host.remove()
+    if (!mapMounted) this.containers.wrap?.remove()
+    this.applyTreeInternalVisibility()
+  }
+
+  private applyTreeInternalVisibility(): void {
+    if (!isTreeLayoutMode(this.options)) return
+    const region = findReachableNodesByType(this.options, "region")[0]
+    const marker = findReachableNodesByType(this.options, "marker")[0]
+    this.containers.map?.classList.toggle("mapsvg-hide-region-node", region?.settings?.on === false)
+    this.containers.map?.classList.toggle("mapsvg-hide-marker-node", marker?.settings?.on === false)
+    if (this.layers.markers) {
+      this.layers.markers.style.display = marker?.settings?.on === false ? "none" : ""
+    }
+  }
+
+  private getTreeComponentHost(type: string): HTMLElement | null {
+    for (const node of findReachableNodesByType(this.options, type)) {
+      if (!this.activeTreeNodeIds.has(node.id)) continue
+      const host = this.layoutNodeHosts.get(node.id)
+      if (host) return host
+    }
+    return null
+  }
+
+  private syncMobileToolbar(): void {
+    const treeMode = isTreeLayoutMode(this.options)
+    if (treeMode && this.containers.wrapAll) {
+      $(this.containers.wrapAll).removeClass("mapsvg-hide-map-list-buttons")
+    }
+    const toolbarNode = treeMode
+      ? findReachableNodesByType(this.options, "mobileToolbar")[0]
+      : undefined
+    const container = treeMode
+      ? this.getTreeComponentHost("mobileToolbar")
+      : this.containers.toolbar
+    const shouldMount = Boolean(
+      hasRuntimeFeature("directory") && container &&
+      (treeMode
+        ? toolbarNode?.settings?.on !== false && Boolean(this.treeMobileToolbar)
+        : this.controllers.directory && this.options.menu?.on),
+    )
+
+    if (!shouldMount) {
+      this.controllers.toolbar?.destroy()
+      delete this.controllers.toolbar
+      return
+    }
+
+    if (
+      this.controllers.toolbar &&
+      !this.controllers.toolbar.destroyed &&
+      this.controllers.toolbar.containers.parent === container
+    ) {
+      const next = { ...this.options.mobileView, active: this.treeMobileToolbar?.view === "list" ? "menu" : "map" }
+      if (Object.entries(next).some(([key, value]) => this.controllers.toolbar.state[key] !== value)) this.controllers.toolbar.setState(next)
+      return
+    }
+
+    this.createToolbar(container)
+  }
+
+  private shouldPlaceDetailsInFlow(
+    modalMount: ModalMountResolution,
+    treeModalHost: HTMLElement | null,
+    locationOverride?: string,
+  ): boolean {
+    return !!treeModalHost &&
+      !locationOverride &&
+      modalMount.kind === "main-overlay" &&
+      !(isPhone() && this.options.detailsView.mobileFullscreen)
+  }
+
+  private hasLegacyCustomTreePlacement(type: string): boolean {
+    return findReachableNodesByType(this.options, type).some((node) =>
+      node.settings?.location === "custom" &&
+      !node.settings?.placement &&
+      typeof node.settings?.containerId === "string" &&
+      node.settings.containerId !== ""
+    )
+  }
+
+  /** Paint supported style-only node edits in place; structural changes reconcile mounts. */
+  refreshTreeLayout(previousNodes?: unknown): void {
+    if (!isTreeLayoutMode(this.options) || !this.containersCreated) return
+    if (canRepaintNodeStyles(previousNodes, this.options.nodes)) {
+      this.applyTreeSlotColors()
+      for (const node of Array.from(this.options.nodes || []) as MapSvgNode[]) {
+        const host = this.layoutNodeHosts.get(node.id)
+        if (node.type === "frame" && host) applyContainerBackground(host, node, this.options.colors)
+      }
+      for (const type of ["legend", "layers"] as const) {
+        const node = this.mapPresentationNode(type)
+        const mount = node && this.mapPresentationMount(node)
+        const element = type === "legend" ? this.legendView?.element : this.layersControlView?.element
+        if (node && mount && element) applyMapPresentationStyles(element, node, mount.inline ? undefined : mount.host)
+      }
+      return
+    }
+    this.applyLayoutGridShell()
+    this.setContainers(this.options.containers)
+    this.refreshTreeControllers()
+  }
+
+  private refreshTreeControllers(): void {
+    if (!isTreeLayoutMode(this.options) || !this.mapDataLoaded) return
+    const directory = this.controllers.directory
+    const directoryHost = this.getTreeComponentHost("directory")
+    const customDirectory = this.hasLegacyCustomTreePlacement("directory")
+    if ((directory || (this.options.menu.on && (directoryHost || customDirectory))) &&
+      (!directory || directory.destroyed || !this.options.menu.on || (!customDirectory && directory.containers.parent !== directoryHost))) {
+      this.setMenu(this.options.menu)
+    }
+    const filters = this.controllers.filters
+    const filterHost = this.getTreeComponentHost("filters")
+    const customFilters = this.hasLegacyCustomTreePlacement("filters")
+    if ((filters || (this.options.filters.on && (filterHost || customFilters))) &&
+      (!filters || filters.destroyed || !this.options.filters.on || (!customFilters && filters.containers.parent !== filterHost))) {
+      this.setFilters(this.options.filters)
+    } else if (filters && filterHost) {
+      const node = findReachableNodesByType(this.options, "filters")[0]
+      const profile = containerLayout(node, this.getLayoutBreakpoint())
+      const styles = {
+        padding: filterLayoutPadding(node, this.getLayoutBreakpoint(), this.options.filters.padding, {
+          nodes: Array.from(this.options.nodes || []),
+          widgets: pickLayoutGrid(this.options.layout, { isPhone: isPhone(), isTablet: isTablet(), breakpoint: this.getLayoutBreakpoint() })?.widgets ?? [],
+        }),
+        ...(profile.paddingBottom !== undefined ? { paddingBottom: `${profile.paddingBottom}px` } : {}),
+      }
+      if (filters.styles) delete filters.styles.paddingBottom
+      Object.assign(filters.styles ??= {}, styles)
+      filters.setStyles(styles)
+    }
+    this.refreshTreeDetailsPosition()
+    this.setLayersControl()
+    this.syncLegend()
+    this.syncMobileToolbar()
+  }
+
+  private refreshTreeDetailsPosition(): void {
+    const details = this.controllers.detailsView
+    if (!details || details.destroyed) return
+    const modal = findReachableNodesByType(this.options, "modal")[0]
+    if (modal?.settings?.on === false || containerLayout(modal, this.getLayoutBreakpoint()).hidden) {
+      details.close()
+      return
+    }
+    if (details.fullscreen) return
+    const modalMount = resolveModalMount(this.options)
+    const treeModalHost = this.getTreeComponentHost("modal")
+    if (!treeModalHost || details.containers.parent !== treeModalHost) return
+
+    const inFlow = this.shouldPlaceDetailsInFlow(modalMount, treeModalHost)
+    const position = inFlow ? "relative" : "absolute"
+    if (details.position === position) return
+
+    details.position = position
+    details.classList = details.classList.filter((name) =>
+      name !== "mapsvg-relative" && name !== "mapsvg-absolute"
+    )
+    details.classList.push(`mapsvg-${position}`)
+    details.containers.main?.classList.toggle("mapsvg-relative", inFlow)
+    details.containers.main?.classList.toggle("mapsvg-absolute", !inFlow)
+    if (inFlow) {
+      const wasScrollable = details.scrollable
+      details.scrollable = false
+      if (wasScrollable) $(details.containers.contentWrap).nanoScroller({ destroy: true })
+      details.containers.contentWrap?.classList.remove("nano")
+      details.containers.contentWrap2?.classList.remove("nano-content")
+    } else {
+      details.scrollable = true
+      details.containers.contentWrap?.classList.add("nano")
+      details.containers.contentWrap2?.classList.add("nano-content")
+      details.updateScroll()
+    }
+  }
+
+  private mapChromeSlots: Map<string, HTMLElement> = new Map()
+
+  private getChromeSlot(id: string): HTMLElement | undefined {
+    return this.mapChromeSlots.get(id)
+  }
+
+  /**
+   * Map chrome CSS grid (Layers + Controls) from map node settings.chromeGrid.
+   * Separate from page layout.grids.
+   */
+  private applyMapChromeShell(): void {
+    if (!this.containers.mapContainer && !this.containers.map) return
+
+    const mapNode =
+      (this.options.nodes as any)?.get?.("map") ||
+      (Array.isArray(this.options.nodes)
+        ? this.options.nodes.find((n: any) => n?.type === "map")
+        : undefined)
+
+    const forcedBreakpoint = this.inBackend ? this.layoutPreviewBreakpoint : null
+    const selected = pickMapChromeGrid(mapNode, {
+      isPhone: isPhone(),
+      isTablet: isTablet(),
+      breakpoint: isTreeLayoutMode(this.options) ? this.getLayoutBreakpoint() : forcedBreakpoint,
+    })
+    if (!selected) return
+
+    const host = this.containers.mapContainer || this.containers.map
+    if (!host) return
+
+    if (getComputedStyle(host).position === "static") {
+      host.style.position = "relative"
+    }
+
+    const doc = this.eventDocument || document
+    const { grid, slots, retired } = reconcileLayoutGridShell(this.containers.mapChromeGrid, buildMapChromeShell(doc, selected))
+    this.containers.mapChromeGrid = grid
+    this.mapChromeSlots = slots
+    if (grid.parentElement !== host) host.appendChild(grid)
+    for (const cell of retired) cell.remove()
+  }
+
+  private mountChromeWidget(slotId: string, element: HTMLElement | undefined): void {
+    if (!element) return
+    if (slotId === "layers") {
+      const node = this.mapPresentationNode("layers")
+      const mount = node && this.mapPresentationMount(node)
+      if (!node || !mount || !layersPresentation(this.options.layersControl, node).on) { element.style.display = "none"; return }
+      element.style.display = ""
+      if (!mount.inline) {
+        element.style.display = "flex"
+        element.style.position = "relative"
+        element.style.left = element.style.right = element.style.top = element.style.bottom = ""
+        if (element.parentElement !== mount.host) mount.host.append(element)
+        return
+      }
+    }
+    if (isTreeLayoutMode(this.options) && slotId !== "layers") {
+      const node = findReachableNodesByType(this.options, slotId)[0]
+      element.style.display = node?.settings?.on === false ? "none" : ""
+    }
+    const cell = this.getChromeSlot(slotId)
+    if (cell) {
+      element.style.position = "relative"
+      element.style.left = ""
+      element.style.right = ""
+      element.style.top = ""
+      element.style.bottom = ""
+      if (element.parentElement !== cell) cell.appendChild(element)
+      return
+    }
+    if (slotId === "layers" && this.containers.mapContainer) {
+      const presentation = layersPresentation(this.options.layersControl, this.mapPresentationNode("layers"))
+      element.style.position = "absolute"
+      element.style.left = hasRuntimeFeature("directory") && this.options.menu?.on && !this.options.menu.customContainer && String(presentation.position).includes("left")
+        ? String(this.options.menu.width) : ""
+      element.style.right = element.style.top = element.style.bottom = ""
+      if (element.parentElement !== this.containers.mapContainer) this.containers.mapContainer.appendChild(element)
+    } else if (this.containers.map) {
+      if (element.parentElement !== this.containers.map) this.containers.map.appendChild(element)
+    }
+  }
+
+  /**
+   * Applies layout grid options and reflows the live shell immediately.
+   */
+  setLayout(options: any): void {
+    deepMerge(this.options, { layout: options })
+    const normalized = normalizeNodesOptions(this.options as MapOptions & Record<string, any>)
+    this.options.nodes = normalized.nodes
+    this.options.scenes = normalized.scenes
+    if (Array.isArray(this.options.layout?.deletedNodeTypes)) {
+      this.options.layout.deletedNodeTypes = this.options.layout.deletedNodeTypes.filter(
+        type => !normalized.nodes.some(node => node.type === type),
+      )
+    }
+    if (!this.containersCreated) return
+    this.ensureTreeBreakpointListener()
+    this.applyLayoutGridShell()
+    // Re-apply visibility/sizes after moving container nodes into new slots.
+    this.setContainers(this.options.containers)
+    this.applyMapChromeShell()
+    if (this.containers.layersControl) {
+      this.mountChromeWidget("layers", this.containers.layersControl)
+    }
+    if (this.containers.controls) {
+      this.mountChromeWidget("controls", this.containers.controls)
+    }
+    this.refreshTreeControllers()
+  }
+
+  /** Page layout follows the owning viewport; Layout authoring can explicitly override it. */
+  getLayoutBreakpoint(): LayoutGridBreakpoint {
+    if (this.inBackend && this.layoutPreviewBreakpoint) return this.layoutPreviewBreakpoint
+    if (isTreeLayoutMode(this.options)) {
+      return viewportLayoutBreakpoint(this.eventWindow.innerWidth)
+    }
+    return isPhone() ? "mobile" : isTablet() ? "tablet" : "desktop"
+  }
+
+  setLayoutPreviewBreakpoint(breakpoint?: LayoutGridBreakpoint | null): void {
+    const next =
+      breakpoint === "desktop" || breakpoint === "tablet" || breakpoint === "mobile"
+        ? breakpoint
+        : null
+    if (this.layoutPreviewBreakpoint === next) return
+    this.layoutPreviewBreakpoint = next
+    if (!this.containersCreated) return
+    this.applyLayoutGridShell()
+    this.setContainers(this.options.containers)
+    this.applyMapChromeShell()
+    if (this.containers.layersControl) {
+      this.mountChromeWidget("layers", this.containers.layersControl)
+    }
+    if (this.containers.controls) {
+      this.mountChromeWidget("controls", this.containers.controls)
+    }
+    this.refreshTreeControllers()
   }
 
   /**
@@ -3805,6 +4987,17 @@ export class MapSVGMap {
     const _this = this
 
     options = options || _this.options.containers || {}
+
+    if (isTreeLayoutMode(this.options)) {
+      for (const contName in options) {
+        if (options[contName].on !== undefined) {
+          options[contName].on = utils.numbers.parseBoolean(options[contName].on)
+        }
+      }
+      deepMerge(this.options, { containers: options })
+      this.setDetailsView()
+      return
+    }
 
     for (const contName in options) {
       if (options[contName].on !== undefined) {
@@ -3863,45 +5056,58 @@ export class MapSVGMap {
     _this.setDetailsView()
   }
 
-  createToolbar() {
+  createToolbar(container?: HTMLElement) {
+    const toolbarContainer = container || this.containers.toolbar
+    if (!toolbarContainer) return
     if (this.controllers.toolbar) {
       this.controllers.toolbar.destroy()
     }
     this.controllers.toolbar = new ToolbarController({
       map: this,
       parent: this,
-      container: this.containers.toolbar,
+      container: toolbarContainer,
+      classList: isTreeLayoutMode(this.options) ? ["mapsvg-toolbar-tree"] : [],
       state: {
-        active: "map",
         ...this.options.mobileView,
+        active: this.treeMobileToolbar?.view === "list" ? "menu" : "map",
       },
       events: {
         click: (event) => {
+          const directory = this.controllers.directory
           const { buttonName } = event.data
+          if (isTreeLayoutMode(this.options)) {
+            this.setMobileToolbarView(buttonName === "menu" ? "list" : "map")
+            return
+          }
           switch (buttonName) {
             case "map": {
               $(this.containers.mapContainer).show()
-              $(this.controllers.directory.containers.parent).hide()
-              if (isPhone()) {
-                $(this.containers.wrap).css("height", "auto")
-                this.controllers.directory.updateScroll()
+              if (directory) {
+                $(directory.containers.parent).hide()
+                if (isPhone()) directory.updateScroll()
               }
+              if (isPhone()) $(this.containers.wrap).css("height", "auto")
               this.redraw()
               break
             }
             case "menu": {
+              if (!directory) break
+              this.saveGoogleMapsViewport()
+              if (this.googleMaps) {
+                this.googleMaps.needsViewportRestore = true
+              }
               $(this.containers.mapContainer).hide()
-              $(this.controllers.directory.containers.parent).show()
+              $(directory.containers.parent).show()
               if (
                 isPhone() &&
-                $(this.controllers.directory.containers.main).height() <
-                  parseInt(this.controllers.directory.options.minHeight)
+                $(directory.containers.main).height() <
+                  parseInt(directory.options.minHeight)
               ) {
                 $(this.containers.wrap).css(
                   "height",
-                  parseInt(this.controllers.directory.options.minHeight) + "px",
+                  parseInt(directory.options.minHeight) + "px",
                 )
-                this.controllers.directory.updateScroll()
+                directory.updateScroll()
               }
               break
             }
@@ -3910,7 +5116,7 @@ export class MapSVGMap {
             }
           }
 
-          this.controllers.directory.updateTopShift()
+          directory?.updateTopShift()
         },
       },
     })
@@ -3954,7 +5160,30 @@ export class MapSVGMap {
     }
   }
 
-  
+  // START directory
+
+  /**
+   * Sets directory options.
+   * @alias setMenu
+   * @param {object} options
+   * @returns {*|void}
+   *
+   * @example
+   * mapsvg.setDirectory({
+   *   on: true,
+   *   container: "leftSidebar"
+   * });
+   */
+  setDirectory(options) {
+    return this.setMenu(options)
+  }
+  /**
+   * Sets menu (directory) options
+   * @param options
+   * @private
+   */
+  setMenu(options?: { [key: string]: any }) { return this.directoryModule()?.setMenu.call(this, this.directoryServices(), options) }
+  // END
 
   extractField(
     region: Region | null,
@@ -3971,8 +5200,9 @@ export class MapSVGMap {
       if (!["Region", "Object"].includes(objectName)) {
         throw new Error("extractField: Incorrect object type " + objectName)
       }
-      const objectFinal = objectName == "Region" ? region.getData() : object.getData()
-      data = getNestedValue(objectFinal, field)
+      const source = objectName == "Region" ? region : object
+      const objectFinal = source?.getData()
+      data = objectFinal ? getNestedValue(objectFinal, field) : undefined
       return callback(data)
     }
   }
@@ -4006,6 +5236,22 @@ export class MapSVGMap {
         options.pagination.perpage = parseInt(options.pagination.perpage)
       }
     }
+    if (options.autoRefetch) {
+      if (options.autoRefetch.on != undefined) {
+        options.autoRefetch.on = utils.numbers.parseBoolean(options.autoRefetch.on)
+      }
+      if (options.autoRefetch.value != undefined) {
+        options.autoRefetch.value = parseInt(options.autoRefetch.value, 10) || 0
+      }
+    }
+    if (options.regionsAutoRefetch) {
+      if (options.regionsAutoRefetch.on != undefined) {
+        options.regionsAutoRefetch.on = utils.numbers.parseBoolean(options.regionsAutoRefetch.on)
+      }
+      if (options.regionsAutoRefetch.value != undefined) {
+        options.regionsAutoRefetch.value = parseInt(options.regionsAutoRefetch.value, 10) || 0
+      }
+    }
     const prevOptions = { ...this.options.database.pagination }
     deepMerge(this.options, { database: options })
     if (options.pagination) {
@@ -4025,6 +5271,87 @@ export class MapSVGMap {
       } else {
         this.setPagination()
       }
+    }
+    if (options.autoRefetch && this.loaded) {
+      this.startDatabaseAutoRefetch()
+    }
+    if (options.regionsAutoRefetch && this.loaded) {
+      this.startRegionsAutoRefetch()
+    }
+  }
+
+  /**
+   * Interval in ms for database auto-refetch, or null when disabled.
+   * Enforces a minimum of 5 seconds.
+   */
+  private getAutoRefetchMs(opt: { on?: boolean; value?: number; unit?: string } | undefined): number | null {
+    if (!opt?.on || !opt.value || opt.value <= 0) {
+      return null
+    }
+    const multipliers: Record<string, number> = { s: 1, m: 60, h: 3600 }
+    const seconds = opt.value * (multipliers[opt.unit] ?? 1)
+    return Math.max(seconds, 5) * 1000
+  }
+
+  private getDatabaseAutoRefetchMs(): number | null {
+    return this.getAutoRefetchMs(this.globalQueriesEnabled ? this.getPageBinding("objects").refetch : this.options.database?.autoRefetch)
+  }
+
+  private getRegionsAutoRefetchMs(): number | null {
+    return this.getAutoRefetchMs(this.globalQueriesEnabled ? this.getPageBinding("regions").refetch : this.options.database?.regionsAutoRefetch)
+  }
+
+  /**
+   * Start (or restart) client-side polling that reloads objects from the database.
+   * Skipped in the admin backend to avoid constant reloads while editing.
+   */
+  startDatabaseAutoRefetch(): void {
+    this.stopDatabaseAutoRefetch()
+    if (this.inBackend) {
+      return
+    }
+    const ms = this.getDatabaseAutoRefetchMs()
+    if (!ms || !this.objectsRepository) {
+      return
+    }
+    this.databaseAutoRefetchTimer = setInterval(() => {
+      if (this.options.database?.on && this.objectsRepository) {
+        void this.objectsRepository.reload({ silent: true, automatic: true })
+      }
+    }, ms)
+  }
+
+  stopDatabaseAutoRefetch(): void {
+    if (this.databaseAutoRefetchTimer) {
+      clearInterval(this.databaseAutoRefetchTimer)
+      this.databaseAutoRefetchTimer = null
+    }
+  }
+
+  /**
+   * Start (or restart) client-side polling that reloads regions.
+   * Skipped in the admin backend.
+   */
+  startRegionsAutoRefetch(): void {
+    this.stopRegionsAutoRefetch()
+    if (this.inBackend) {
+      return
+    }
+    const ms = this.getRegionsAutoRefetchMs()
+    if (!ms || !this.regionsRepository) {
+      return
+    }
+    this.regionsAutoRefetchTimer = setInterval(() => {
+      if (this.regionsRepository) {
+        void this.regionsRepository.reload({ silent: true, automatic: true })
+      }
+    }, ms)
+  }
+
+  stopRegionsAutoRefetch(): void {
+    if (this.regionsAutoRefetchTimer) {
+      clearInterval(this.regionsAutoRefetchTimer)
+      this.regionsAutoRefetchTimer = null
     }
   }
   updateGoogleMapsMaxZoom(geoPoint: GeoPoint): void {
@@ -4058,10 +5385,20 @@ export class MapSVGMap {
     }
 
     deepMerge(this.options, { googleMaps: options })
+    // All callers (including partial live patches) use the same complete options.
+    options = this.options.googleMaps
+    options.styleJSON = resolveGoogleMapStyles(options.style, options.styleJSON)
+
+    // Exit, if map is uncalibrated (incompatible with Google Maps)
+    if (this.isGeo() === false) {
+      return
+    }
 
     if (this.options.googleMaps.on) {
       if (!mapsvgCore.googleMaps.apiKey) {
-        console.error("Google Maps API key is required no enable Google Maps")
+        console.error(
+          "[CLIENT-009] Google Maps API key is required to enable Google Maps. Read more: https://mapsvg.com/docs/errors#CLIENT-009",
+        )
         return
       }
       $(this.containers.map).toggleClass("mapsvg-with-google-map", true)
@@ -4121,26 +5458,27 @@ export class MapSVGMap {
 
           this.googleMaps.map.addListener("idle", () => {
             this.isZooming = false
+            this.saveGoogleMapsViewport()
             // this.syncZoomLevelWithGoogle()
           })
           google.maps.event.addListenerOnce(this.googleMaps.map, "idle", () => {
             setTimeout(() => {
+              this.googleMaps.initialized = true
+              if (!this.options.googleMaps.center || !this.options.googleMaps.zoom) {
+                this.options.googleMaps.center = this.googleMaps.map.getCenter().toJSON()
+                this.options.googleMaps.zoom = this.googleMaps.map.getZoom()
+              }
+              this.updateGoogleMapsMaxZoom(this.options.googleMaps.center)
+              this.setViewBoxByGoogleMapsOverlay()
+              this.throttle(this.toggleSvgLayerOnZoom, 50, this)
+              this.events.trigger("afterLoad.googleMaps")
+              this.decrementAfterloadBlockers()
+              this.finalizeMapLoading()
               $(this.containers.map).addClass("mapsvg-fade-in")
               setTimeout(() => {
-                this.googleMaps.initialized = true
                 $(this.containers.map).removeClass("mapsvg-google-map-loading")
                 $(this.containers.map).removeClass("mapsvg-fade-in")
-                if (!this.options.googleMaps.center || !this.options.googleMaps.zoom) {
-                  this.options.googleMaps.center = this.googleMaps.map.getCenter().toJSON()
-                  this.options.googleMaps.zoom = this.googleMaps.map.getZoom()
-                }
-                this.updateGoogleMapsMaxZoom(this.options.googleMaps.center)
-                this.setViewBoxByGoogleMapsOverlay()
-                this.throttle(this.toggleSvgLayerOnZoom, 50, this)
-                this.events.trigger("afterLoad.googleMaps")
-                this.decrementAfterloadBlockers()
-                this.finalizeMapLoading()
-              }, 400)
+              }, 1000)
             }, 1)
           })
           this.events.on("boundsChanged.googleMaps", ({ data }) => {
@@ -4153,26 +5491,20 @@ export class MapSVGMap {
           if (options.type) {
             this.googleMaps.map.setMapTypeId(options.type)
           }
+          this.googleMaps.map.setOptions({ styles: options.styleJSON })
         }
       }
     } else {
       $(this.containers.googleMaps) && $(this.containers.googleMaps).css({ opacity: 0 })
     }
     if (this.converter) {
-      this.converter.setWorldShift(!!this.googleMaps.map)
+      this.converter.setGoogleMaps(!!this.options.googleMaps.on && !!this.googleMaps.map)
     }
   }
   createGoogleMapOverlay(bounds, map) {
     class GoogleMapsOverlay extends google.maps.OverlayView {
       bounds_: google.maps.LatLngBounds
       map_: google.maps.Map
-      prevCoords: {
-        sw: { x: number; y: number }
-        sw2: { x: number; y: number }
-        ne: { x: number; y: number }
-        ne2: { x: number; y: number }
-      }
-      element: HTMLElement
       mapsvg: MapSVGMap
 
       constructor(bounds, googleMapInstance, mapsvg_: MapSVGMap) {
@@ -4182,12 +5514,7 @@ export class MapSVGMap {
         this.map_ = googleMapInstance
         this.mapsvg = mapsvg_
         this.setMap(googleMapInstance)
-        this.prevCoords = {
-          sw: { x: 0, y: 0 },
-          sw2: { x: 0, y: 0 },
-          ne: { x: 0, y: 0 },
-          ne2: { x: 0, y: 0 },
-        }
+
       }
 
       draw(): void {
@@ -4198,77 +5525,27 @@ export class MapSVGMap {
       }
 
       getScale(): null | number {
-        const bounds = this.getPixelBounds()
-        if (!bounds) return null
-        return (bounds.ne.x - bounds.sw.x) / this.mapsvg.svgDefault.viewBox.width
+        const projection = this.getProjection()
+        if (!projection) return null
+        return projection.getWorldWidth() * this.mapsvg.converter.mapLonDelta / 360 /
+          this.mapsvg.svgDefault.viewBox.width
       }
 
-      onAdd(): void {
-        this.element = document.createElement("div")
-        this.element.style.borderStyle = "none"
-        this.element.style.borderWidth = "0px"
-        this.element.style.position = "absolute"
-        // this.element.style.background = "rgba(255,0,0,.5)"
-
-        // Add the element to the "overlayLayer" pane.
-        const panes = this.getPanes()
-        panes.overlayLayer.appendChild(this.element)
-      }
+      // This single overlay supplies projection/lifecycle only. Marker representations
+      // are owned by MapSVG; no geographic rectangle or previous-frame world heuristic.
+      onAdd(): void {}
+      onRemove(): void {}
 
       getPixelBounds(): { sw: google.maps.Point; ne: google.maps.Point } {
-        const overlayProjection = this.getProjection()
-        if (!overlayProjection) return
-
-        const geoSW = this.bounds_.getSouthWest()
-        const geoNE = this.bounds_.getNorthEast()
-
-        const coords = {
-          sw: overlayProjection.fromLatLngToDivPixel(geoSW),
-          ne: overlayProjection.fromLatLngToDivPixel(geoNE),
-          sw2: overlayProjection.fromLatLngToContainerPixel(geoSW),
-          ne2: overlayProjection.fromLatLngToContainerPixel(geoNE),
-        }
-
-        // check if map on border between 180/-180 longitude
-        // if(ne.x < sw.x){
-        //     sw.x = sw.x - overlayProjection.getWorldWidth();
-        // }
-        // console.log('NOW sw:'+sw.x+' and ne:'+ne.x+'and W-width:'+overlayProjection.getWorldWidth());
-
-        // if(ne2.x < sw2.x){
-        //     sw2.x = sw2.x - overlayProjection.getWorldWidth();
-        // }
-
-        const ww = overlayProjection.getWorldWidth()
-
-        if (this.prevCoords.sw) {
-          if (coords.ne.x < coords.sw.x) {
-            if (
-              Math.abs(this.prevCoords.sw.x - coords.sw.x) >
-              Math.abs(this.prevCoords.ne.x - coords.ne.x)
-            ) {
-              coords.sw.x = coords.sw.x - ww
-            } else {
-              coords.ne.x = coords.ne.x + ww
-            }
-            if (
-              Math.abs(this.prevCoords.sw2.x - coords.sw2.x) >
-              Math.abs(this.prevCoords.ne2.x - coords.ne2.x)
-            ) {
-              coords.sw2.x = coords.sw2.x - ww
-            } else {
-              coords.ne2.x = coords.ne2.x + ww
-            }
-          }
-        }
-        this.element.style.left = coords.sw.x + "px"
-        this.element.style.top = coords.ne.y + "px"
-        this.element.style.width = coords.ne.x - coords.sw.x + "px"
-        this.element.style.height = coords.sw.y - coords.ne.y + "px"
-
-        this.prevCoords = coords
-
-        return { sw: coords.sw2, ne: coords.ne2 }
+        const projection = this.getProjection()
+        if (!projection) return
+        const sw = projection.fromLatLngToContainerPixel(this.bounds_.getSouthWest())
+        const ne = projection.fromLatLngToContainerPixel(this.bounds_.getNorthEast())
+        if (!sw || !ne) return
+        // Project one anchor and use the calibrated longitude span. The independently
+        // projected east/west corners can belong to different repeated worlds.
+        const width = projection.getWorldWidth() * this.mapsvg.converter.mapLonDelta / 360
+        return { sw, ne: new google.maps.Point(sw.x + width, ne.y) }
       }
     }
     return new GoogleMapsOverlay(bounds, map, this)
@@ -4280,8 +5557,14 @@ export class MapSVGMap {
    * @private
    */
   loadGoogleMapsAPI(callback: () => void, fail: () => void): void {
+    // Exit early if the map is incompatible with Google Maps
+    if (!this.isGeo()) {
+      return
+    }
     if (!mapsvgCore.googleMaps.apiKey) {
-      console.error("MapSVG: can't load Google API because no API key has been provided")
+      console.error(
+        "[CLIENT-010] MapSVG: can't load Google API because no API key has been provided. Read more: https://mapsvg.com/docs/errors#CLIENT-010",
+      )
       return
     }
     if (window.google !== undefined && google.maps) {
@@ -4307,7 +5590,9 @@ export class MapSVGMap {
 
     // @ts-ignore
     window.gm_authFailure = () => {
-      console.error("MapSVG: Google maps API key is incorrect.")
+      console.error(
+        "[CLIENT-011] MapSVG: Google maps API key is incorrect. Read more: https://mapsvg.com/docs/errors#CLIENT-011",
+      )
     }
     this.googleMapsScript = document.createElement("script")
     this.googleMapsScript.async = true
@@ -4328,10 +5613,10 @@ export class MapSVGMap {
     if (gmLibraries.length > 0) {
       libraries = "&libraries=" + gmLibraries.join(",")
     }
+    const language = googleMapLanguage(this.options.googleMaps.language)
     this.googleMapsScript.src =
-      "https://maps.googleapis.com/maps/api/js?language=" +
-      this.options.googleMaps.language +
-      "&loading=async&callback=mapsvgInitGoogleMap" +
+      "https://maps.googleapis.com/maps/api/js?loading=async&callback=mapsvgInitGoogleMap" +
+      (language ? "&language=" + encodeURIComponent(language) : "") +
       "&key=" +
       mapsvgCore.googleMaps.apiKey +
       libraries
@@ -4339,7 +5624,10 @@ export class MapSVGMap {
     try {
       document.head.appendChild(this.googleMapsScript)
     } catch (e) {
-      console.error(e)
+      console.error(
+        "[CLIENT-012] Google Maps script loading error — Read more: https://mapsvg.com/docs/errors#CLIENT-012",
+        e,
+      )
       this.decrementAfterloadBlockers()
       this.finalizeMapLoading()
     }
@@ -4362,15 +5650,32 @@ export class MapSVGMap {
   /**
    * @ignore
    */
-  loadDetailsView(obj: Region | Model, templateName?: string): void {
+  loadDetailsView(obj: Region | Model, templateName?: string, locationOverride?: string): void {
+    this.detailsRegionId = "type" in obj && obj.isRegion() ? String(obj.id) : undefined
     if (this.controllers.popover) this.controllers.popover.close()
     if (this.controllers.detailsView) this.controllers.detailsView.destroy()
 
+    if (isTreeLayoutMode(this.options)) {
+      const modal = findReachableNodesByType(this.options, "modal")[0]
+      if (modal?.settings?.on === false || containerLayout(modal, this.getLayoutBreakpoint()).hidden) return
+    }
+
+    // Draw rule: no modal node in tree → skip (unless legacy override still requested).
+    if (!locationOverride && !isNodeTypeReachable(this.options, "modal")) {
+      return
+    }
+
+    const modalMount = resolveModalMount(this.options)
+    const location =
+      (locationOverride && String(locationOverride)) ||
+      (modalMount.kind !== "legacy" ? modalMount.location : null) ||
+      this.options.detailsView.location ||
+      "map"
+
     const cancelAutoresize =
-      this.options.detailsView.location === "fullscreen" ||
-      (isPhone() &&
-        this.options.detailsView.mobileFullscreen &&
-        this.options.detailsView.location !== "custom")
+      location === "fullscreen" ||
+      modalMount.kind === "body" ||
+      (isPhone() && this.options.detailsView.mobileFullscreen && location !== "custom")
 
     if ($(this.containers.detailsView) && this.options.colors.detailsView !== undefined) {
       $(this.containers.detailsView).css({
@@ -4379,51 +5684,90 @@ export class MapSVGMap {
     }
 
     let detContainer
-    if (this.options.detailsView.location === "custom") {
+    const treeModalHost = isTreeLayoutMode(this.options) && modalMount.kind !== "custom"
+      ? this.getTreeComponentHost("modal")
+      : null
+    if (treeModalHost && !locationOverride && modalMount.kind !== "body") {
+      detContainer = treeModalHost
+    } else if (locationOverride === "custom" || (location === "custom" && !locationOverride)) {
+      const containerId = modalMount.containerId || this.options.detailsView.containerId
+      detContainer = $("#" + containerId)[0]
+    } else if (modalMount.kind === "body" && !locationOverride) {
+      // Scene-Modal / body portal host
+      detContainer = this.eventDocument?.body || document.body
+    } else if (modalMount.kind === "main-overlay" && !locationOverride) {
+      // Modal under Main → overlay inside map wrap
+      detContainer = this.containers.wrap || this.containers.map
+    } else if (location === "fullscreen") {
+      detContainer = this.containers.map
+    } else if (location === "custom") {
       detContainer = $("#" + this.options.detailsView.containerId)[0]
     } else {
-      detContainer = this.containers[this.options.detailsView.location]
+      detContainer = this.getLocationContainer(location) || this.containers.map
     }
 
+    // START templates
     const template = templateName
-? this.options.templates[templateName]
-: "type" in obj && obj.isRegion()
-? this.options.templates.detailsViewRegion
-: this.options.templates.detailsView
-    
+      ? this.getCompiledTemplate(templateName)
+      : "type" in obj && obj.isRegion()
+        ? this.getCompiledTemplate("detailsViewRegion")
+        : this.getCompiledTemplate("detailsView")
+    // REPLACE
+    // const template = templateName
+    //   ? this.getCompiledTemplate(templateName)
+    //   : "type" in obj && obj.isRegion()
+    //     ? this.getCompiledTemplate("detailsViewRegion")
+    //     : this.getCompiledTemplate("detailsView")
+    // END
 
+    const modalSettings = modalMount.modalNode?.settings || {}
+    const detailsInFlow = this.shouldPlaceDetailsInFlow(modalMount, treeModalHost, locationOverride)
+    const detailsStyles = {
+      backgroundColor: this.options.colors.detailsView,
+      margin:
+        typeof modalSettings.margin === "string"
+          ? modalSettings.margin
+          : this.options.detailsView.margin,
+      width:
+        typeof modalSettings.width === "string"
+          ? modalSettings.width
+          : this.options.detailsView.width,
+    }
+
+    if (treeModalHost && detContainer === treeModalHost) setStackComponentOpen(treeModalHost, true)
     this.controllers.detailsView = new DetailsController({
       map: this,
       parent: this,
-      styles: {
-        backgroundColor: this.options.colors.detailsView,
-        margin: this.options.detailsView.margin,
-        width: this.options.detailsView.width,
-      },
-      autoresize: cancelAutoresize ? false : this.options.detailsView.autoresize,
+      styles: detailsStyles,
+      autoresize: cancelAutoresize || treeModalHost && detContainer === treeModalHost
+        ? false
+        : typeof modalSettings.autoresize === "boolean"
+          ? modalSettings.autoresize
+          : this.options.detailsView.autoresize,
       container: detContainer,
       template,
       state: obj.getData(),
-      scrollable: cancelAutoresize || this.shouldBeScrollable(this.options.detailsView.location), //['custom','header','footer'].indexOf(this.options.detailsView.location) === -1,
-      withToolbar: !((isPhone() || isTablet()) && this.options.detailsView.mobileFullscreen),
-      fullscreen: {
-        sm:
-          this.options.detailsView.mobileFullscreen ||
-          this.options.detailsView.location === "fullscreen",
-        md:
-          this.options.detailsView.mobileFullscreen ||
-          this.options.detailsView.location === "fullscreen",
-        lg: this.options.detailsView.location === "fullscreen",
-      },
-      position: ["custom", "header", "footer"].includes(this.options.detailsView.location)
+      scrollable: detailsInFlow ? false : cancelAutoresize || this.shouldBeScrollable(location),
+      fullscreen:
+        location === "fullscreen" ||
+        modalMount.kind === "body" ||
+        (isPhone() && this.options.detailsView.mobileFullscreen),
+      useShadowRoot:
+        this.useShadowRoot &&
+        (modalMount.kind === "body" ||
+          (isPhone() && this.options.detailsView.mobileFullscreen) ||
+          ["custom", "fullscreen"].includes(location)),
+      position: detailsInFlow || (!treeModalHost && ["custom", "header", "footer"].includes(location))
         ? "relative"
         : "absolute",
       events: {
         afterShow: (event) => {
           const { controller } = event.data
+          if (treeModalHost) setStackComponentOpen(treeModalHost, controller.containers.parent === treeModalHost)
         },
         afterClose: (event) => {
           const { controller } = event.data
+          if (treeModalHost) setStackComponentOpen(treeModalHost, false)
           this.deselectAllRegions()
           this.deselectAllMarkers()
           if (this.controllers && this.controllers.directory) {
@@ -4435,6 +5779,23 @@ export class MapSVGMap {
     })
     this.controllers.detailsView.init()
     this.controllers.detailsView.open()
+  }
+
+  private detailsRegionId?: string
+
+  /** Refresh the current Region card after either repository is hydrated. */
+  private refreshRegionDetails(): void {
+    const controller = this.controllers.detailsView
+    if (!this.detailsRegionId || !controller?.opened || controller.destroyed) return
+    const region = this.getRegion(this.detailsRegionId)
+    if (!region) return
+    const data = region.getData()
+    // Unchanged polling must retain forms, focus and scroll without rendering again.
+    if (JSON.stringify(controller.state) === JSON.stringify(data)) return
+    const wrap = controller.containers.contentWrap
+    const scrollTop = wrap?.scrollTop
+    controller.setState(data, true)
+    if (wrap && scrollTop !== undefined) wrap.scrollTop = scrollTop
   }
   /**
    * Loads modal window with filters
@@ -4453,7 +5814,7 @@ export class MapSVGMap {
         $("body").append($(this.containers.filtersModal))
         $(this.containers.filtersModal).css({ width: "" })
       } else {
-        $(this.containers[this.options.filters.modalLocation]).append(
+        $(this.getLocationContainer(this.options.filters.modalLocation) || this.containers.map).append(
           $(this.containers.filtersModal),
         )
       }
@@ -4470,8 +5831,9 @@ export class MapSVGMap {
    * @param {boolean} modal - If filter should be in a modal window
    */
   loadFiltersController(container: HTMLElement, modal = false): void {
-    if (!this.filtersShouldBeShown()) {
+    if (!this.filtersShouldBeShown() || !isNodeTypeReachable(this.options, "filters")) {
       this.controllers.filters?.destroy()
+      this.releaseFiltersAfterLoadBlocker()
       return
     }
 
@@ -4482,14 +5844,14 @@ export class MapSVGMap {
       filtersHide = this.options.filters.hideOnMobile
     } else {
       filtersInDirectory =
-        this.options.menu.on &&
+        (hasRuntimeFeature("directory") && this.options.menu.on) &&
         this.controllers.directory &&
         this.options.menu.location === this.options.filters.location
       filtersHide = this.options.filters.hide
     }
 
     this.filtersRepository =
-      this.options.filters.source === "regions" ? this.regionsRepository : this.objectsRepository
+      this.componentSource("filters") === "regions" ? this.regionsRepository : this.objectsRepository
 
     if (this.options.filters.searchButton) {
       this.changedFields = null
@@ -4506,6 +5868,9 @@ export class MapSVGMap {
     }
     this.controllers.filters?.destroy()
 
+    const treeFilterNode = !modal && isTreeLayoutMode(this.options) && container === this.getTreeComponentHost("filters")
+      ? findReachableNodesByType(this.options, "filters")[0] : undefined
+    const filterProfile = treeFilterNode ? containerLayout(treeFilterNode, this.getLayoutBreakpoint()) : {}
     this.controllers.filters = new FiltersController({
       map: this,
       parent: this,
@@ -4514,19 +5879,31 @@ export class MapSVGMap {
       classList:
         this.options.filters.location === "custom" ? ["mapsvg-filter-container-custom"] : [],
       styles: {
-        backgroundColor: this.options.colors.directorySearch,
+        // The modal wrapper owns its background; alpha must not be painted twice.
+        backgroundColor: modal ? "transparent" : this.options.colors.directorySearch,
+        // Neutral tree slots do not inherit the legacy Header stacking context.
+        // Keep a filter dropdown above a following Directory controller (z-index 2).
+        zIndex: isTreeLayoutMode(this.options) ? "3" : "",
         width: $(container).hasClass("mapsvg-map-container") ? this.options.filters.width : "100%",
-        padding: this.options.filters.padding,
+        padding: treeFilterNode ? filterLayoutPadding(treeFilterNode, this.getLayoutBreakpoint(), this.options.filters.padding, {
+          nodes: Array.from(this.options.nodes || []),
+          widgets: pickLayoutGrid(this.options.layout, { isPhone: isPhone(), isTablet: isTablet(), breakpoint: this.getLayoutBreakpoint() })?.widgets ?? [],
+        }) : this.options.filters.padding,
+        ...(treeFilterNode && filterProfile.paddingBottom !== undefined ? { paddingBottom: `${filterProfile.paddingBottom}px` } : {}),
       },
+      useShadowRoot: this.useShadowRoot && this.options.filters.location === "custom",
       query: this.filtersRepository?.query,
-      schema: this.filtersSchema,
+      schema: hasRuntimeFeature("filters") ? this.filtersSchema : new Schema({
+        ...this.filtersSchema.getData(),
+        fields: availableFilterFields(this.filtersSchema.getFields(), false),
+      }),
       template: '<div class="mapsvg-filters-container"></div>',
       scrollable:
         modal ||
+        (!(isTreeLayoutMode(this.options) && container === this.getTreeComponentHost("filters")) &&
         (!filtersInDirectory &&
-          ["leftSidebar", "rightSidebar"].indexOf(this.options.filters.location) !== -1),
+          ["leftSidebar", "rightSidebar"].indexOf(this.options.filters.location) !== -1)),
       modal,
-      withToolbar: isPhone() ? false : modal,
       modalLocation: this.options.filters.modalLocation,
       hideFilters: this.options.filters.hide,
       hideOnMobile: this.options.filters.hideOnMobile,
@@ -4559,7 +5936,7 @@ export class MapSVGMap {
         "afterLoad.form": () => {
           // TODO add resize sensor to directory instead of this:
           this.controllers.directory && this.controllers.directory?.updateTopShift()
-          this.decrementAfterloadBlockers()
+          this.releaseFiltersAfterLoadBlocker()
         },
         "click.btnShowFilters": () => {
           this.loadFiltersModal()
@@ -4571,8 +5948,18 @@ export class MapSVGMap {
 
   private filtersShouldBeShown() {
     return (
-      this.options.filters.on && this.options.filtersSchema && this.options.filtersSchema.length > 0
+      this.options.filters.on && Array.isArray(this.options.filtersSchema) &&
+      availableFilterFields(this.options.filtersSchema, hasRuntimeFeature("filters")).length > 0
     )
+  }
+
+  /**
+   * Release the afterLoad blocker reserved for FiltersController. Idempotent.
+   */
+  private releaseFiltersAfterLoadBlocker(): void {
+    if (!this.filtersAfterLoadBlockerActive) return
+    this.filtersAfterLoadBlockerActive = false
+    this.decrementAfterloadBlockers()
   }
 
   /**
@@ -4636,6 +6023,8 @@ export class MapSVGMap {
    * Used when Region statuses are loaded from the database or when choropleth map is enabled.
    */
   reloadAllRegionStyles(): void {
+    this.regionRulesRuntime.prepare(this)
+    this.syncLegend()
     this.regions.forEach(this.reloadRegionStyles)
   }
 
@@ -4673,6 +6062,32 @@ export class MapSVGMap {
    * @returns {MapSVGMap}
    */
   destroy(): void {
+    this.collapseMarkerSpread()
+    this.galleryController?.destroy()
+    this.eventWindow.clearTimeout(this.typographyResizeTimer)
+    this.eventWindow.removeEventListener("resize", this.typographyResize)
+    this.typographyRuntime.destroy()
+    this.clusteringModule()?.dispose.call(this)
+    const markers = new Set<Marker>(this.markers)
+    const location = this.objectsRepository?.getSchema().getFieldByType("location")?.name
+    this.objectsRepository?.getLoaded().forEach(object => {
+      if (object[location]?.marker) markers.add(object[location].marker)
+    })
+    if (this.userLocationMarker) markers.add(this.userLocationMarker)
+    for (const marker of markers) marker.delete()
+    this.googleMaps?.overlay?.setMap(null)
+    this.anotherMapModule()?.release(this)
+    this.regionRulesRuntime.destroy()
+    this.legendView?.destroy()
+    this.layersControlView?.destroy()
+    this.objectsRepository?.invalidateReads()
+    this.regionsRepository?.invalidateReads()
+    this.stopTreeBreakpointListener()
+    this.stopDatabaseAutoRefetch()
+    this.stopRegionsAutoRefetch()
+
+    $(this.eventDocument).off("keydown" + this.firefoxScrollNamespace)
+    $(this.eventDocument).off("scroll" + this.firefoxScrollNamespace)
     $(this.containers.map)
       .empty()
       .insertBefore($(this.containers.wrapAll))
@@ -4682,6 +6097,7 @@ export class MapSVGMap {
     this.controllers.popover && this.controllers.popover.close()
 
     if (this.controllers.detailsView) this.controllers.detailsView.destroy()
+    if (this.controllers.directory) this.controllers.directory.destroy()
 
     $(this.containers.detailsView).remove()
     $(this.containers.popover).remove()
@@ -4690,7 +6106,11 @@ export class MapSVGMap {
     $(this.containers.tooltipMarker).remove()
 
     $(this.containers.wrapAll).remove()
-    const indexToRemove = mapsvgCore.instances.findIndex((item) => item.id === this.id)
+    $(this.containers.filtersModal).remove()
+    $(this.containers.filters).remove()
+    $(this.containers.map).empty().remove()
+
+    const indexToRemove = mapsvgCore.instances.findIndex((item) => item === this)
     if (indexToRemove !== -1) {
       mapsvgCore.instances.splice(indexToRemove, 1) // Remove 1 element at the found index
     }
@@ -4751,46 +6171,46 @@ export class MapSVGMap {
     }
 
     if (this.googleMaps.map) {
-      const lats = []
-      const lngs = []
+      const locations = dbObjects.flatMap((object) => {
+        const point = object.getData().location?.geoPoint
+        return Number.isFinite(point?.lat) && Number.isFinite(point?.lng)
+          ? [{ object, point }]
+          : []
+      })
+      if (locations.length === 0) return
 
-      if (dbObjects.length > 1) {
-        dbObjects.forEach((object) => {
-          if (object.getData().location && object.getData().location.geoPoint) {
-            lats.push(object.getData().location.geoPoint.lat)
-            lngs.push(object.getData().location.geoPoint.lng)
-          }
-        })
-
-        // calc the min and max lng and lat
-        const minlat = Math.min.apply(null, lats),
-          maxlat = Math.max.apply(null, lats)
-        const minlng = Math.min.apply(null, lngs),
-          maxlng = Math.max.apply(null, lngs)
-
-        const bbox = new google.maps.LatLngBounds(
-          { lat: minlat, lng: minlng },
-          { lat: maxlat, lng: maxlng },
-        )
-        this.googleMaps.map.fitBounds(bbox, 0)
-      } else {
-        if (
-          dbObjects[0].getData().location &&
-          dbObjects[0].getData().location.geoPoint.lat &&
-          dbObjects[0].getData().location.geoPoint.lng
-        ) {
-          const coords = {
-            lat: dbObjects[0].getData().location.geoPoint.lat,
-            lng: dbObjects[0].getData().location.geoPoint.lng,
-          }
-          if (this.googleMaps.map) {
-            this.googleMaps.map.setCenter(coords)
-            this.googleMaps.map.setZoom(this.options.fitSingleMarkerZoom)
-          }
-        }
+      const { point: first } = locations[0]
+      let south = first.lat
+      let north = first.lat
+      let west = first.lng
+      let east = first.lng
+      for (const { point } of locations) {
+        south = Math.min(south, point.lat)
+        north = Math.max(north, point.lat)
+        west = Math.min(west, point.lng)
+        east = Math.max(east, point.lng)
       }
+
+      if (south === north && west === east) {
+        const requestedZoom = parseFloat(String(this.options.fitSingleMarkerZoom))
+        const zoom = Number.isFinite(requestedZoom) ? requestedZoom : DefaultOptions.fitSingleMarkerZoom
+        const { min, max } = this.getZoomRange()
+        this.googleMaps.map.setCenter({ lat: first.lat, lng: first.lng })
+        this.googleMaps.map.setZoom(Math.min(max, Math.max(min, zoom)))
+        return
+      }
+
+      const bbox = new google.maps.LatLngBounds({ lat: south, lng: west }, { lat: north, lng: east })
+      const fitTargets = locations.flatMap(({ object }) => {
+        const marker = object.get("location")?.marker
+        return marker ? [marker] : []
+      })
+      this.googleMaps.map.fitBounds(
+        bbox,
+        this.getGoogleMapsFitPadding([...fitTargets, ...this.markersClusters]),
+      )
     } else {
-      if (this.options.clustering.on) {
+      if (hasRuntimeFeature("clustering") && this.options.clustering.on) {
         const arr = []
         this.markersClusters.forEach((c) => {
           arr.push(c)
@@ -4855,13 +6275,34 @@ export class MapSVGMap {
     }
   }
   /**
+   * Fractional CSS-pixel size of the map container.
+   * clientWidth/offsetWidth are integers and disagree with Google Maps overlay
+   * math on mobile when the container is a subpixel size (e.g. 352.73).
+   */
+  getMapContainerSize(): { width: number; height: number } {
+    const map = this.containers?.map
+    if (map && typeof map.getBoundingClientRect === "function") {
+      const rect = map.getBoundingClientRect()
+      if (rect) {
+        return { width: rect.width, height: rect.height }
+      }
+    }
+    return {
+      width: map?.clientWidth || map?.offsetWidth || 0,
+      height: map?.clientHeight || map?.offsetHeight || 0,
+    }
+  }
+
+  /**
    * Returns current SVG scale related to screen - map screen pixels to SVG points ratio.
    * Example: if SVG current viewBox width is 600 and the map is shown in a 300px container,
    * the map scale is 0.5 (300/600 = 0.5)
+   * @param viewBox - Optional viewBox to calculate scale for
    * @returns {number} Map scale related to screen
    */
-  getScale(): number {
-    const scale2 = this.containers.map.clientWidth / this.viewBox.width
+  getScale(viewBox?: ViewBox): number {
+    const { width } = this.getMapContainerSize()
+    const scale2 = width / (viewBox?.width || this.viewBox.width)
     return scale2 || 1
   }
 
@@ -5102,7 +6543,10 @@ export class MapSVGMap {
    * Returns geo-bounds of the map.
    * @returns {number[]} - [leftLon, topLat, rightLon, bottomLat]
    */
-  getGeoViewBox(): number[] {
+  getGeoViewBox(): number[] | null {
+    if (!this.isGeo()) {
+      return null
+    }
     const v = this.viewBox
     const p1 = new SVGPoint(v.x, v.y)
     const p2 = new SVGPoint(v.x + v.width, v.y)
@@ -5198,23 +6642,28 @@ export class MapSVGMap {
     mapObjects: Region | Marker | MarkerCluster | Marker[] | Region[] | MarkerCluster[],
     zoomToLevel?: number,
   ): boolean {
-    if (Array.isArray(mapObjects) || mapObjects.type === MapObjectType.REGION) {
-      const convertedObjects = !Array.isArray(mapObjects) ? [mapObjects] : mapObjects
+    const zoomTo = Array.isArray(mapObjects) ? mapObjects : [mapObjects]
+
+    if (zoomTo.length > 1 || zoomTo[0].type === MapObjectType.REGION) {
       if (!this.googleMaps?.map) {
-        const bbox = this.getGroupBBox(convertedObjects)
+        const bbox = this.getGroupBBox(zoomTo)
         return this.fitViewBox(bbox, zoomToLevel)
       } else {
-        const bounds = this.getGroupBounds(convertedObjects)
+        const bounds = this.getGroupBounds(zoomTo)
+
         const latLngBounds = new google.maps.LatLngBounds(
           new google.maps.LatLng(bounds.sw),
           new google.maps.LatLng(bounds.ne),
         )
-        this.googleMaps.map.fitBounds(latLngBounds, 10)
+        this.googleMaps.map.fitBounds(latLngBounds, this.getGoogleMapsFitPadding(zoomTo))
+        if (bounds.ne.lat === bounds.sw.lat && bounds.ne.lng === bounds.sw.lng) {
+          this.googleMaps.map.setZoom(zoomToLevel)
+        }
       }
     } else {
       // Single Marker / cluster
-      if (mapObjects.isMarker() || mapObjects.isCluster()) {
-        return this.zoomToMarkerOrCluster(mapObjects, zoomToLevel)
+      if (zoomTo[0].isMarker() || zoomTo[0].isCluster()) {
+        return this.zoomToMarkerOrCluster(zoomTo[0], zoomToLevel)
       }
     }
   }
@@ -5267,37 +6716,74 @@ export class MapSVGMap {
     }
   }
 
-  getGroupBBox(mapObjects: (Marker | Region | MarkerCluster)[]): ViewBox {
+  /** Pixel extents around geographic anchors; independent of the current zoom. */
+  getGoogleMapsFitPadding(objects: (Region | Marker | MarkerCluster)[]): google.maps.Padding {
+    const margin = 10
+    const padding = { top: margin, right: margin, bottom: margin, left: margin }
+    for (const object of objects) {
+      if (!object.isMarker() && !object.isCluster()) continue
+      const width = Number.isFinite(object.width) ? Math.max(0, object.width) : 0
+      const height = object.isMarker() ? (object as Marker).height : width
+      const safeHeight = Number.isFinite(height) ? Math.max(0, height) : 0
+      const anchorY = object.isMarker() && !(object as Marker).centered ? safeHeight : safeHeight / 2
+      padding.top = Math.max(padding.top, Math.ceil(margin + anchorY))
+      padding.bottom = Math.max(padding.bottom, Math.ceil(margin + safeHeight - anchorY))
+      padding.left = padding.right = Math.max(padding.left, Math.ceil(margin + width / 2))
+    }
+    return padding
+  }
+
+  getGroupBBox(
+    mapObjects: (Marker | Region | MarkerCluster)[],
+    refineByViewbox?: ViewBox,
+  ): ViewBox {
     let _bbox, bbox
     const xmax: number[] = []
     const ymax: number[] = []
-    const xmin: number[] = []
-    const ymin: number[] = []
+    const allX: number[] = []
+    const allY: number[] = []
+
+    // const skipWidth = mapObjects[0] instanceof Marker || mapObjects[0] instanceof MarkerCluste
+    const scale = refineByViewbox ? this.getScale(refineByViewbox) : this.getScale()
 
     for (let i = 0; i < mapObjects.length; i++) {
-      _bbox = mapObjects[i].getBBox()
-      xmin.push(_bbox.x)
-      ymin.push(_bbox.y)
-      const _w = _bbox.x + _bbox.width
-      const _h = _bbox.y + _bbox.height
-      xmax.push(_w)
-      ymax.push(_h)
+      _bbox = mapObjects[i].getBBox(scale)
+      // find viewbox that fits _bbox
+      // get it's scale
+      // redo _bbox = mapObjects[i].getBBox(scale) with the new scale
+      allX.push(_bbox.x)
+      allY.push(_bbox.y)
+      // if (!skipWidth) {
+      allX.push(_bbox.x + _bbox.width)
+      allY.push(_bbox.y + _bbox.height)
+      // }
     }
-    const _xmin = Math.min(...xmin)
-    const _ymin = Math.min(...ymin)
-    const width = Math.max(...xmax) - _xmin
-    const height = Math.max(...ymax) - _ymin
+    const _xmin = Math.min(...allX)
+    const _ymin = Math.min(...allY)
+    const _xmax = Math.max(...allX)
+    const _ymax = Math.max(...allY)
 
-    let padding = 10
-    const point1 = new ScreenPoint(padding, 0)
-    const point2 = new ScreenPoint(0, 0)
-    padding =
-      this.converter.convertPixelToSVG(point1).x - this.converter.convertPixelToSVG(point2).x
+    const width = _xmax - _xmin
+    const height = _ymax - _ymin
 
-    return new ViewBox(_xmin - padding, _ymin - padding, width + padding * 2, height + padding * 2)
+    const padding = 0
+    // const point1 = new ScreenPoint(padding, 0)
+    // const point2 = new ScreenPoint(0, 0)
+    // padding =
+    //   this.converter.convertPixelToSVG(point1).x - this.converter.convertPixelToSVG(point2).x
+
+    const preViewBox = new ViewBox(
+      _xmin - padding,
+      _ymin - padding,
+      width + padding * 2,
+      height + padding * 2,
+    )
+    const newViewBox = this.getViewBoxThatFitsViewBox(preViewBox)
+
+    return !refineByViewbox ? this.getGroupBBox(mapObjects, newViewBox) : preViewBox
   }
 
-  getZoomLevelByViewBox(viewBox: ViewBox, forceZoomLevel?: number): ViewBox {
+  getViewBoxThatFitsViewBox(viewBox: ViewBox, forceZoomLevel?: number): ViewBox {
     if (forceZoomLevel !== undefined) {
       return this.getZoomLevelViewBox(forceZoomLevel)
     }
@@ -5335,7 +6821,7 @@ export class MapSVGMap {
   }
 
   fitViewBox(viewBox: ViewBox, forceZoomLevel?: number | null): boolean {
-    const viewBoxFit = this.getZoomLevelByViewBox(viewBox, forceZoomLevel)
+    const viewBoxFit = this.getViewBoxThatFitsViewBox(viewBox, forceZoomLevel)
     if (this.googleMaps.map) {
       const bounds = this.getGeoBounds(viewBox)
       const latLngBounds = new google.maps.LatLngBounds(
@@ -5540,20 +7026,11 @@ export class MapSVGMap {
 
   private shiftViewBoxToScrollBoundaries(newViewBox: ViewBox): ViewBox {
     if (this.options.scroll.limit) {
-      if (newViewBox.x < this.svgDefault.viewBox.x) newViewBox.x = this.svgDefault.viewBox.x
-      else if (
-        newViewBox.x + newViewBox.width >
-        this.svgDefault.viewBox.x + this.svgDefault.viewBox.width
+      clampViewBoxToScrollBoundaries(
+        newViewBox,
+        this.svgDefault.viewBox,
+        this.getAdjustedSvgDefaultViewBox(),
       )
-        newViewBox.x = this.svgDefault.viewBox.x + this.svgDefault.viewBox.width - newViewBox.width
-
-      if (newViewBox.y < this.svgDefault.viewBox.y) newViewBox.y = this.svgDefault.viewBox.y
-      else if (
-        newViewBox.y + newViewBox.height >
-        this.svgDefault.viewBox.y + this.svgDefault.viewBox.height
-      )
-        newViewBox.y =
-          this.svgDefault.viewBox.y + this.svgDefault.viewBox.height - newViewBox.height
     }
     return newViewBox
   }
@@ -5580,9 +7057,7 @@ export class MapSVGMap {
    * @param {MarkerCluster} markersCluster
    */
   markersClusterAdd(markersCluster: MarkerCluster): void {
-    this.layers.markers.append(markersCluster.elem)
-    this.markersClusters.push(markersCluster)
-    markersCluster.adjustScreenPosition()
+    return this.clusteringModule()?.markersClusterAdd.call(this, this.clusteringServices(), markersCluster)
   }
   /** Adds a marker to the map.
    * @param {Marker} marker
@@ -5603,9 +7078,8 @@ export class MapSVGMap {
    */
   markerAdd(marker): void {
     $(marker.element).hide()
-    marker.adjustScreenPosition()
-    // marker.setImage(this.getMarkerImage(marker.object, marker.location), true);
     this.layers.markers.append(marker.element)
+    marker.adjustScreenPosition()
     this.markers.push(marker)
     marker.mapped = true
 
@@ -5645,8 +7119,8 @@ export class MapSVGMap {
    * Adjust positions of all movable objects (markers, clusters, popovers, labels)
    * @ignore
    */
-  movingItemsAdjustScreenPosition() {
-    this.markersAdjustScreenPosition()
+  movingItemsAdjustScreenPosition(preserveMarkerSpread = false) {
+    this.markersAdjustScreenPosition(preserveMarkerSpread)
 
     this.popoverAdjustScreenPosition()
 
@@ -5727,16 +7201,18 @@ export class MapSVGMap {
    * Adjusts position of Markers and MarkerClusters.
    * This method is called on zoom or when map container is resized.
    */
-  markersAdjustScreenPosition(): void {
-    this.markers.forEach((marker: Marker) => {
-      marker.adjustScreenPosition()
-    })
-    this.markersClusters.forEach((cluster: MarkerCluster) => {
-      cluster.adjustScreenPosition()
-    })
-    if (this.userLocationMarker) {
-      this.userLocationMarker.adjustScreenPosition()
+  markersAdjustScreenPosition(preserveMarkerSpread = false): void {
+    const render = () => {
+      if (!preserveMarkerSpread) this.collapseMarkerSpread()
+      const module = this.options.clustering?.on ? this.clusteringModule() : undefined
+      // Google projection itself reads layout. Resolve every point before the first DOM write.
+      const entities = [...this.markers, ...this.markersClusters, ...(this.userLocationMarker ? [this.userLocationMarker] : [])]
+        .filter(entity => !module?.ownsPosition?.call(this, entity))
+      for (const entity of entities) this.converter?.convertSVGToPixel(entity.svgPoint)
+      for (const entity of entities) entity.adjustScreenPosition()
     }
+    if (this.converter?.withRenderFrame) this.converter.withRenderFrame(render)
+    else render()
   }
 
   /**
@@ -5746,6 +7222,7 @@ export class MapSVGMap {
    * @param {number} deltaY
    */
   markersMoveScreenPositionBy(deltaX: number, deltaY: number): void {
+    this.collapseMarkerSpread()
     this.markers.forEach((marker) => {
       marker.moveSrceenPositionBy(deltaX, deltaY)
     })
@@ -5838,9 +7315,11 @@ export class MapSVGMap {
     $(this.containers.map).addClass("no-transitions")
 
     const ce =
-      e.originalEvent && e.originalEvent.touches && e.originalEvent.touches[0]
-        ? e.originalEvent.touches[0]
-        : e
+      e.touches && e.touches[0]
+        ? e.touches[0]
+        : e.originalEvent && e.originalEvent.touches && e.originalEvent.touches[0]
+          ? e.originalEvent.touches[0]
+          : e
 
     this.scrollStarted = true
 
@@ -5866,17 +7345,18 @@ export class MapSVGMap {
     }
 
     if (e.type.indexOf("mouse") === 0) {
-      $(document).on("mousemove.scroll.mapsvg", (e: JQuery.TouchEventBase) => {
+      const doc = this.eventDocument
+      $(doc).on("mousemove.scroll.mapsvg", (e: JQuery.TouchEventBase) => {
         this.scrollMove(e)
       })
       if (this.options.scroll.spacebar) {
-        $(document).on("keyup.scroll.mapsvg", (e: JQuery.TouchEventBase) => {
+        $(doc).on("keyup.scroll.mapsvg", (e: JQuery.TouchEventBase) => {
           if (e.keyCode == 32) {
             this.scrollEnd(e, mapsvg)
           }
         })
       } else {
-        $(document).on("mouseup.scroll.mapsvg", (e: JQuery.TouchEventBase) => {
+        $(doc).on("mouseup.scroll.mapsvg", (e: JQuery.TouchEventBase) => {
           this.scrollEnd(e, mapsvg)
         })
       }
@@ -5897,9 +7377,11 @@ export class MapSVGMap {
     }
 
     const ce =
-      e.originalEvent && e.originalEvent.touches && e.originalEvent.touches[0]
-        ? e.originalEvent.touches[0]
-        : e
+      e.touches && e.touches[0]
+        ? e.touches[0]
+        : e.originalEvent && e.originalEvent.touches && e.originalEvent.touches[0]
+          ? e.originalEvent.touches[0]
+          : e
 
     this.panBy(this.scroll.gx - ce.clientX, this.scroll.gy - ce.clientY)
 
@@ -5916,16 +7398,14 @@ export class MapSVGMap {
 
     // Limit scroll to map boundaries
     if (this.options.scroll.limit) {
-      if (vx < this.svgDefault.viewBox.x) vx = this.svgDefault.viewBox.x
-      else if (this.viewBox.width + vx > this.svgDefault.viewBox.x + this.svgDefault.viewBox.width)
-        vx = this.svgDefault.viewBox.x + this.svgDefault.viewBox.width - this.viewBox.width
-
-      if (vy < this.svgDefault.viewBox.y) vy = this.svgDefault.viewBox.y
-      else if (
-        this.viewBox.height + vy >
-        this.svgDefault.viewBox.y + this.svgDefault.viewBox.height
+      const limited = new ViewBox(vx, vy, this.viewBox.width, this.viewBox.height)
+      clampViewBoxToScrollBoundaries(
+        limited,
+        this.svgDefault.viewBox,
+        this.getAdjustedSvgDefaultViewBox(),
       )
-        vy = this.svgDefault.viewBox.y + this.svgDefault.viewBox.height - this.viewBox.height
+      vx = limited.x
+      vy = limited.y
     }
 
     this.scroll.vx = vx
@@ -5950,9 +7430,10 @@ export class MapSVGMap {
     }
 
     $(this.containers.map).removeClass("scrolling")
-    $(document).off("keyup.scroll.mapsvg")
-    $(document).off("mousemove.scroll.mapsvg")
-    $(document).off("mouseup.scroll.mapsvg")
+    const doc = this.eventDocument
+    $(doc).off("keyup.scroll.mapsvg")
+    $(doc).off("mousemove.scroll.mapsvg")
+    $(doc).off("mouseup.scroll.mapsvg")
 
     // call regionClickHandler if mouse did not move more than 5 pixels
     if (noClick !== true && Math.abs(this.scroll.dx) < 5 && Math.abs(this.scroll.dy) < 5) {
@@ -5978,17 +7459,26 @@ export class MapSVGMap {
   }
 
   setViewBoxByGoogleMapsOverlay(): void {
-    if (!this.googleMaps.initialized) return
+    if (
+      !shouldSyncGoogleMapsOverlay(
+        this.googleMaps.initialized,
+        this.isMapContainerVisible(),
+        !!this.googleMaps.needsViewportRestore,
+      )
+    ) {
+      return
+    }
 
     const bounds = this.googleMaps.overlay.getPixelBounds()
     const scale = this.googleMaps.overlay.getScale()
     if (!scale || !bounds) return
 
+    const { width, height } = this.getMapContainerSize()
     const viewBox = new ViewBox(
       this.svgDefault.viewBox.x - bounds.sw.x / scale,
       this.svgDefault.viewBox.y - bounds.ne.y / scale,
-      this.containers.map.offsetWidth / scale,
-      this.containers.map.offsetHeight / scale,
+      width / scale,
+      height / scale,
     )
 
     this.setViewBox(viewBox, false)
@@ -6021,8 +7511,15 @@ export class MapSVGMap {
     const widthRatio = this.svgDefault.viewBox.width / this.viewBox.width
 
     // this.containers.scrollpane.style.transform = "translate(" + tx + "px," + ty + "px)"
-    this.containers.scrollpane.style.transform =
-      "translate(" + tx + "px, " + ty + "px) " + "scale(" + widthRatio + ")"
+    this.containers.svg.style.transform =
+      "translate(" +
+      tx +
+      "px, " +
+      ty +
+      "px) " +
+      "scale(" +
+      widthRatio * this.iosDownscaleFactor +
+      ")"
 
     this.scroll.tx = tx
     this.scroll.ty = ty
@@ -6057,6 +7554,7 @@ export class MapSVGMap {
   setObjectClickedBeforeScroll(object: Region | Marker | MarkerCluster): void {
     this.objectClickedBeforeScroll = object
   }
+
   /**
    * Event hanlder
    * @param _e
@@ -6070,7 +7568,7 @@ export class MapSVGMap {
     if (this.scrollStarted) {
       this.scrollEnd(_e, mapsvg, true)
     }
-    const e = _e.originalEvent
+    const e = _e.originalEvent || _e
 
     if (this.options.zoom.fingers && e.touches && e.touches.length == 2) {
       // this.touchZoomStartViewBox = this.viewBox;
@@ -6084,15 +7582,10 @@ export class MapSVGMap {
       this.scrollStart(_e, mapsvg)
     }
 
-    $(document)
-      .on("touchmove.scroll.mapsvg", (e: JQuery.TouchEventBase) => {
-        e.preventDefault()
-        this.touchMove(e, this)
-      })
-      .on("touchend.scroll.mapsvg", (e: JQuery.TouchEventBase) => {
-        e.preventDefault()
-        this.touchEnd(e, this)
-      })
+    // Use addEventListener with passive: false to allow preventDefault on touch events
+    const doc = this.eventDocument
+    doc.addEventListener("touchmove", this.touchMoveHandler, { passive: false })
+    doc.addEventListener("touchend", this.touchEndHandler, { passive: false })
   }
   /**
    * Event hanlder
@@ -6102,24 +7595,13 @@ export class MapSVGMap {
    */
   touchMove(_e: JQuery.TouchEventBase, mapsvg: MapSVGMap): void {
     _e.preventDefault()
-    const e = _e.originalEvent
+    const e = _e.originalEvent || _e
 
     if (this.options.zoom.fingers && e.touches && e.touches.length == 2) {
-      if (!env.getDevice().ios) {
-        // e.scale is present on iOS devices only so we need to add "ts-ignore"
-        // @ts-ignore
-        e.scale =
-          Math.hypot(
-            e.touches[0].pageX - e.touches[1].pageX,
-            e.touches[0].pageY - e.touches[1].pageY,
-          ) / this.scaleDistStart
-      }
+      const scale = getPinchScale(e, this.scaleDistStart)
 
-      // e.scale is present on iOS devices only so we need to add "ts-ignore"
-      // @ts-ignore
-      if (e.scale != 1 && this.canZoom) {
-        // @ts-ignore
-        const d = e.scale > 1 ? 1 : -1
+      if (scale != 1 && this.canZoom) {
+        const d = scale > 1 ? 1 : -1
 
         const cx =
           e.touches[0].pageX >= e.touches[1].pageX
@@ -6155,15 +7637,16 @@ export class MapSVGMap {
    */
   touchEnd(_e: JQuery.TouchEventBase, mapsvg: MapSVGMap): void {
     _e.preventDefault()
-    const e = _e.originalEvent
     if (this.touchZoomStart) {
       this.touchZoomStart = false
     } else if (this.scrollStarted) {
       this.scrollEnd(_e, mapsvg)
     }
 
-    $(document).off("touchmove.scroll.mapsvg")
-    $(document).off("touchend.scroll.mapsvg")
+    // Remove the touch event listeners
+    const doc = this.eventDocument
+    doc.removeEventListener("touchmove", this.touchMoveHandler, false)
+    doc.removeEventListener("touchend", this.touchEndHandler, false)
   }
   /**
    * Returns array of IDs of selected Regions
@@ -6194,8 +7677,8 @@ export class MapSVGMap {
     if (this.options.multiSelect && !this.editRegions.on) {
       if (region.selected) {
         this.deselectRegion(region)
-        if (!skipDirectorySelection && this.options.menu.on) {
-          if (this.options.menu.source == "database") {
+        if (!skipDirectorySelection && (hasRuntimeFeature("directory") && this.options.menu.on)) {
+          if (this.componentSource("directory") == "database") {
             if (region.objects && region.objects.length) {
               ids = region.objects.map((obj: Model) => {
                 return obj.getData().id.toString()
@@ -6211,8 +7694,8 @@ export class MapSVGMap {
       }
     } else if (this.selected_id.length > 0) {
       this.deselectAllRegions()
-      if (!skipDirectorySelection && this.options.menu.on) {
-        if (this.options.menu.source == "database") {
+      if (!skipDirectorySelection && (hasRuntimeFeature("directory") && this.options.menu.on)) {
+        if (this.componentSource("directory") == "database") {
           if (region.objects && region.objects.length) {
             ids = region.objects.map((obj: Model) => {
               return obj.getData().id.toString()
@@ -6236,16 +7719,16 @@ export class MapSVGMap {
     this.selected_id.push(region.id)
     region.select()
 
-    const skip = this.options.actions.region.click.filterDirectory
+    const skip = (hasRuntimeFeature("directory") && this.options.actions.region.click.filterDirectory)
 
     if (
       !skip &&
       !skipDirectorySelection &&
-      this.options.menu.on &&
+      (hasRuntimeFeature("directory") && this.options.menu.on) &&
       this.controllers &&
       this.controllers.directory
     ) {
-      if (this.options.menu.source == "database") {
+      if (this.componentSource("directory") == "database") {
         if (region.objects && region.objects.length) {
           ids = region.objects.map((obj: Model) => {
             return obj.getData().id.toString()
@@ -6261,7 +7744,7 @@ export class MapSVGMap {
 
     if (
       this.options.actions.region.click.addIdToUrl &&
-      !this.options.actions.region.click.showAnotherMap
+      !(hasRuntimeFeature("show_another_map") && this.options.actions.region.click.showAnotherMap)
     ) {
       window.location.hash = "/m/r/" + region.id
       // history.replaceState(null, null, region.id);
@@ -6328,7 +7811,7 @@ export class MapSVGMap {
 
     $(this.layers.markers).addClass("mapsvg-with-marker-active")
 
-    if (this.options.menu.on && this.options.menu.source == "database") {
+    if ((hasRuntimeFeature("directory") && this.options.menu.on) && this.componentSource("directory") == "database") {
       this.controllers.directory?.deselectItems()
       this.controllers.directory?.selectItems(marker.object.getData().id)
     }
@@ -6381,36 +7864,6 @@ export class MapSVGMap {
   }
 
   /**
-   * Converts map geo-boundaries to viewBox
-   * @param sw
-   * @param ne
-   * @returns {*[]}
-   *
-   * @private
-   * @deprecated
-   */
-  /*
-    convertGeoBoundsToViewBox (geoViewBox: GeoViewBox): ViewBox {
-        //sw, ne
-
-        var lat = parseFloat(coords[0]);
-        var lon = parseFloat(coords[1]);
-        var x = (lon - this.geoViewBox.leftLon) * (this.svgDefault.viewBox.width / this.converter.mapLonDelta);
-
-        var lat = lat * 3.14159 / 180;
-        // var worldMapWidth = ((this.svgDefault.width / this.converter.mapLonDelta) * 360) / (2 * 3.14159);
-        var worldMapWidth = ((this.svgDefault.viewBox.width / this.converter.mapLonDelta) * 360) / (2 * 3.14159);
-        var mapOffsetY = (worldMapWidth / 2 * Math.log((1 + Math.sin(this.mapLatBottomDegree)) / (1 - Math.sin(this.mapLatBottomDegree))));
-        var y = this.svgDefault.viewBox.height - ((worldMapWidth / 2 * Math.log((1 + Math.sin(lat)) / (1 - Math.sin(lat)))) - mapOffsetY);
-
-        x += this.svgDefault.viewBox.x;
-        y += this.svgDefault.viewBox.y;
-
-        return [x, y];
-    }
-    */
-
-  /**
    * For choropleth map: returns color for given number value
    * @param {number} choroplethValue - Number value
    * @returns {{r: number, g: number, b: number, a: number}} - Color values, 0-255.
@@ -6459,15 +7912,49 @@ export class MapSVGMap {
     }
   }
 
-  
+  // START show_another_map
+  /**
+   * Gets map settings from the server
+   */
+  private anotherMapModule(): ShowAnotherMapModule | undefined {
+    return window.MapSVG?.extensions?.get<ShowAnotherMapModule>("runtime.component", "show_another_map")
+  }
 
-  
+  runAnotherMapAction(action: AnotherMapAction & { showAnotherMap?: boolean; showAnotherMapField?: string }, region, object): boolean {
+    return this.anotherMapModule()?.action(this, action, region, object) ?? false
+  }
+
+  loadMap(id: number | string, container?: MapLoadTarget): void {
+    if (!hasRuntimeFeature("show_another_map")) return
+    const create = (element: HTMLElement, mapId: number, loadingText: string) =>
+      createContextualChild(this.extras.getChildMapContext?.(element, mapId), (extras) =>
+        new MapSVGMap(element, { id: mapId, options: { id: mapId, loadingText } }, extras))
+    this.anotherMapModule()?.load(this, id, container, create, mapsvgCore.instances)
+
+  }
+
+  /** Only visible, mounted structural containers of this App can host a nested App. */
+  getActionMapLayoutHost(nodeId: string): HTMLElement | undefined {
+    if (!isTreeLayoutMode(this.options)) return undefined
+    const node = Array.from(this.options.nodes || []).find(node => node.id === nodeId)
+    if (!node || node.settings?.on === false) return undefined
+    if (node.type === "slot" && this.activeLayoutSlotIds.has(nodeId)) return this.layoutSlotHosts.get(nodeId)
+    if (node.type === "frame" && this.activeTreeNodeIds.has(nodeId)) return this.layoutNodeHosts.get(nodeId)
+    return undefined
+  }
+  // END
+
+  // START show_another_map
+  /**
+   * Load previous map from the history (MapSVGMap.options.previousMapsIds)
+   */
+  loadPreviousMap(): void {
+    this.anotherMapModule()?.previous(this)
+  }
+  // END
 
   markerClusterClickHandler(e: JQuery.TriggeredEvent, markerCluster: MarkerCluster): void {
-    this.objectClickedBeforeScroll = null
-    if (this.eventsPreventList["click"]) return
-    this.zoomTo(markerCluster.markers)
-    return
+    return this.clusteringModule()?.markerClusterClickHandler.call(this, this.clusteringServices(), e, markerCluster)
   }
   regionClickHandler(e: JQuery.TriggeredEvent, region: Region): void {
     this.objectClickedBeforeScroll = null
@@ -6489,10 +7976,12 @@ export class MapSVGMap {
       )
     }
 
-    if (actions.region.click.filterDirectory && this.options.database.on) {
+    if (hasRuntimeFeature("directory") && actions.region.click.filterDirectory && this.options.database.on) {
+      const relationField = this.objectsRepository.getSchema().getFieldByType("relation")
+      const filterKey = (relationField && relationField.name) || "regions"
       const query = new Query({
         filters: {
-          regions: {
+          [filterKey]: {
             table_name: this.regionsRepository.getSchema().name,
             region_ids: [region.id],
           },
@@ -6506,16 +7995,15 @@ export class MapSVGMap {
         if (this.controllers.popover) {
           this.controllers.popover.setState(region.getData())
         }
-        if (this.controllers.detailsView) {
-          this.controllers.detailsView.setState(region.getData())
-        }
+        this.refreshRegionDetails()
       })
       this.updateFiltersState()
     }
 
     if (actions.region.click.showDetails) {
-      const template = this.options.actions.region.click.detailsViewTemplate
-      this.loadDetailsView(region, template)
+      const template = hasRuntimeFeature("templates") ? undefined : actions.region.click.detailsViewTemplate
+      const location = this.options.actions.region.click.detailsViewLocation
+      this.loadDetailsView(region, template, location)
     }
 
     if (actions.region.click.showPopover) {
@@ -6532,16 +8020,107 @@ export class MapSVGMap {
       }, 400)
     }
 
-    
+    // START links
+    if (actions.region.click.goToLink) {
+      this.extractField(region, region.objects[0], actions.region.click.linkField, (url) => {
+        if (url && !this.disableLinks) {
+          if (this.inBackend) {
+            alert("Redirect: " + url + "\nLinks are disabled in the preview.")
+            return
+          }
+          if (actions.region.click.newTab) {
+            const win = window.open(url, "_blank")
+            win.focus()
+          } else {
+            window.location.href = url
+          }
+        }
+      })
+    }
+    // END
 
-    
+    if (this.runAnotherMapAction(actions.region.click, region, region.objects[0])) return
 
     this.selectRegion(region.id)
     this.events.trigger("click.region", e, { region })
   }
+  getMarkerFromElement(target: EventTarget): Marker | undefined {
+    const element = $(target).closest(".mapsvg-marker")[0] as HTMLElement | undefined
+    if (!element) return
+    const marker = this.markers.get(element.dataset.mapsvgCopyOf || element.id)
+    if (marker) marker.interactionElement = element
+    return marker
+  }
+
+  /**
+   * Control automatic expansion when clicking overlapping individual markers.
+   * Enabled by default for each map instance. Disabling closes an open spread
+   * and lets subsequent clicks run the usual actions and `click.marker` handler.
+   * Cluster clicks follow their own behavior.
+   *
+   * @example
+   * // In the map's afterInit handler:
+   * event.map.setSpreadOverlappingMarkers(false)
+   */
+  setSpreadOverlappingMarkers(enabled: boolean): void {
+    const disabled = !enabled
+    if (this.overlappingMarkerSpreadDisabled === disabled) return
+    this.overlappingMarkerSpreadDisabled = disabled
+    if (disabled) this.collapseMarkerSpread()
+  }
+
+  collapseMarkerSpread(animate = false): void {
+    const spread = this.markerSpread
+    if (!spread) return
+    if (animate) {
+      spread.close(() => {
+        if (this.markerSpread === spread) this.markerSpread = undefined
+        spread.destroy()
+      })
+    } else {
+      this.markerSpread = undefined
+      spread.destroy()
+    }
+  }
+
+  /** Expand original entities using transient pixel offsets, including clustered members. */
+  spreadMarkers(markers: Marker[], referenceX?: number, sources: HTMLElement[] = []): boolean {
+    const members = Array.from(new Set(markers)).filter(marker => marker.svgPoint)
+    if (members.length < 2 || this.editMarkers?.on) return false
+    this.clusteringModule()?.cancelTransitions?.call(this)
+    this.collapseMarkerSpread()
+    this.markerSpread = new MarkerSpread(
+      this, members,
+      referenceX ?? this.converter.convertSVGToPixel(members[0].svgPoint).x,
+      sources,
+    )
+    return true
+  }
+
+  private spreadOverlappingMarkers(marker: Marker): boolean {
+    if (this.markerSpread?.markers.includes(marker)) return this.markerSpread.closing
+    this.collapseMarkerSpread()
+    if (this.overlappingMarkerSpreadDisabled) return false
+    const referenceX = marker.getInteractionScreenX()
+    const point = this.converter.convertSVGToPixel(marker.svgPoint, referenceX)
+    const candidates = this.markers.filter(candidate => {
+      if (
+        !candidate.svgPoint || candidate.element.parentElement !== this.layers.markers ||
+        candidate.element.classList.contains("mapsvg-marker-hidden") ||
+        candidate.element.style.display === "none"
+      ) return false
+      const position = this.converter.convertSVGToPixel(candidate.svgPoint, referenceX)
+      // A small screen tolerance also catches coordinates rounded differently by a data source.
+      return Math.hypot(position.x - point.x, position.y - point.y) <= 6
+    })
+    return this.spreadMarkers(candidates, referenceX)
+  }
+
   markerClickHandler(e: JQuery.TriggeredEvent, marker: Marker): void {
+    if (!marker) return
     this.objectClickedBeforeScroll = null
     if (this.eventsPreventList["click"]) return
+    if (e && !this.editMarkers?.on && this.spreadOverlappingMarkers(marker)) return
 
     const actions = this.options.actions
 
@@ -6557,15 +8136,16 @@ export class MapSVGMap {
       )
     }
 
-    if (actions.marker.click.filterDirectory && this.options.database.on) {
+    if (hasRuntimeFeature("directory") && actions.marker.click.filterDirectory && this.options.database.on) {
       const query = new Query({ filters: { id: marker.object.getData().id } })
       this.objectsRepository.find(query)
       this.updateFiltersState()
     }
 
     if (actions.marker.click.showDetails) {
-      const template = this.options.actions.marker.click.detailsViewTemplate
-      this.loadDetailsView(passingObject, template)
+      const template = hasRuntimeFeature("templates") ? undefined : actions.marker.click.detailsViewTemplate
+      const location = this.options.actions.marker.click.detailsViewLocation
+      this.loadDetailsView(passingObject, template, location)
     }
 
     if (actions.marker.click.showPopover) {
@@ -6581,12 +8161,28 @@ export class MapSVGMap {
         this.showPopover(passingObject, template)
       }, delay)
     }
-    
-    
+    // START links
+    if (actions.marker.click.goToLink) {
+      this.extractField(null, passingObject, actions.marker.click.linkField, (url) => {
+        if (url && !this.disableLinks)
+          if (this.inBackend) {
+            alert("Redirect: " + url + "\nLinks are disabled in the preview.")
+            return
+          }
+        if (actions.marker.click.newTab) {
+          const win = window.open(url, "_blank")
+          win.focus()
+        } else {
+          window.location.href = url
+        }
+      })
+    }
+    // END
+    if (this.runAnotherMapAction(actions.marker.click, null, passingObject)) return
 
     if (
       this.options.actions.marker.click.addIdToUrl &&
-      !this.options.actions.marker.click.showAnotherMap
+      !(hasRuntimeFeature("show_another_map") && this.options.actions.marker.click.showAnotherMap)
     ) {
       window.location.hash = "/m/db/" + marker.object.getData().id
     }
@@ -6662,7 +8258,8 @@ export class MapSVGMap {
     if (this.editingMarker) {
       if (geoPoint) {
         this.editingMarker.location.setGeoPoint(geoPoint)
-      } else {
+      }
+      if (svgPoint) {
         this.editingMarker.location.setSvgPoint(svgPoint)
       }
       return
@@ -6685,11 +8282,16 @@ export class MapSVGMap {
   private getSvgPointAtClick(
     e: JQuery.TriggeredEvent | JQuery.MouseEventBase | MouseEvent,
   ): SVGPoint {
+    return this.converter.convertPixelToSVG(this.getScreenPointAtClick(e))
+  }
+
+  private getScreenPointAtClick(
+    e: JQuery.TriggeredEvent | JQuery.MouseEventBase | MouseEvent,
+  ): ScreenPoint {
     const mc = getMouseCoords(e)
     const x = mc.x - $(this.containers.map).offset().left
     const y = mc.y - $(this.containers.map).offset().top
-    const screenPoint = new ScreenPoint(x, y)
-    return this.converter.convertPixelToSVG(screenPoint)
+    return new ScreenPoint(x, y)
   }
 
   /**
@@ -6728,6 +8330,10 @@ export class MapSVGMap {
    * @private
    */
   getMarkerImage(fieldValueOrObject: any, location?: Location): string {
+    if (this.options.markerDataRules) {
+      const fallback = this.options.defaultMarkerImage || this.objectsRepository?.getSchema().getFieldByType("location")?.defaultMarkerPath || "_pin_default.png"
+      return markerImageUrl(markerRuleImage(this.options.markerDataRules, fieldValueOrObject, fallback), mapsvgCore.routes)
+    }
     let fieldValue
 
     if (this.setMarkersByField) {
@@ -6828,6 +8434,35 @@ export class MapSVGMap {
     window.location.href = window.location.origin + this.options.source
   }
 
+  svg() {
+    return {
+      download: () => {
+        // Get the source URL
+        const sourceUrl =
+          window.location.protocol + "//" + window.location.host + this.options.source
+
+        // Create a temporary anchor element
+        const link = document.createElement("a")
+        link.href = sourceUrl
+
+        // Extract filename from the source path
+        const filename = sourceUrl.split("/").pop() || "download"
+        link.download = filename
+
+        // Set target to blank to avoid navigation
+        link.target = "_blank"
+
+        // Append to DOM, click, and remove
+        document.body.appendChild(link)
+        link.click()
+        document.body.removeChild(link)
+      },
+      open: () => {
+        window.location.href = window.location.origin + this.options.source
+      },
+    }
+  }
+
   /**
    * Adjusts popover position. User on zoom and when map container is resized.
    *
@@ -6874,12 +8509,20 @@ export class MapSVGMap {
       point = mapObject.getCenterSVG()
     }
 
-    const template = templateName
-? this.options.templates[templateName]
-: "type" in object && object.isRegion()
-? this.options.templates.popoverRegion
-: this.options.templates.popoverMarker
-    
+    // START templates
+    const template =
+      !hasRuntimeFeature("templates") && templateName
+        ? this.getCompiledTemplate(templateName)
+        : "type" in object && object.isRegion()
+          ? this.getCompiledTemplate("popoverRegion")
+          : this.getCompiledTemplate("popoverMarker")
+    // REPLACE
+    // const template = templateName
+    //   ? this.getCompiledTemplate(templateName)
+    //   : "type" in object && object.isRegion()
+    //     ? this.getCompiledTemplate("popoverRegion")
+    //     : this.getCompiledTemplate("popoverMarker")
+    // END
 
     if (this.controllers.popover) this.controllers.popover.destroy()
     this.controllers.popover = new PopoverController({
@@ -6897,12 +8540,8 @@ export class MapSVGMap {
       state: object.getData(),
       mapObject: mapObject,
       scrollable: true,
-      fullscreen: {
-        sm: this.options.popovers.mobileFullscreen,
-        md: this.options.popovers.mobileFullscreen,
-        lg: false,
-      },
-      withToolbar: !(isPhone() && this.options.popovers.mobileFullscreen),
+      fullscreen: isPhone() && this.options.popovers.mobileFullscreen,
+      useShadowRoot: this.useShadowRoot && isPhone() && this.options.popovers.mobileFullscreen,
       styles: {
         width: this.options.popovers.width + "px",
         backgroundColor: this.options.colors.popover,
@@ -6959,11 +8598,19 @@ export class MapSVGMap {
     this.controllers.popover.open()
     setTimeout(() => {
       $("body").on(`mouseup.popover.mapsvg-${this.id} touchend.popover.mapsvg-${this.id}`, (e) => {
+        const path =
+          typeof e.originalEvent?.composedPath === "function"
+            ? e.originalEvent.composedPath()
+            : typeof (e as any).composedPath === "function"
+              ? (e as any).composedPath()
+              : [e.target]
+        const hit = (sel: string) =>
+          path.some((n) => n instanceof Element && (n.matches(sel) || !!n.closest(sel)))
         if (
           this.isScrolling ||
-          $(e.target).closest(".mapsvg-directory").length ||
-          $(e.target).closest(".mapsvg-popover").length ||
-          $(e.target).hasClass("mapsvg-btn-map")
+          hit(".mapsvg-directory") ||
+          hit(".mapsvg-popover") ||
+          hit(".mapsvg-btn-map") // или classList на узле из path
         )
           return
         this.controllers.popover.close()
@@ -7005,23 +8652,29 @@ export class MapSVGMap {
 
     if (object.isMarker()) {
       if (this.options.actions.marker.mouseover.showTooltip) {
-        const template = this.options.actions.marker.mouseover.tooltipTemplate
-        
+        // START templates
+        const template = hasRuntimeFeature("templates") ? undefined : this.options.actions.marker.mouseover.tooltipTemplate
+        // REPLACE
+        // const template = this.options.actions.marker.mouseover.tooltipTemplate
+        // END
         this.showTooltip(object, template)
       }
     }
 
     if (object.isRegion()) {
       if (this.options.actions.region.mouseover.showTooltip) {
-        const template = this.options.actions.region.mouseover.tooltipTemplate
-        
+        // START templates
+        const template = hasRuntimeFeature("templates") ? undefined : this.options.actions.region.mouseover.tooltipTemplate
+        // REPLACE
+        // const template = this.options.actions.region.mouseover.tooltipTemplate
+        // END
         this.showTooltip(object, template)
       }
     }
 
     let ids: any[]
-    if (this.options.menu.on && this.controllers.directory) {
-      if (this.options.menu.source == "database") {
+    if ((hasRuntimeFeature("directory") && this.options.menu.on) && this.controllers.directory) {
+      if (this.componentSource("directory") == "database") {
         if (object.isRegion() && object.objects.length) {
           ids = object.objects.map((obj) => {
             return obj.getData().id
@@ -7075,8 +8728,8 @@ export class MapSVGMap {
         this.controllers.tooltips[camelName].destroy()
       }
       const template = templateName
-        ? this.options.templates[templateName]
-        : this.options.templates[camelName]
+        ? this.getCompiledTemplate(templateName)
+        : this.getCompiledTemplate(camelName)
       const tooltip = new Tooltip({
         map: this,
         parent: this,
@@ -7122,8 +8775,8 @@ export class MapSVGMap {
     }
 
     let ids: any[]
-    if (this.options.menu.on && this.controllers.directory) {
-      if (this.options.menu.source == "database") {
+    if ((hasRuntimeFeature("directory") && this.options.menu.on) && this.controllers.directory) {
+      if (this.componentSource("directory") == "database") {
         if (object.isMarker()) {
           const marker = <Marker>object
           ids = marker.object ? [marker.object.getData().id] : []
@@ -7182,9 +8835,8 @@ export class MapSVGMap {
   }
 
   objectsLoadedToMapHandler(): void {
+    if (this.options.markerDataRules) this.reloadMarkerImages()
     this.mayBeFitMarkers()
-
-    this.fixMarkersWorldScreen()
 
     this.loadDirectory()
     if (this.options.labelsMarkers.on) {
@@ -7192,16 +8844,8 @@ export class MapSVGMap {
     }
     // Check if there's a call to "{{objects}}" inside of the labelRegion template
     // and if it's found then reload Region Labels
-    if (this.options.templates.labelRegion.indexOf("{{objects") !== -1) {
+    if (getTemplateHtml(this.options.templates.labelRegion, "labelRegion").indexOf("{{objects") !== -1) {
       this.setLabelsRegions()
-    }
-    if (
-      this.options.filters.on &&
-      this.options.filters.source === "database" &&
-      this.controllers.filters &&
-      this.controllers.filters.hideFilters
-    ) {
-      this.controllers.filters.setFiltersCounter()
     }
     this.hideLoadingMessage()
 
@@ -7210,40 +8854,256 @@ export class MapSVGMap {
       this.setChoropleth()
     }
 
-    const filteredStatus = this.options.regionsDynamicStatus?.noObjects
-    if (typeof filteredStatus !== "undefined") {
-      this.regions
-        .filter((region) => region.objects.length === 0)
-        .forEach((region) => {
-          region.setStatus(filteredStatus)
-        })
-    }
+    this.applyRegionsDynamicStatus()
 
     this.events.trigger("afterLoadObjects", {
       objects: this.objectsRepository.getLoaded(),
     })
   }
 
+  /**
+   * Front-only: apply the dynamic-status rules (statusSync / noObjects / filtered) to all regions,
+   * honoring the priority order in options.regionsDynamicStatusOrder (top of list wins on conflict).
+   * Does not write to the database.
+   */
+  applyRegionsDynamicStatus(): void {
+    if (this.options.regionDataRules) { this.reloadAllRegionStyles(); return }
+    if (this.inBackend) {
+      return
+    }
+    const order =
+      this.options.regionsDynamicStatusOrder && this.options.regionsDynamicStatusOrder.length
+        ? this.options.regionsDynamicStatusOrder
+        : ["statusSync", "noObjects", "filtered"]
+
+    this.regions.forEach((region) => {
+      for (const rule of order) {
+        const status = this.getDynamicStatusForRegion(region, rule)
+        if (status !== undefined && status !== null && status !== "") {
+          region.setStatus(status)
+          break
+        }
+      }
+    })
+  }
+
+  /**
+   * Returns the status a single dynamic-status rule would assign to a region, or undefined if the
+   * rule does not apply. Empty string means "leave unchanged".
+   */
+  private getDynamicStatusForRegion(
+    region: Region,
+    rule: string,
+  ): string | number | undefined {
+    switch (rule) {
+      case "filtered":
+        return this.getFilteredDynamicStatus(region)
+      case "noObjects":
+        return this.getNoObjectsDynamicStatus(region)
+      case "statusSync":
+        return this.getStatusSyncStatus(region)
+      default:
+        return undefined
+    }
+  }
+
+  /**
+   * Status for a region that is filtered out (not present in the loaded regions set).
+   */
+  private getFilteredDynamicStatus(region: Region): string | number | undefined {
+    if (this.regionsRepository.getLoaded().findById(region.id)) {
+      return undefined
+    }
+    const filteredStatus = this.options.regionsDynamicStatus?.filtered
+    if (filteredStatus || filteredStatus === 0) {
+      return filteredStatus
+    }
+    if (
+      this.componentSource("directory") === "regions" &&
+      this.options.menu.filterout &&
+      this.options.menu.filterout.field === "status" &&
+      (this.options.menu.filterout.val || this.options.menu.filterout.val === 0)
+    ) {
+      return this.options.menu.filterout.val
+    }
+    return undefined
+  }
+
+  /**
+   * Status for a region that has no linked objects.
+   */
+  private getNoObjectsDynamicStatus(region: Region): string | number | undefined {
+    const noObjects = this.options.regionsDynamicStatus?.noObjects
+    if (typeof noObjects === "undefined") {
+      return undefined
+    }
+    return region.objects && region.objects.length === 0 ? noObjects : undefined
+  }
+
+  /**
+   * Status derived from a field via options.statusSyncField / statusSyncMap.
+   * Source: connected objects (default) or the region row itself (statusSyncSource=regions).
+   */
+  private getStatusSyncStatus(region: Region): string | number | undefined {
+    if (!this.options.statusSyncOn) {
+      return undefined
+    }
+    const field = this.options.statusSyncField
+    const map = this.options.statusSyncMap
+    if (!field || !map || !map.length) {
+      return undefined
+    }
+
+    const source = this.options.statusSyncSource || "objects"
+    const candidates: string[] = []
+    const seen: { [key: string]: boolean } = {}
+
+    if (source === "regions") {
+      const model = (region as any).getModel ? (region as any).getModel() : (region as any).data
+      this.collectMatchCandidates(this.resolveObjectFieldValue(model || region, field)).forEach(
+        (c) => {
+          if (!seen[c]) {
+            seen[c] = true
+            candidates.push(c)
+          }
+        },
+      )
+    } else {
+      if (!region.objects || region.objects.length === 0) {
+        return undefined
+      }
+      region.objects.forEach((object) => {
+        this.collectMatchCandidates(this.resolveObjectFieldValue(object, field)).forEach((c) => {
+          if (!seen[c]) {
+            seen[c] = true
+            candidates.push(c)
+          }
+        })
+      })
+    }
+
+    if (!candidates.length) {
+      return undefined
+    }
+
+    const MULTIPLE = "__multiple__"
+    const strategy = this.options.statusSyncMultiStrategy || "priority"
+    if (strategy === "special" && candidates.length > 1) {
+      const special = map.find((m) => String(m.value) === MULTIPLE)
+      if (special && special.status !== "" && special.status != null) {
+        return special.status
+      }
+      return undefined
+    }
+
+    for (let i = 0; i < map.length; i++) {
+      const entry = map[i]
+      if (String(entry.value) === MULTIPLE) {
+        continue
+      }
+      if (entry.status === "" || entry.status == null) {
+        continue
+      }
+      if (candidates.indexOf(String(entry.value)) !== -1) {
+        return entry.status
+      }
+    }
+    return undefined
+  }
+
+  /**
+   * Flattens a resolved field value into candidate strings to match against statusSyncMap.
+   * Scalars map to themselves; taxonomy terms (objects) contribute their slug and name; arrays
+   * (e.g. multiple terms or meta value lists) contribute all of their candidates.
+   */
+  private collectMatchCandidates(raw: any): string[] {
+    if (raw === null || typeof raw === "undefined" || raw === "") {
+      return []
+    }
+    if (Array.isArray(raw)) {
+      const out: string[] = []
+      raw.forEach((item) => {
+        this.collectMatchCandidates(item).forEach((c) => out.push(c))
+      })
+      return out
+    }
+    if (typeof raw === "object") {
+      const out: string[] = []
+      if (raw.slug != null && raw.slug !== "") {
+        out.push(String(raw.slug))
+      }
+      if (raw.name != null && raw.name !== "") {
+        out.push(String(raw.name))
+      }
+      return out
+    }
+    return [String(raw)]
+  }
+
+  /**
+   * Resolves a dotted field path (e.g. "Object.post.meta._stock_status") against an object's data.
+   * Strips the leading type-prefix segment (as produced by the field picker). Intermediate arrays
+   * are collapsed to their first element so traversal can continue; the final node is returned as
+   * is (e.g. a meta value list or an array of taxonomy terms).
+   */
+  private resolveObjectFieldValue(object: Model | Region | any, field: string): any {
+    const data =
+      object && typeof (object as any).getData === "function"
+        ? (object as any).getData()
+        : (object as any)?.data != null
+          ? (object as any).data
+          : (object as any)
+    if (!data || !field) {
+      return undefined
+    }
+    const path = field.split(".").slice(1)
+    if (!path.length) {
+      return undefined
+    }
+    let current: any = data
+    for (let i = 0; i < path.length; i++) {
+      if (current == null) {
+        return undefined
+      }
+      current = current[path[i]]
+      if (i < path.length - 1 && Array.isArray(current)) {
+        current = current[0]
+      }
+    }
+    return current
+  }
+
   setRepositoryEvents() {
     this.eventsBaseInitialized = true
 
-    this.objectsRepository.events.on(RepositoryEvent.BEFORE_LOAD, () => {
-      this.showLoadingMessage()
-      if (typeof this.firstDataLoad === "undefined") {
-        this.firstDataLoad = true
-      } else if (this.firstDataLoad === true) {
-        this.firstDataLoad = false
-      }
-    })
+    this.objectsRepository.events.on(
+      RepositoryEvent.BEFORE_LOAD,
+      (event: EventWithData<{ silent?: boolean }>) => {
+        if (!event?.data?.silent) {
+          this.showLoadingMessage()
+        }
+        if (typeof this.firstDataLoad === "undefined") {
+          this.firstDataLoad = true
+        } else if (this.firstDataLoad === true) {
+          this.firstDataLoad = false
+        }
+      },
+    )
     this.objectsRepository.events.on(RepositoryEvent.FAILED_LOAD, () => {
       this.hideLoadingMessage()
-      console.error("Could not load objects")
+      console.error(
+        "[CLIENT-014] Could not load objects. Read more: https://mapsvg.com/docs/errors#CLIENT-014",
+      )
     })
 
     this.objectsRepository.events.on(
       RepositoryEvent.AFTER_LOAD,
-      (event: EventWithData<{ repository: Repository }>) => {
+      (event: EventWithData<{ repository: Repository; data?: unknown }>) => {
         const { repository } = event.data
+        const data = event.data.data
+        if (data && typeof data === "object" && "schema" in data && data.schema &&
+            this.getComponentBindingRole("filters") === "objects") this.setFilters()
+        this.locationField = repository.schema.getFieldByType("location")
         this.fitOnDataLoadDone = false
         this.setGlobalDistanceFilter()
         this.deleteMarkers()
@@ -7263,7 +9123,7 @@ export class MapSVGMap {
           .filter((object) => object.getData().location)
           .forEach((object) => this.addObject(object))
 
-        if (this.options.clustering.on) {
+        if (hasRuntimeFeature("clustering") && this.options.clustering.on) {
           this.startClusterizer()
         }
         this.reloadRegionsFull()
@@ -7272,7 +9132,7 @@ export class MapSVGMap {
     )
 
     this.objectsRepository.schema?.events.on(SchemaEventType.UPDATE, () => {
-      this.objectsRepository.find()
+      this.objectsRepository.find(undefined, { automatic: true })
     })
     this.objectsRepository.events.on(
       RepositoryEvent.AFTER_UPDATE,
@@ -7311,9 +9171,14 @@ export class MapSVGMap {
     })
     this.regionsRepository.events.on(RepositoryEvent.FAILED_LOAD, () => {
       this.hideLoadingMessage()
-      console.error("Could not load regions")
+      console.error(
+        "[CLIENT-015] Could not load regions. Read more: https://mapsvg.com/docs/errors#CLIENT-015",
+      )
     })
-    this.regionsRepository.events.on(RepositoryEvent.AFTER_LOAD, () => {
+    this.regionsRepository.events.on(RepositoryEvent.AFTER_LOAD, (event) => {
+      const data = event.data?.data
+      if (data && typeof data === "object" && "schema" in data && data.schema &&
+          this.getComponentBindingRole("filters") === "regions") this.setFilters()
       this.hideLoadingMessage()
       this.reloadRegionsFull()
       this.events.trigger("afterLoadRegions", { regions: this.regions })
@@ -7330,16 +9195,92 @@ export class MapSVGMap {
   }
 
   /**
+   * Firefox swallows Arrow/Page keys while the pointer is over an SVG region.
+   * Forward those keys to the page unless the map is actively consuming them
+   * (for example while the user is panning).
+   * @private
+   */
+  setFirefoxPageScrollHandlers(): void {
+    $(this.eventDocument).off("keydown" + this.firefoxScrollNamespace)
+    if (this.containers?.map) {
+      $(this.containers.map).off(this.firefoxScrollNamespace)
+    }
+
+    if (!utils.env.getBrowser().firefox || !this.containers?.map) {
+      return
+    }
+
+    this.pointerOverMap = false
+    $(this.containers.map)
+      .on("mouseenter" + this.firefoxScrollNamespace, () => {
+        this.pointerOverMap = true
+      })
+      .on("mouseleave" + this.firefoxScrollNamespace, () => {
+        this.pointerOverMap = false
+      })
+
+    $(this.eventDocument).on("keydown" + this.firefoxScrollNamespace, (e: JQuery.KeyDownEvent) => {
+      this.handleFirefoxPageScrollKey(e)
+    })
+  }
+
+  /**
+   * Restores page scrolling for Arrow/Page keys while hovering the map in Firefox.
+   * @private
+   */
+  handleFirefoxPageScrollKey(e: JQuery.KeyDownEvent): void {
+    // Document events are retargeted to the React shadow host. Inputs, menus
+    // and color-picker sliders must keep their own Arrow/Page key behavior.
+    if (isKeyboardControlTarget(e, this.eventDocument)) return
+    const forwarded = forwardFirefoxPageScrollKey(
+      {
+        key: e.key,
+        keyCode: e.keyCode,
+        which: e.which,
+        ctrlKey: e.ctrlKey,
+        metaKey: e.metaKey,
+        altKey: e.altKey,
+        shiftKey: e.shiftKey,
+        target: e.target,
+        defaultPrevented: e.isDefaultPrevented() || !!e.originalEvent?.defaultPrevented,
+      },
+      {
+        isFirefox: true,
+        pointerOverMap: this.pointerOverMap,
+        mapConsumesKey: this.mapConsumesPageScrollKey(),
+        firefoxScroll: this.firefoxScroll,
+        win: this.eventWindow,
+      },
+    )
+
+    if (forwarded) {
+      e.preventDefault()
+    }
+  }
+
+  /**
+   * Arrow/Page keys are not used for map navigation. They are only blocked
+   * while the map is being panned so a drag is not interrupted.
+   * @private
+   */
+  mapConsumesPageScrollKey(): boolean {
+    return this.isScrolling
+  }
+
+  /**
    * Sets all event handlers
    * @private
    */
   setEventHandlers() {
+    this.collapseMarkerSpread()
     const _this = this
 
     $(_this.containers.map).off(".common.mapsvg")
     $(_this.containers.scrollpane).off(".common.mapsvg")
-    $(document).off(".scroll.mapsvg")
-    $(document).off(".scrollInit.mapsvg")
+    $(_this.eventDocument).off(".scroll.mapsvg")
+    $(_this.eventDocument).off(".scrollInit.mapsvg")
+    this.setFirefoxPageScrollHandlers()
+    this.clusteringModule()?.bindEvents.call(this)
 
     if (_this.editMarkers.on) {
       $(_this.containers.map).on(
@@ -7347,8 +9288,7 @@ export class MapSVGMap {
         ".mapsvg-marker",
         (e) => {
           e.originalEvent.preventDefault()
-          const id = $(e.target.id).attr("id")
-          const marker = this.markers.get(id)
+          const marker = this.getMarkerFromElement(e.currentTarget)
           const startCoords = getMouseCoords(e)
           marker.drag(startCoords, _this.scale)
 
@@ -7383,36 +9323,32 @@ export class MapSVGMap {
     if (!this.editRegions.on) {
       $(this.containers.map)
         .on("mouseover.common.mapsvg", ".mapsvg-marker", (e) => {
-          const id = e.target.id
-          this.mouseOverHandler.call(this, e, this.markers.get(id))
+          this.mouseOverHandler.call(this, e, this.getMarkerFromElement(e.currentTarget))
         })
         .on("mouseleave.common.mapsvg", ".mapsvg-marker", (e) => {
-          const id = e.target.id
-          this.mouseOutHandler.call(this, e, this.markers.get(id))
+          this.mouseOutHandler.call(this, e, this.getMarkerFromElement(e.currentTarget))
         })
     }
 
     if (_this.options.scroll.spacebar) {
-      $(document).on("keydown.scroll.mapsvg", function (e) {
+      const doc = _this.eventDocument
+      $(doc).on("keydown.scroll.mapsvg", function (e) {
         if (
-          !(
-            document.activeElement.tagName === "INPUT" &&
-            $(document.activeElement).attr("type") === "text"
-          ) &&
+          !isKeyboardControlTarget(e, doc) &&
           !_this.isScrolling &&
           e.keyCode == 32
         ) {
           e.preventDefault()
           $(_this.containers.map).addClass("mapsvg-scrollable")
-          $(document)
+          $(doc)
             .on("mousemove.scrollInit.mapsvg", function (e: JQuery.TouchEventBase) {
               _this.isScrolling = true
-              $(document).off("mousemove.scrollInit.mapsvg")
+              $(doc).off("mousemove.scrollInit.mapsvg")
               _this.scrollStart(e, _this)
             })
             .on("keyup.scroll.mapsvg", function (e: JQuery.TouchEventBase) {
               if (e.keyCode == 32) {
-                $(document).off("mousemove.scrollInit.mapsvg")
+                $(doc).off("mousemove.scrollInit.mapsvg")
                 $(_this.containers.map).removeClass("mapsvg-scrollable")
               }
             })
@@ -7421,10 +9357,10 @@ export class MapSVGMap {
     } else if (!_this.options.scroll.on) {
       if (!_this.editMarkers.on) {
         $(_this.containers.map).on("touchstart.common.mapsvg", ".mapsvg-region", function (e) {
-          _this.scroll.touchScrollStart = $(window).scrollTop()
+          _this.scroll.touchScrollStart = $(_this.eventWindow).scrollTop()
         })
         $(_this.containers.map).on("touchstart.common.mapsvg", ".mapsvg-marker", function (e) {
-          _this.scroll.touchScrollStart = $(window).scrollTop()
+          _this.scroll.touchScrollStart = $(_this.eventWindow).scrollTop()
         })
 
         $(_this.containers.map).on(
@@ -7448,7 +9384,7 @@ export class MapSVGMap {
             }
             if (
               !_this.scroll.touchScrollStart ||
-              _this.scroll.touchScrollStart === $(window).scrollTop()
+              _this.scroll.touchScrollStart === $(_this.eventWindow).scrollTop()
             ) {
               _this.regionClickHandler(e, _this.getRegion($(this).attr("id")))
             }
@@ -7463,29 +9399,13 @@ export class MapSVGMap {
             }
             if (
               !this.scroll.touchScrollStart ||
-              this.scroll.touchScrollStart === $(window).scrollTop()
+              this.scroll.touchScrollStart === $(this.eventWindow).scrollTop()
             ) {
-              const id = e.target.id
-              this.markerClickHandler.call(this, e, this.markers.get(id))
+              this.markerClickHandler.call(this, e, this.getMarkerFromElement(e.currentTarget))
             }
           },
         )
-        $(_this.containers.map).on(
-          "touchend.common.mapsvg mouseup.common.mapsvg",
-          ".mapsvg-marker-cluster",
-          function (e) {
-            if (e.cancelable) {
-              e.preventDefault()
-            }
-            if (
-              !_this.scroll.touchScrollStart ||
-              _this.scroll.touchScrollStart == $(window).scrollTop()
-            ) {
-              const cluster = $(this).data("cluster")
-              _this.zoomTo(cluster.markers)
-            }
-          },
-        )
+
         // }
       } else {
         if (_this.clickAddsMarker)
@@ -7513,7 +9433,8 @@ export class MapSVGMap {
             $(e.target).closest(".mapsvg-popover").length ||
             $(e.target).hasClass("mapsvg-details-container") ||
             $(e.target).closest(".mapsvg-details-container").length ||
-            $(e.target).closest(".mapsvg-popover-container").length
+            $(e.target).closest(".mapsvg-popover-container").length ||
+            $(e.target).closest(".mapsvg-controller-view").length
           ) {
             // Prevent even dobule firing touchstart+mousedown on clicking popover close button
             if ($(e.target).hasClass("mapsvg-popover-close")) {
@@ -7544,24 +9465,19 @@ export class MapSVGMap {
           } else if (
             e.target &&
             $(e.target).attr("class") &&
-            $(e.target).attr("class").indexOf("mapsvg-marker") != -1 &&
-            $(e.target).attr("class").indexOf("mapsvg-marker-cluster") === -1
+            $(e.target).hasClass("mapsvg-marker")
           ) {
             if (_this.editMarkers.on) {
               return
             }
-            const id = $(e.target).closest(".mapsvg-marker").attr("id") || e.target.id
-            obj = _this.markers.get(id)
+            obj = _this.getMarkerFromElement(e.target)
             _this.setObjectClickedBeforeScroll(obj)
           } else if (
-            e.target &&
-            $(e.target).attr("class") &&
-            $(e.target).attr("class").indexOf("mapsvg-marker-cluster") != -1
+            e.target && (obj = _this.clusteringModule()?.hit(e.target))
           ) {
             if (_this.editMarkers.on) {
               return
             }
-            obj = $(e.target).data("cluster")
             _this.setObjectClickedBeforeScroll(obj)
           }
           if (e.type == "mousedown") {
@@ -7593,6 +9509,60 @@ export class MapSVGMap {
     )
   }
 
+  /**
+   * Lazy-loads the WooCommerce cart module (only when WooCommerce is active)
+   * and binds add-to-cart handlers to forms in the rendered container.
+   *
+   * The chunk is only downloaded when the server sets `options.woocommerce`.
+   */
+  bindWooCart(container?: HTMLElement | null): void {
+    if (!this.options.woocommerce || !container) {
+      return
+    }
+    this.initWooCart().then(() => this.wooCart && this.wooCart.bindForms(container))
+  }
+
+  /**
+   * Inlines theme SVG sprite icons inside Woo add-to-cart markup
+   * (Shadow DOM cannot resolve light-DOM `#id` references via `<use>`).
+   */
+  inlineWooSvgUses(container?: HTMLElement | null): void {
+    if (!this.options.woocommerce || !container) {
+      return
+    }
+    inlineSvgUses(container, (this as any).eventDocument || document)
+  }
+
+  /**
+   * True when any map template source mentions add_to_cart_html
+   * (controllers often receive a compiled Handlebars fn, not the HTML string).
+   */
+  templatesUseAddToCartHtml(): boolean {
+    const templates = this.options.templates
+    if (!templates) {
+      return false
+    }
+    for (const name of Object.keys(templates)) {
+      if (getTemplateHtml(templates[name], name).includes("add_to_cart_html")) {
+        return true
+      }
+    }
+    return false
+  }
+
+  private initWooCart(): Promise<void> {
+    if (this.wooCart) {
+      return Promise.resolve()
+    }
+    if (!this.wooCartLoading) {
+      this.wooCartLoading = import("../WooCommerce/WooCart").then(({ default: WooCartController }) => {
+        this.wooCart = new WooCartController({ mapsvg: this })
+        this.wooCart.init()
+      })
+    }
+    return this.wooCartLoading
+  }
+
   setLabelsRegions(options?: any): void {
     options = options || this.options.labelsRegions
     options.on != undefined && (options.on = utils.numbers.parseBoolean(options.on))
@@ -7609,7 +9579,9 @@ export class MapSVGMap {
         try {
           $(region.label).html(this.templates.labelRegion(region.forTemplate()))
         } catch (err) {
-          console.error('MapSVG: Error in the "Region Label" template')
+          console.error(
+            '[CLIENT-016] MapSVG: Error in the "Region Label" template. Read more: https://mapsvg.com/docs/errors#CLIENT-016',
+          )
         }
       })
       this.labelsRegionsAdjustScreenPosition()
@@ -7638,7 +9610,9 @@ export class MapSVGMap {
         try {
           marker.setLabel(this.templates.labelMarker(marker.object.getData()))
         } catch (err) {
-          console.error('MapSVG: Error in the "Marker Label" template')
+          console.error(
+            '[CLIENT-017] MapSVG: Error in the "Marker Label" template. Read more: https://mapsvg.com/docs/errors#CLIENT-017',
+          )
         }
       })
     } else {
@@ -7758,15 +9732,7 @@ export class MapSVGMap {
         if (elem.getAttribute("data-stroke-width")) {
           elem.style["stroke-width"] = elem.getAttribute("data-stroke-width")
         }
-        if (elem.getAttribute("id")) {
-          if (
-            !this.options.regionPrefix ||
-            (this.options.regionPrefix &&
-              elem.getAttribute("id").indexOf(this.options.regionPrefix) === 0)
-          ) {
-            this.regionAdd(elem)
-          }
-        }
+        if (isSvgRegionElement(elem, this.options.regionPrefix || "")) this.regionAdd(elem)
       })
   }
   /**
@@ -7778,32 +9744,17 @@ export class MapSVGMap {
     const statuses = this.regionsRepository.getSchema().getFieldByType("status")
 
     this.regions.forEach((region) => {
-      const _region = <Model>this.regionsRepository.getLoaded().findById(region.id)
+      const _region = this.regionsRepository.getLoaded().findById(region.id)
 
       if (_region) {
+        const data = _region?.getData()
         region.setData(_region)
-        if (
-          statuses &&
-          _region.getData().status !== undefined &&
-          _region.getData().status !== null
-        ) {
-          region.setStatus(_region.getData().status)
+        if (statuses && typeof data.status !== "undefined" && data.status !== null) {
+          region.setStatus(data.status)
         }
-      } else {
-        const filteredStatus = this.options.regionsDynamicStatus?.filtered
-        if (
-          filteredStatus ||
-          filteredStatus === 0 ||
-          (this.options.menu.source === "regions" &&
-            this.options.menu.filterout &&
-            this.options.menu.filterout.field === "status" &&
-            this.options.menu.filterout.val) ||
-          this.options.menu.filterout.val === 0
-        ) {
-          const status =
-            filteredStatus || filteredStatus === 0
-              ? filteredStatus
-              : this.options.menu.filterout.val
+      } else if (!this.options.regionDataRules) {
+        const status = this.getFilteredDynamicStatus(region)
+        if (status !== undefined && status !== null && status !== "") {
           region.setStatus(status)
         }
       }
@@ -7816,57 +9767,9 @@ export class MapSVGMap {
     if (this.options.labelsRegions.on) {
       this.setLabelsRegions()
     }
-    if (
-      this.options.filters.on &&
-      this.options.filters.source === "regions" &&
-      this.controllers.filters &&
-      this.controllers.filters.hideFilters
-    ) {
-      this.controllers.filters.setFiltersCounter()
-    }
     this.updateFiltersState()
-  }
-
-  /**
-   * Fix "fit markers" view world screen offset
-   * @private
-   */
-  fixMarkersWorldScreen(): void {
-    if (this.googleMaps.map)
-      setTimeout(() => {
-        const markers = { left: 0, right: 0, leftOut: 0, rightOut: 0 }
-        if (this.markers.length > 1) {
-          this.markers.forEach((m: Marker) => {
-            if (
-              $(m.element).offset().left <
-              $(this.containers.map).offset().left + this.containers.map.clientWidth / 2
-            ) {
-              markers.left++
-              if ($(m.element).offset().left < $(this.containers.map).offset().left) {
-                markers.leftOut++
-              }
-            } else {
-              markers.right++
-              if (
-                $(m.element).offset().left >
-                $(this.containers.map).offset().left + this.containers.map.clientWidth
-              ) {
-                markers.rightOut++
-              }
-            }
-          })
-
-          if (
-            (markers.left === 0 && markers.rightOut) ||
-            (markers.right === 0 && markers.leftOut)
-          ) {
-            const k = markers.left === 0 ? 1 : -1
-            const ww =
-              (this.svgDefault.viewBox.width / this.converter.mapLonDelta) * 360 * this.getScale()
-            this.googleMaps.map.panBy(k * ww, 0)
-          }
-        }
-      }, 600)
+    if (this.options.regionDataRules) this.reloadAllRegionStyles()
+    this.refreshRegionDetails()
   }
 
   /**
@@ -7902,7 +9805,7 @@ export class MapSVGMap {
   }
 
   getContainer(name: string): HTMLElement {
-    return this.containers[name]
+    return this.getLocationContainer(name) || this.containers[name]
   }
 
   private renderSvgData(xmlData) {
@@ -7931,7 +9834,9 @@ export class MapSVGMap {
       if (this.inBackend) {
         $.growl.error({ message: msg, duration: 60000 })
       } else {
-        console.error("MapSVG couldn't load SVG file")
+        console.error(
+          "[CLIENT-001] MapSVG couldn't load SVG file — Read more: https://mapsvg.com/docs/errors#CLIENT-001",
+        )
       }
       return false
     }
@@ -7939,13 +9844,17 @@ export class MapSVGMap {
     this.viewBox.update(this.svgDefault.viewBox)
 
     this.geoViewBox = this.getGeoViewBoxFromSvgTag(this.containers.svg)
+    if (this.geoViewBox) {
+      this.mapIsGeo = true
+      this.geoCoordinates = true
+    }
 
     svgTag.attr("preserveAspectRatio", "xMidYMid meet")
     svgTag.removeAttr("width")
     svgTag.removeAttr("height")
     $(this.containers.scrollpane).append(svgTag)
 
-    this.containers.svg.style.width = "auto"
+    // this.containers.svg.style.width = "auto"
 
     $(this.containers.svg)
       .find("path, polygon, circle, ellipse, rect, line, polyline")
@@ -7957,22 +9866,7 @@ export class MapSVGMap {
       })
   }
 
-  private setFilterOut() {
-    if (!this.objectsRepository) {
-      return
-    }
-    if (this.options.menu.filterout.field) {
-      const f = {}
-      f[this.options.menu.filterout.field] = this.options.menu.filterout.val
-      if (this.options.menu.source == "regions") {
-        // this.regionsRepository.query.setFilterOut(f);
-      } else {
-        this.objectsRepository.query.setFilterOut(f)
-      }
-    } else {
-      this.objectsRepository.query.setFilterOut(null)
-    }
-  }
+  private setFilterOut() { return this.directoryModule()?.setFilterOut.call(this, this.directoryServices()) }
 
   private getGeoViewBoxFromSvgTag(svgTag: SVGSVGElement): GeoViewBox | null {
     const geo = $(svgTag).attr("mapsvg:geoViewBox") || $(svgTag).attr("mapsvg:geoviewbox")
@@ -8016,25 +9910,71 @@ export class MapSVGMap {
           location.reload()
         }
       } else {
-        console.error(msg)
+        console.error(
+          "[CLIENT-018] " + msg + " — Read more: https://mapsvg.com/docs/errors#CLIENT-018",
+        )
       }
     } else {
       const msg = "MapSVG: can't load SVG file for unknown reason. Please contact support."
       if (this.inBackend) {
         alert(msg)
       } else {
-        console.error(msg)
+        console.error(
+          "[CLIENT-019] " + msg + " — Read more: https://mapsvg.com/docs/errors#CLIENT-019",
+        )
       }
     }
   }
 
+  /**
+   * Renders loading text safely.
+   * Plain text uses textContent; limited HTML (from unfiltered_html + wp_kses_post) is
+   * inserted after stripping scripts, embeds, and event-handler attributes.
+   */
+  private applyLoadingText(el: HTMLElement, message: string): void {
+    const text = message || ""
+    if (!/<[a-z]/i.test(text)) {
+      el.textContent = text
+      return
+    }
+    el.textContent = ""
+    const template = document.createElement("template")
+    template.innerHTML = text
+    template.content
+      .querySelectorAll("script, iframe, object, embed, link, meta")
+      .forEach((node) => node.remove())
+    template.content.querySelectorAll("*").forEach((node) => {
+      for (const attr of Array.from(node.attributes)) {
+        const name = attr.name.toLowerCase()
+        const value = attr.value.trim().toLowerCase()
+        if (name.startsWith("on") || value.startsWith("javascript:")) {
+          node.removeAttribute(attr.name)
+        }
+      }
+    })
+    el.appendChild(template.content)
+  }
+
   private addLoadingMessage(): void {
+    if (!this.containers) {
+      this.containers = {}
+    }
+    const existing = this.container.querySelector(".mapsvg-loading") as HTMLElement | null
+    if (existing) {
+      this.containers.loading = existing
+      const textEl = existing.querySelector(".mapsvg-loading-text") as HTMLElement | null
+      if (textEl) {
+        this.applyLoadingText(textEl, this.options.loadingText)
+      }
+      return
+    }
+
     this.containers.loading = document.createElement("div")
     this.containers.loading.className = "mapsvg-loading"
 
     const loadingTextBlock = document.createElement("div")
     loadingTextBlock.className = "mapsvg-loading-text"
-    loadingTextBlock.innerHTML = this.options.loadingText
+    this.applyLoadingText(loadingTextBlock, this.options.loadingText)
 
     const spinner = document.createElement("div")
     spinner.className = "spinner-border spinner-border-sm"
@@ -8042,7 +9982,7 @@ export class MapSVGMap {
     this.containers.loading.appendChild(spinner)
     this.containers.loading.appendChild(loadingTextBlock)
 
-    document.getElementById(this.containerId).appendChild(this.containers.loading)
+    this.container.appendChild(this.containers.loading)
   }
   private hideLoadingMessage() {
     $(this.containers.loading).hide()
@@ -8096,6 +10036,14 @@ export class MapSVGMap {
       return
     }
 
+    if (!this.inBackend && this.options.actions?.map?.afterLoad?.loadPost) {
+      const slug = new URL(window.location.href).pathname.replace(/\/$/, "").split("/").pop()
+      const hasPost = (repository) => repository?.getSchema?.()?.getFields?.().some(field => field.type === "post") ?? false
+      const repoName = linkedPostRepository(this.options.actions.map.afterLoad.loadPost,
+        hasPost(this.objectsRepository), hasPost(this.regionsRepository))
+      if (repoName && slug) this[repoName]?.find({ filters: { post: { name: slug } } })
+    }
+
     this.selectObjectsByIdFromUrl()
 
     this.redraw()
@@ -8103,13 +10051,13 @@ export class MapSVGMap {
     setTimeout(() => {
       // this.movingItemsAdjustScreenPosition()
       // this.adjustStrokes()
-      if (isPhone() && this.options.menu.on && this.options.menu.hideOnMobile) {
+      if (!isTreeLayoutMode(this.options) && isPhone() && (hasRuntimeFeature("directory") && this.options.menu.on) && this.options.menu.hideOnMobile) {
         switch (this.options.menu.showFirst) {
           case "map":
-            this.controllers.toolbar.show("map")
+            this.controllers.toolbar?.show("map")
             break
           case "directory":
-            this.controllers.toolbar.show("menu")
+            this.controllers.toolbar?.show("menu")
             break
           default:
             break
@@ -8123,6 +10071,8 @@ export class MapSVGMap {
     }, 100)
 
     this.loaded = true
+    this.startDatabaseAutoRefetch()
+    this.startRegionsAutoRefetch()
     this.events.trigger(MapEventType.AFTER_INIT, { mapsvg: this })
   }
 
@@ -8215,8 +10165,8 @@ export class MapSVGMap {
       _this.$gauge.container = $("<div />").addClass("mapsvg-gauge").hide()
       _this.$gauge.table = $("<table />")
       const tr = $("<tr />")
-      _this.$gauge.labelLow = $("<td>" + _this.options.choropleth.labels.low + "</td>")
-      _this.$gauge.labelHigh = $("<td>" + _this.options.choropleth.labels.high + "</td>")
+      _this.$gauge.labelLow = $(textElement("td", "", _this.options.choropleth.labels.low))
+      _this.$gauge.labelHigh = $(textElement("td", "", _this.options.choropleth.labels.high))
       tr.append(_this.$gauge.labelLow)
       tr.append(_this.$gauge.gradient)
       tr.append(_this.$gauge.labelHigh)
@@ -8226,10 +10176,10 @@ export class MapSVGMap {
       $(_this.containers.map).append(_this.$gauge.container)
     }
 
-    if (!_this.options.choropleth.on && _this.$gauge.container.is(":visible")) {
+    if ((!_this.options.choropleth.on || this.options.regionDataRules) && _this.$gauge.container.is(":visible")) {
       _this.$gauge.container.hide()
       needsRedraw = true
-    } else if (_this.options.choropleth.on && !_this.$gauge.container.is(":visible")) {
+    } else if (_this.options.choropleth.on && !this.options.regionDataRules && !_this.$gauge.container.is(":visible")) {
       _this.$gauge.container.show()
       needsRedraw = true
       this.regionsRepository.events.on(RepositoryEvent.AFTER_UPDATE, this.redrawGauge)
@@ -8259,8 +10209,8 @@ export class MapSVGMap {
     }
 
     if (options.labels) {
-      _this.$gauge.labelLow.html(_this.options.choropleth.labels.low)
-      _this.$gauge.labelHigh.html(_this.options.choropleth.labels.high)
+      _this.$gauge.labelLow[0].textContent = _this.options.choropleth.labels.low
+      _this.$gauge.labelHigh[0].textContent = _this.options.choropleth.labels.high
     }
 
     needsRedraw && _this.redrawGauge()
@@ -8322,8 +10272,44 @@ export class MapSVGMap {
   }
   setRegionsDynamicStatus(value: { filtered?: string; noObjects?: string }) {
     deepMerge(this.options.regionsDynamicStatus, value)
-    this.reloadRegionsFull()
-    this.objectsLoadedToMapHandler()
+    this.reapplyRegionsDynamicStatus()
+  }
+
+  setRegionsDynamicStatusOrder(order: string[]): void {
+    if (Array.isArray(order) && order.length) {
+      this.options.regionsDynamicStatusOrder = order
+      this.reapplyRegionsDynamicStatus()
+    }
+  }
+
+  setStatusSyncOn(on: boolean): void {
+    this.options.statusSyncOn = !!on
+    this.reapplyRegionsDynamicStatus()
+  }
+
+  setStatusSyncField(field: string): void {
+    this.options.statusSyncField = field || ""
+    this.reapplyRegionsDynamicStatus()
+  }
+
+  setStatusSyncMultiStrategy(value: string): void {
+    this.options.statusSyncMultiStrategy = value === "special" ? "special" : "priority"
+    this.reapplyRegionsDynamicStatus()
+  }
+
+  setStatusSyncMap(value: Array<{ value: string; status: string }>): void {
+    this.options.statusSyncMap = Array.isArray(value) ? value : []
+    this.reapplyRegionsDynamicStatus()
+  }
+
+  /**
+   * Recomputes region base statuses then re-applies the dynamic-status rules (front-end preview).
+   */
+  private reapplyRegionsDynamicStatus(): void {
+    if (this.regionsRepository.getLoaded().length > 0) {
+      this.reloadRegionsFull()
+      this.objectsLoadedToMapHandler()
+    }
   }
   setSvgFileLastChanged(val: number) {
     this.svgFileLastChanged = val

@@ -10,6 +10,19 @@ class Controller
 {
 
 	/**
+	 * Returns a 403 response if the schema has Google Sheets read-only sync enabled.
+	 * Returns null when the operation is allowed.
+	 *
+	 * @param \WP_REST_Request $request
+	 * @return \WP_REST_Response|null
+	 */
+    protected static function rejectIfCollectionReadOnly(\WP_REST_Request $request): ?\WP_REST_Response
+    {
+        return apply_filters('mapsvg_collection_write_error', null, $request);
+    }
+
+
+	/**
 	 * Renders a response.
 	 *
 	 * @param mixed $data

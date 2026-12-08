@@ -38,7 +38,7 @@ export class DistanceFormElement extends FormElement {
   addressField: boolean
   addressFieldPlaceholder: string
   languages: { [key: string]: string }[]
-  countries: string[]
+  countries: Array<{ id: string; title: string }>
   country: string
   language: string
   searchByZip: boolean
@@ -58,11 +58,12 @@ export class DistanceFormElement extends FormElement {
     this.distanceUnits = options.distanceUnits || "km"
     this.distanceUnitsLabel = options.distanceUnitsLabel || "km"
     this.fromLabel = options.fromLabel || "from"
-    this.placeholder = options.placeholder
+    this.placeholder = options.placeholder || options.addressFieldPlaceholder || "Address"
     this.userLocationButton = options.userLocationButton || false
     this.type = options.type
     this.addressField = options.addressField || true
-    this.addressFieldPlaceholder = options.addressFieldPlaceholder || "Address"
+    this.addressFieldPlaceholder =
+      options.placeholder || options.addressFieldPlaceholder || "Address"
     this.languages = [
       { value: "sq", label: "Albanian" },
       { value: "ar", label: "Arabic" },
@@ -319,7 +320,7 @@ export class DistanceFormElement extends FormElement {
         wildcard: "%QUERY%",
         transform: function (response) {
           if (response.error_message) {
-            console.error(response.error_message)
+            console.error("[CLIENT-023] Google geocoding error — Read more: https://mapsvg.com/docs/errors#CLIENT-023", response.error_message)
           }
           return response.results
         },
@@ -446,11 +447,16 @@ export class DistanceFormElement extends FormElement {
     if ($().mselect2) {
       $(this.domElements.main)
         .find("select")
-        .mselect2()
+        .mselect2({
+          dropdownParent: $(this.formBuilder.form),
+        })
         .on("select2:focus", function () {
           $(this).mselect2("open")
         })
     }
+  }
+  setPlaceholder(placeholder: string) {
+    $(this.inputs.address).attr("placeholder", placeholder)
   }
 
   mayBeAddDistanceRow(): void {

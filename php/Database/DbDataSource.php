@@ -2,7 +2,7 @@
 
 namespace MapSVG;
 
-class DbDataSource implements DataSourceInterface
+class DbDataSource
 {
   /**
    * @var Database
@@ -18,6 +18,10 @@ class DbDataSource implements DataSourceInterface
    */
   private $schema;
   private $source;
+  /** Count from the same last query, only for authenticated Collection metadata. */
+  private ?int $lastCount = null;
+
+  public function getLastCount(): ?int { return $this->lastCount; }
 
   public function __construct($schema)
   {
@@ -37,8 +41,14 @@ class DbDataSource implements DataSourceInterface
     return $this->tablePrefix . $this->source;
   }
 
+  public function setSource(string $source): void
+  {
+    $this->source = $source;
+  }
+
   public function find($query)
   {
+    $this->lastCount = null;
     // return $this->db->get_results($this->getTableName(), $criteria);
     $filters_sql = array();
     $filters_sql_fields = array();
@@ -75,25 +85,69 @@ class DbDataSource implements DataSourceInterface
           'post_type' => $postType,
           'fields' => 'ids',
           'posts_per_page' => -1,
+          'meta_query' => [
+            'relation' => 'AND'
+          ]
         ];
 
+        if (isset($postFilter['name'])) {
+          $args['name'] = $postFilter['name'];
+        }
+
         if (isset($postFilter['meta']) && is_array($postFilter['meta'])) {
+          // $args['meta_query'] = ["relation" => "AND"];
+
           foreach ($postFilter['meta'] as $metaKey => $metaValue) {
-            $compare = '=';
-            if (is_array($metaValue)) {
-              $compare = 'IN';
+            $meta_query_items = [];
+            $acfField = null;
+            if (function_exists('get_field_object')) {
+              $acfField = acf_get_field($metaKey);
             }
-            $value = is_array($metaValue) ? array_map(function ($item) {
-              return isset($item['value']) ? $item['value'] : $item;
-            }, $metaValue) : $metaValue;
-            $args['meta_query'][] = [
-              'key' => $metaKey,
-              'value' => $metaValue,
-              'compare' => $compare
-            ];
+
+            if ($acfField && !empty($acfField['multiple']) && $acfField['multiple']) {
+              $compare = 'LIKE';
+              $meta_query_sub = ['relation' => 'OR'];
+
+              if (!is_array($metaValue)) {
+                $metaValue = array($metaValue);
+              }
+
+
+              foreach ($metaValue as $val) {
+
+                $valueFormatted = isset($val['value']) ? $val['value'] : $val;
+
+                $meta_query_sub[] = [
+                  'key'     => $metaKey,
+                  'value'   => '"' . $valueFormatted . '"',
+                  'compare' => 'LIKE'
+                ];
+              }
+              $meta_query_items[] = $meta_query_sub;
+            } else {
+              $compare = is_array($metaValue) ? 'IN'  : '=';
+              $value = is_array($metaValue) ? array_map(function ($item) {
+
+                $val = isset($item['value']) ? $item['value'] : $item;
+                return $val;
+              }, $metaValue) : $metaValue;
+
+              $meta_query_items[] = [
+                'key' => $metaKey,
+                'value' => $value,
+                'compare' => $compare
+              ];
+            }
+          }
+          // Set meta_query - always wrap in array, add relation only if multiple items
+          if (count($meta_query_items) > 1) {
+            $args['meta_query'] = array_merge(["relation" => "AND"], $meta_query_items);
+          } else {
+            $args['meta_query'] = $meta_query_items;
           }
         }
         if (isset($postFilter['taxonomy']) && is_array($postFilter['taxonomy'])) {
+          $args['tax_query'] = ["relation" => "AND"];
           foreach ($postFilter['taxonomy'] as $taxKey => $taxValue) {
             $operator = 'IN';
             $terms = $taxValue;
@@ -123,8 +177,19 @@ class DbDataSource implements DataSourceInterface
           }
           $args['post_status'] = $status;
         }
+        // Add post_title filter
+        if (isset($postFilter['post_title'])) {
+          // $exact_title = $postFilter['post_title'];
+          // add_filter('posts_where', function ($where) use ($exact_title) {
+          //   global $wpdb;
+          //   $where .= $wpdb->prepare(" AND post_title = %s ", $exact_title);
+          //   return $where;
+          // });
+          $args['s'] = $postFilter['post_title'];
+        }
 
         $wpQuery = new \WP_Query($args);
+
         $postIds = $wpQuery->posts;
 
         // In no posts were found, just return emty array - no need to run the query
@@ -145,7 +210,8 @@ class DbDataSource implements DataSourceInterface
           // There are 2 special parameters in the search query which are not real DB fields.
           // 1. prefix - for filtering objects by prefix in the ID
           if ($fieldName === 'prefix') {
-            $filters_sql[] = '`id` LIKE %s';
+            $pkField = $this->schema->getPrimaryKeyFieldName();
+            $filters_sql[] = '`' . $pkField . '` LIKE %s';
             $filters_sql_fields[] = $fieldValue . '%';
             continue;
           }
@@ -165,7 +231,7 @@ class DbDataSource implements DataSourceInterface
             continue;
           }
 
-          if ($field->type === 'region') {
+          if (\MapSVG\Schema::isRelationFieldType($field->type ?? null)) {
             $regions_table = $fieldValue["table_name"];
             $regions_array = $fieldValue["region_ids"];
 
@@ -175,7 +241,8 @@ class DbDataSource implements DataSourceInterface
 
             $regions_sql = "r2o.region_id IN (" . implode(',', $regions_placeholders) . ")";
 
-            $filter_regions = "INNER JOIN {$this->db->mapsvg_prefix}r2o r2o ON r2o.objects_table=%s AND r2o.regions_table=%s AND r2o.object_id=id AND {$regions_sql}";
+            $pkField = $this->schema->getPrimaryKeyFieldName();
+            $filter_regions = "INNER JOIN {$this->db->mapsvg_prefix}r2o r2o ON r2o.objects_table=%s AND r2o.regions_table=%s AND r2o.object_id=`{$pkField}` AND {$regions_sql}";
 
             $filter_regions_fields = array_merge([$this->source, $regions_table], $regions_array);
           } else if ($field->type === 'location') {
@@ -199,19 +266,27 @@ class DbDataSource implements DataSourceInterface
           } else {
             if (isset($field->multiselect) && $field->multiselect === true) {
 
+              // Support new format: {operator: "in"|"or"|"and", value: [...]}
+              $multiselect_operator = 'and';
+              if (is_array($fieldValue) && isset($fieldValue['operator']) && isset($fieldValue['value'])) {
+                $multiselect_operator = strtolower($fieldValue['operator']);
+                $fieldValue            = $fieldValue['value'];
+              }
+
+              // "in" and "or" both produce OR logic; "and" (default) produces AND logic
+              $multiselect_glue = in_array($multiselect_operator, ['in', 'or'], true) ? ' OR ' : ' AND ';
+
               if (is_array($fieldValue)) {
                 foreach ($fieldValue as $index => $v) {
                   if (is_array($v) && isset($v["label"]) && isset($v["value"])) {
-                    $label = $v["label"];
                     $value = $v["value"];
                   } else {
                     $value = $v;
                   }
                   $fieldValue[$index] = "`{$field->name}` LIKE %s";
-                  $value = "%\"" . $this->db->esc_like($value) . "\"%";
-                  $filters_sql_fields[] = $value;
+                  $filters_sql_fields[] = "%\"" . $this->db->esc_like($value) . "\"%";
                 }
-                $filters_sql[] = "(" . implode(' AND ', $fieldValue) . ")";
+                $filters_sql[] = "(" . implode($multiselect_glue, $fieldValue) . ")";
               } else {
                 $filters_sql[] = "`{$field->name}` LIKE %s";
                 $filters_sql_fields[] = "%\"" . $this->db->esc_like($fieldValue) . "\"%";
@@ -293,7 +368,7 @@ class DbDataSource implements DataSourceInterface
             if ($f['type'] === 'post' && count($postTextSearchIds) > 0) {
               $like_fields[] = 'post IN (' . implode(',', $postTextSearchIds) . ')';
               $like_fields_values = array_merge($like_fields_values, $postTextSearchIds);
-            } elseif ((isset($f['type']) && $f['type'] == 'region') || (isset($f['multiselect']) && $f['multiselect'] === true)) {
+            } elseif ((isset($f['type']) && \MapSVG\Schema::isRelationFieldType($f['type'])) || (isset($f['multiselect']) && $f['multiselect'] === true)) {
               $like_fields[] = "`{$f['name']}` LIKE %s";
               $like_fields_values[] = "%{$this->db->esc_like($query->search)}%";
             } else {
@@ -389,7 +464,8 @@ class DbDataSource implements DataSourceInterface
       }
       $sort = implode(',', $sortArray);
     } else {
-      $sortBy  = 'id';
+      $pkField = $this->schema->getPrimaryKeyFieldName();
+      $sortBy  = '`' . $pkField . '`';
       $sortDir = 'DESC';
       if (isset($query->sortBy) && !empty($query->sortBy) && $this->schema->getField($query->sortBy)) {
         // $query->sortBy is checked for valid field in schema
@@ -448,8 +524,17 @@ class DbDataSource implements DataSourceInterface
 
     try {
       $data = $this->db->get_results($query_sql, ARRAY_A);
+      if ($query->withCount) {
+        // Reuse this exact legacy selection, including joins/distance HAVING,
+        // while excluding sorting and pagination from the matching row count.
+        $countSelection = "SELECT {$fields}{$select_distance} FROM `{$this->getTableName()}` {$filter_regions} {$filters_sql} {$having}";
+        $countParams = array_merge($select_distance_fields, $filter_regions_fields, $filters_sql_fields, $having_fields);
+        if ($countParams) $countSelection = $this->db->prepare($countSelection, $countParams);
+        $count = $this->db->get_var("SELECT COUNT(*) FROM ({$countSelection}) AS mapsvg_collection_count");
+        if ($count !== null && ctype_digit((string) $count)) $this->lastCount = (int) $count;
+      }
     } catch (\Exception $e) {
-      Logger::error($e);
+      Logger::error("[SERVER-002] " . $e->getMessage() . " — Read more: https://mapsvg.com/docs/errors#SERVER-002");
       $data = [];
     }
 
@@ -478,10 +563,71 @@ class DbDataSource implements DataSourceInterface
     return $this->db->get_row($this->db->prepare("SELECT * FROM {$this->getTableName()} WHERE {$whereClause} LIMIT 1", $values), ARRAY_A);
   }
 
+  /**
+   * Returns true if no existing row matches all given field/value pairs
+   * (composite unique-index style check).
+   *
+   * @param array $criteria Column => value pairs, e.g. ['type' => 'post', 'postType' => 'movie']
+   * @return bool
+   */
+  public function isUnique(array $criteria): bool
+  {
+    if (empty($criteria)) {
+      return true;
+    }
+
+    $whereClauses = [];
+    $values = [];
+
+    foreach ($criteria as $key => $value) {
+      $column = preg_replace('/[^a-zA-Z0-9_]/', '', (string) $key);
+      if ($column === '') {
+        continue;
+      }
+      $whereClauses[] = "`{$column}` = %s";
+      $values[] = $value;
+    }
+
+    if (empty($whereClauses)) {
+      return true;
+    }
+
+    $whereClause = implode(' AND ', $whereClauses);
+    $count = (int) $this->db->get_var(
+      $this->db->prepare(
+        "SELECT COUNT(*) FROM {$this->getTableName()} WHERE {$whereClause}",
+        $values
+      )
+    );
+
+    return $count === 0;
+  }
+
   public function create($data)
   {
     $this->db->insert($this->getTableName(), $data);
-    return $this->findOne(["id" => $this->db->insert_id]);
+    $pkField = $this->schema->getPrimaryKeyFieldName();
+    $pkFieldObj = $this->schema->getField($pkField);
+    $isAutoIncrement = $pkFieldObj && isset($pkFieldObj->auto_increment) && $pkFieldObj->auto_increment;
+    Logger::info('DbDataSource::create - auto increment: ' . $pkField);
+    Logger::info('DbDataSource::create - pkFieldObj: ' . print_r($pkFieldObj, true));
+    Logger::info('DbDataSource::create - isAutoIncrement: ' . $isAutoIncrement);
+
+    if ($isAutoIncrement && !empty($this->db->insert_id)) {
+      Logger::info('DbDataSource::create - auto increment: ' . $this->db->insert_id);
+      return $this->findOne([$pkField => $this->db->insert_id]);
+    }
+    $idVal = isset($data[$pkField]) ? $data[$pkField] : null;
+    if ($idVal !== null) {
+      Logger::info('DbDataSource::create - primary key: ' . $idVal);
+      return $this->findOne([$pkField => $idVal]);
+    }
+    // Fallback if findOne() couldn't retrieve the row.
+    // Ensure the generated insert_id is attached to $data before returning.
+    if (!empty($this->db->insert_id) && !isset($data[$pkField])) {
+      $data[$pkField] = $this->db->insert_id;
+    }
+    return $data;
   }
 
   public function update($data, $criteria)
@@ -498,48 +644,54 @@ class DbDataSource implements DataSourceInterface
   {
     $query = "TRUNCATE TABLE `" . $this->getTableName() . "`";
     $this->db->query($query);
-    return $this->db->affected_rows;
+    return $this->db->rows_affected;
   }
 
-  public function import($data)
+  public function import($data, bool $upsert = true)
   {
     $values = array();
-    $keys = array();
     $placeholders_sql_array = array();
 
     $keys = array_keys($data[0]);
 
-    $placeholders = array_map(function ($key) {
-      return '%s';
-    }, $keys);
-
     foreach ($data as $object) {
-      // Filter $keys to only include valid field names from the schema
+      $row_parts = array();
       foreach ($keys as $key) {
-        $values[] = isset($object[$key]) ? $object[$key] : '';
+        $cell = $object[$key] ?? null;
+        if ($cell === null) {
+          $row_parts[] = 'NULL';
+        } else {
+          $row_parts[] = '%s';
+          $values[] = $cell;
+        }
       }
-      $placeholders_sql_array[] = "(" . implode(',', $placeholders) . ")";
+      $placeholders_sql_array[] = '(' . implode(',', $row_parts) . ')';
     }
 
-    $placeholders_sql = implode(", ", $placeholders_sql_array);
-
-    $update_sql_array = array();
-    foreach ($keys as $key) {
-      $update_sql_array[] .= '`' . $key . '`=VALUES(`' . $key . '`)';
-    }
-    $update_sql = implode(', ', $update_sql_array);
+    $placeholders_sql = implode(', ', $placeholders_sql_array);
 
     /**
      * Params in the query:
      * $this->getTableName(): sanitized
      * $keys: sanitized
-     * $values_placeholders: contains only placeholders
-     * $update_sql: sanitized
+     * VALUES: literal NULL or %s placeholders; $values matches %s count only
      */
-    $query = $this->db->prepare(
-      "INSERT INTO {$this->getTableName()} (`" . implode('`,`', $keys) . "`) VALUES {$placeholders_sql} ON DUPLICATE KEY UPDATE {$update_sql}",
-      $values,
-    );
+    if ($upsert) {
+      $update_sql_array = array();
+      foreach ($keys as $key) {
+        $update_sql_array[] = '`' . $key . '`=VALUES(`' . $key . '`)';
+      }
+      $update_sql = implode(', ', $update_sql_array);
+      $query = $this->db->prepare(
+        "INSERT INTO {$this->getTableName()} (`" . implode('`,`', $keys) . "`) VALUES {$placeholders_sql} ON DUPLICATE KEY UPDATE {$update_sql}",
+        $values,
+      );
+    } else {
+      $query = $this->db->prepare(
+        "INSERT INTO {$this->getTableName()} (`" . implode('`,`', $keys) . "`) VALUES {$placeholders_sql}",
+        $values,
+      );
+    }
 
     $this->db->query($query);
 

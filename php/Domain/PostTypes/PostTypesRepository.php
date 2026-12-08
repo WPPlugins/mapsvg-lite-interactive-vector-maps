@@ -95,6 +95,34 @@ class PostTypesRepository
       }
     }
 
+    // Add real meta keys stored in wp_postmeta (incl. plugin/WooCommerce meta such as
+    // "_stock_status" that are not registered via register_meta). Underscore-prefixed keys are
+    // kept — the field picker uses select2 with search, so a long list is fine.
+    if (Utils::isSafeSlug($post_type)) {
+      $db  = Database::get();
+      $sql = $db->prepare(
+        "SELECT DISTINCT pm.meta_key FROM {$db->postmeta} pm
+                INNER JOIN {$db->posts} p ON pm.post_id = p.ID
+                WHERE p.post_type = %s AND pm.meta_key != ''",
+        $post_type
+      );
+      $meta_keys = $db->get_col($sql, 0);
+      if (is_array($meta_keys)) {
+        $existing = array_column($meta, 'name');
+        foreach ($meta_keys as $meta_key) {
+          if ($meta_key === null || $meta_key === '' || in_array($meta_key, $existing, true)) {
+            continue;
+          }
+          $meta[]     = [
+            'name'  => $meta_key,
+            'type'  => 'string',
+            'label' => ucfirst($meta_key),
+          ];
+          $existing[] = $meta_key;
+        }
+      }
+    }
+
     return [
       'postType'  => $post_type,
       'taxonomy' => $taxonomies,
@@ -104,50 +132,108 @@ class PostTypesRepository
 
   /**
    * Retrieves distinct values for a given field name from published posts.
-   * 
+   *
+   * Only public-safe wp_posts columns are queried. Password-protected posts
+   * are excluded even for those columns.
+   *
    * @param string $fieldName The name of the field to retrieve distinct values for.
+   * @param string $post_type
    * @return array An array of distinct values for the specified field.
    */
-  public function getFieldValues($fieldName)
+  public function getFieldValues($fieldName, $post_type)
   {
+    $column = PublicPostColumns::canonicalName($fieldName);
+    if ($column === null || !Utils::isSafeSlug($post_type)) {
+      return [];
+    }
+
     $db = Database::get();
-    $results = $db->get_col("SELECT DISTINCT " . esc_sql($fieldName) . " FROM " . $db->posts() . " WHERE post_status='publish'", 0);
-    return $results;
+    $postsTable = $db->posts();
+    if (!Utils::isTableColumn($postsTable, $column)) {
+      return [];
+    }
+
+    // Column name is allow-listed and verified against DESCRIBE; post_type is bound via prepare.
+    $sql = $db->prepare(
+      "SELECT DISTINCT `{$column}` FROM `{$postsTable}` WHERE post_status = 'publish' AND post_type = %s AND post_password = ''",
+      $post_type
+    );
+    $results = $db->get_col($sql, 0);
+    return $results ? $results : [];
   }
 
   /**
-   * Retrieves unique taxonomy term names for a given taxonomy from published posts.
+   * Retrieves unique taxonomy term names for a given taxonomy from published posts of one post type.
    *
    * @param string $name The taxonomy name (e.g., 'category', 'post_tag').
+   * @param string $post_type
    * @return array An array of unique term names.
    */
-  public function getTaxonomyValues($name)
+  public function getTaxonomyValues($name, $post_type)
   {
+    if (!Utils::isSafeSlug($name) || !Utils::isSafeSlug($post_type)) {
+      return [];
+    }
+
     $db = Database::get();
-    $taxonomy = esc_sql($name);
-    $sql = "SELECT DISTINCT t.name FROM {$db->prefix}terms t
+    $sql = $db->prepare(
+      "SELECT DISTINCT t.name FROM {$db->prefix}terms t
                 INNER JOIN {$db->prefix}term_taxonomy tt ON t.term_id = tt.term_id
                 INNER JOIN {$db->prefix}term_relationships tr ON tt.term_taxonomy_id = tr.term_taxonomy_id
-                INNER JOIN {$db->posts()} p ON tr.object_id = p.ID
-                WHERE tt.taxonomy = '$taxonomy' AND p.post_status = 'publish'";
+                INNER JOIN {$db->posts} p ON tr.object_id = p.ID
+                WHERE tt.taxonomy = %s AND p.post_type = %s AND p.post_status = 'publish' AND p.post_password = ''",
+      $name,
+      $post_type
+    );
     $results = $db->get_col($sql, 0);
     return $results ? $results : [];
   }
 
   /**
-   * Retrieves unique meta values for a given meta key from published posts.
+   * Retrieves unique meta values for a given meta key from published posts of one post type.
    *
    * @param string $name The meta key.
+   * @param string $post_type
    * @return array An array of unique meta values.
    */
-  public function getMetaValues($name)
+  public function getMetaValues($name, $post_type)
   {
+    if (!Utils::isSafeSlug($name) || !Utils::isSafeSlug($post_type)) {
+      return [];
+    }
+
     $db = Database::get();
-    $meta_key = esc_sql($name);
-    $sql = "SELECT DISTINCT pm.meta_value FROM {$db->postmeta} pm
-                INNER JOIN {$db->posts()} p ON pm.post_id = p.ID
-                WHERE pm.meta_key = '$meta_key' AND p.post_status = 'publish' AND pm.meta_value IS NOT NULL AND pm.meta_value != ''";
+    $sql = $db->prepare(
+      "SELECT DISTINCT pm.meta_value FROM {$db->postmeta} pm
+                INNER JOIN {$db->posts} p ON pm.post_id = p.ID
+                WHERE pm.meta_key = %s AND p.post_type = %s AND p.post_status = 'publish' AND p.post_password = '' AND pm.meta_value IS NOT NULL AND pm.meta_value != ''",
+      $name,
+      $post_type
+    );
     $results = $db->get_col($sql, 0);
-    return $results ? $results : [];
+
+    // Unserialize meta values if needed and flatten arrays to scalars
+    $flat = array();
+    if (is_array($results)) {
+      foreach ($results as $value) {
+        $unserialized = maybe_unserialize($value);
+        if (is_array($unserialized)) {
+          foreach ($unserialized as $u) {
+            if (is_scalar($u) || (is_object($u) && method_exists($u, '__toString'))) {
+              $flat[] = (string)$u;
+            }
+          }
+        } elseif (is_scalar($unserialized) || (is_object($unserialized) && method_exists($unserialized, '__toString'))) {
+          $flat[] = (string)$unserialized;
+        }
+      }
+    }
+
+    if (empty($flat)) {
+      return $results ? $results : [];
+    }
+
+    $flat = array_values(array_unique($flat));
+    return $flat;
   }
 }

@@ -1,3 +1,4 @@
+import { textElement } from "@/Core/textElement"
 import { ObjectWithEvents } from "@/Core/Controller"
 import { mapsvgCore } from "@/Core/Mapsvg"
 import { getNestedValue, ucfirst } from "@/Core/Utils"
@@ -5,7 +6,7 @@ import { ArrayIndexed } from "../Core/ArrayIndexed"
 import { EventWithData, Events } from "../Core/Events"
 import { ResizeSensor } from "../Core/ResizeSensor"
 import { Schema } from "../Infrastructure/Server/Schema"
-import { SchemaField } from "../Infrastructure/Server/SchemaField"
+import { isRelationFieldType, SchemaField } from "../Infrastructure/Server/SchemaField"
 import { GeoPoint, Location, SVGPoint } from "../Location/Location"
 import { MapSVGMap } from "../Map/Map"
 import { Marker } from "../Marker/Marker"
@@ -16,6 +17,7 @@ import { FormElementFactory } from "./FormElements/FormElementFactory"
 import * as FormElementTypes from "./FormElements/index"
 import { FormElementInterface } from "./FormElements/index"
 const $ = jQuery
+import "./form.css"
 
 export enum FormBuilderEvents {
   AFTER_LOAD = "afterLoad",
@@ -72,6 +74,9 @@ export class FormBuilder {
   location: Location
   scrollApi: any // jScrollPane instance
 
+  readOnly: boolean
+  readOnlyMessage: string
+
   backupData?: {
     location: Location
     marker: Marker
@@ -105,6 +110,8 @@ export class FormBuilder {
         ? options.scrollable
         : !_this.editMode && !_this.filtersMode
     this.showNames = typeof options.showNames !== "undefined" ? options.showNames : true
+    this.readOnly = options.readOnly === true
+    this.readOnlyMessage = options.readOnlyMessage || "This record is read-only."
 
     this.events = new Events({
       context: this,
@@ -139,6 +146,7 @@ export class FormBuilder {
       "select",
       "image",
       "region",
+      "relation",
       "location",
       "post",
       "date",
@@ -155,12 +163,15 @@ export class FormBuilder {
     this.formElements = new ArrayIndexed("name")
   }
 
-  private loadTemplates(callback: () => void): void {
+  private loadTemplates(callback: (value: unknown) => void): void {
+    if (mapsvgCore.templatesLoaded) {
+      return callback(true)
+    }
+
     $.get(
       mapsvgCore.routes.root + "dist/" + this.template + ".html?v=" + mapsvgCore.version,
       (data) => {
         $(data).appendTo("body")
-        mapsvgCore.templatesLoaded[this.template] = true
         Handlebars.registerPartial("dataMarkerPartial", $("#mapsvg-data-tmpl-marker").html())
         if (this.editMode) {
           Handlebars.registerPartial(
@@ -168,7 +179,7 @@ export class FormBuilder {
             $("#mapsvg-markers-by-field-tmpl-partial").html(),
           )
         }
-        callback()
+        callback(true)
       },
     )
   }
@@ -176,10 +187,13 @@ export class FormBuilder {
   async init() {
     await this.formElementFactory.init()
 
-    if (!mapsvgCore.templatesLoaded[this.template]) {
-      this.loadTemplates(() => this.init())
-      return
+    if (!mapsvgCore.templatesLoaded) {
+      mapsvgCore.templatesLoaded = new Promise<boolean>((resolve) => {
+        this.loadTemplates(resolve)
+      })
     }
+
+    await mapsvgCore.templatesLoaded
 
     const _this = this
 
@@ -205,7 +219,23 @@ export class FormBuilder {
       this.view.classList.add("edit")
       this.form.classList.add("mapsvg-data-flex-full")
       this.form.classList.add("mapsvg-data-container")
-      $(this.view).find(".mapsvg-data-preview").prepend(this.form)
+
+      // const shadowContainer = $("<div />")[0]
+      const shadowRoot = $(this.view).find(".mapsvg-data-preview")[0]
+
+      // const shadowRoot = shadowContainer.attachShadow({ mode: "open" })
+      // Insert this.containers.wrapAll before this.containers.map
+      shadowRoot.prepend(this.form)
+
+      // 6. Добавляем стили внутрь Shadow
+      // for (const style of mapsvgCore.styles) {
+      //   const link = document.createElement("link")
+      //   link.rel = "stylesheet"
+      //   link.href = style.url + "?ver=" + style.version
+      //   shadowRoot.appendChild(link)
+      // }
+
+      // $(this.view).find(".mapsvg-data-preview").prepend(this.form)
       this.formEditor = <HTMLFormElement>$(this.view).find("#mapsvg-data-form-edit")[0]
     } else {
       this.view.appendChild(this.form)
@@ -323,11 +353,12 @@ export class FormBuilder {
               }
             } else if (reservedFields.indexOf(formElement.name) != -1) {
               // if reserved field name is for proper type of object then it's OK
-              if (
-                !reservedFieldsToTypes[formElement.name] ||
-                (reservedFieldsToTypes[formElement.name] &&
-                  reservedFieldsToTypes[formElement.name] != formElement.type)
-              ) {
+              const reservedType = reservedFieldsToTypes[formElement.name]
+              const typeOk =
+                reservedType === "region"
+                  ? isRelationFieldType(formElement.type)
+                  : reservedType === formElement.type
+              if (!reservedType || !typeOk) {
                 const msg =
                   'Field name "' + formElement.name + '" is reserved, please set another name'
                 errors.push(msg)
@@ -336,7 +367,11 @@ export class FormBuilder {
             }
           }
 
-          if (formElement.options && formElement.type != "region" && formElement.type != "marker") {
+          if (
+            formElement.options &&
+            !isRelationFieldType(formElement.type) &&
+            formElement.type != "marker"
+          ) {
             const vals = formElement.options.map(function (obj: { label: string; value: string }) {
               return obj.value
             })
@@ -433,6 +468,9 @@ export class FormBuilder {
   }
 
   getFormElementByType(type: string): FormElementTypes.FormElementInterface {
+    if (isRelationFieldType(type)) {
+      return this.formElements.find((el) => isRelationFieldType(el.type))
+    }
     return this.formElements.find((el) => el.type === type)
   }
   getFormElementByName(name: string): FormElementTypes.FormElementInterface {
@@ -497,6 +535,10 @@ export class FormBuilder {
             field.value = this.data[field.parameterNameShort]
           }
         } else {
+          // Skip internal orphaned flag — not editable in the region form.
+          if (this.schema.type === "region" && field.name === "orphaned") {
+            return
+          }
           field.value = this.data
             ? this.data[field.name]
             : field.value !== undefined
@@ -514,7 +556,7 @@ export class FormBuilder {
           this.admin && this.admin.enableMarkersMode(true)
         } else if (field.type == "post") {
           field.post = this.data["post"]
-        } else if (field.type === "region") {
+        } else if (isRelationFieldType(field.type)) {
           field.options = new ArrayIndexed("id", this.getRegionsList())
         }
 
@@ -570,8 +612,11 @@ export class FormBuilder {
       $(_this.container).append(nano)
 
       // @ts-ignore
-      nano.jScrollPane({ contentWidth: "0px", mouseWheelSpeed: 30 })
-      _this.scrollApi = nano.data("jsp")
+      if (typeof nano.jScrollPane === "function") {
+        // @ts-ignore
+        nano.jScrollPane({ contentWidth: "0px", mouseWheelSpeed: 30 })
+        _this.scrollApi = nano.data("jsp")
+      }
     } else {
       // $(_this.container).html(this.view);
       $(_this.container).append(this.view)
@@ -580,21 +625,29 @@ export class FormBuilder {
     // If FormBuilder is used to create filters and "Add clear button" option is "on"
     // then add the "Clear all" button
     if (_this.filtersMode && _this.clearButton) {
-      _this.elements.buttons.clearButton = $(
-        '<div class="form-group mapsvg-filters-reset-container">' +
-          '<button type="button" class="btn btn-outline-secondary mapsvg-filters-reset">' +
-          _this.clearButtonText +
-          "</button></div>",
-      )[0]
-      $(this.getForm()).append(_this.elements.buttons.clearButton)
+      const container = textElement("div", "form-group mapsvg-filters-reset-container")
+      const button = textElement(
+        "button",
+        "btn btn-outline-secondary mapsvg-filters-reset",
+        this.clearButtonText,
+      )
+      button.setAttribute("type", "button")
+      container.appendChild(button)
+      this.elements.buttons.clearButton = container
+      this.getForm().appendChild(container)
     }
     if (_this.filtersMode && _this.searchButton) {
-      _this.elements.buttons.searchButton = $(
-        '<div class="form-group mapsvg-filters-reset-container" id="mapsvg-search-container"><button class="btn btn-outline-secondary mapsvg-filters-reset">' +
-          _this.searchButtonText +
-          "</button></div>",
-      )[0]
-      $(this.getForm()).append(_this.elements.buttons.searchButton)
+      const container = textElement("div", "form-group mapsvg-filters-reset-container")
+      container.id = "mapsvg-search-container"
+      const button = textElement(
+        "button",
+        "btn btn-outline-secondary mapsvg-filters-reset",
+        this.searchButtonText,
+      )
+      button.setAttribute("type", "button")
+      container.appendChild(button)
+      this.elements.buttons.searchButton = container
+      this.getForm().appendChild(container)
     }
 
     if (!this.editMode && !_this.filtersMode)
@@ -642,14 +695,12 @@ export class FormBuilder {
     const _this = this
 
     // Check if field can be added - some fields can be added only once:
-    if (
-      ["region", "marker", "post", "status", "distance", "location", "search"].indexOf(
-        formElement.type,
-      ) != -1
-    ) {
+    const onceTypes = ["region", "relation", "marker", "post", "status", "distance", "location", "search"]
+    if (onceTypes.indexOf(formElement.type) != -1) {
       let repeat = false
       _this.formElements.forEach(function (control) {
         if (control.type == formElement.type) repeat = true
+        if (isRelationFieldType(formElement.type) && isRelationFieldType(control.type)) repeat = true
       })
       if (repeat) {
         jQuery.growl.error({
@@ -699,9 +750,16 @@ export class FormBuilder {
   }
 
   getSchema() {
-    return this.formElements.map(function (formElement) {
+    const fields = this.formElements.map(function (formElement) {
       return formElement.getSchema()
     })
+    if (!this.filtersMode && this.schema?.type === "region") {
+      const internalField = this.schema.getField("orphaned")
+      if (internalField && !fields.some((field) => field.name === "orphaned")) {
+        fields.push({ ...internalField })
+      }
+    }
+    return fields
   }
 
   close() {

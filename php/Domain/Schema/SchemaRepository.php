@@ -2,11 +2,19 @@
 
 namespace MapSVG;
 
+use MapSVG\DataLayer\Schema\SchemaSqlDefinition;
+
 class SchemaRepository extends Repository
 {
 
-	/* @var Database $db Database instance */
-	protected $db;
+	/** @var \MapSVG\DataLayer\Schema\SchemaMutationService|null */
+	private $schemaMutations;
+
+	/** @var \MapSVG\DataLayer\Repository\CrudRepository|null */
+	private $schemaCatalog;
+
+	/** @var \MapSVG\DataLayer\DataLayerV2|null */
+	private $schemaDataLayer;
 
 	public static $className = 'Schema';
 
@@ -18,16 +26,108 @@ class SchemaRepository extends Repository
 	 */
 	function findByName($name)
 	{
+		return $this->schemaCatalog()->findOne([
+			'name' => (string) $name,
+		]);
+	}
 
-		$res = $this->source->findOne(["name" => $name]);
+	public function findById($id)
+	{
+		return $this->schemaCatalog()->findById($id);
+	}
 
-		if ($res) {
-			$data = $this->decodeParams($res);
-			$schema =  new Schema($data);
-			return $schema;
-		} else {
-			return null;
+	public function findOne($where)
+	{
+		return $this->schemaCatalog()->findOne((array) $where);
+	}
+
+	public function isPostTypeUsedByOtherSchema(
+		string $postType,
+		int $excludeId
+	): bool {
+		$this->initializeSchemaSubsystem();
+		$service = new \MapSVG\DataLayer\Schema\SchemaCatalogUsageService(
+			$this->schemaDataLayer,
+			$this->schema
+		);
+		return $service->postTypeUsedElsewhere(
+			$postType,
+			$excludeId
+		);
+	}
+
+	public function migratePrimaryKeyToString(Schema $schema): void
+	{
+		$this->initializeSchemaSubsystem();
+
+		$service =
+			new \MapSVG\DataLayer\Schema\PrimaryKeyStringMigrationService(
+				$this->schemaDataLayer
+			);
+		$service->migrate($schema);
+
+		$schemaObj = $this->findByName((string) $schema->name);
+		if (!$schemaObj) {
+			throw new \OutOfBoundsException(
+				'Schema metadata not found after primary-key migration.'
+			);
 		}
+
+		$primaryKey = (string) $schemaObj->getPrimaryKeyFieldName();
+		$fields = (array) $schemaObj->fields;
+		$changed = false;
+		foreach ($fields as &$field) {
+			if (isset($field->name)
+				&& $field->name === $primaryKey
+				&& isset($field->type)
+				&& $field->type === 'id') {
+				if (($field->db_type ?? '') !== 'varchar(255)'
+					|| !isset($field->auto_increment)
+					|| $field->auto_increment !== false) {
+					$field->db_type = 'varchar(255)';
+					$field->auto_increment = false;
+					$changed = true;
+				}
+			}
+		}
+		unset($field);
+
+		if ($changed) {
+			$this->update(array(
+				'id' => $schemaObj->id,
+				'fields' => wp_json_encode(
+					$fields,
+					JSON_UNESCAPED_UNICODE
+				),
+			), true);
+		}
+	}
+
+	public function find(?Query $query = null)
+	{
+		if ($query === null) {
+			$query = new Query(['perpage' => 0]);
+		}
+		$this->initializeSchemaSubsystem();
+		$resolution = $this->schemaDataLayer->resolveSchema($this->schema);
+		$mapper = new \MapSVG\DataLayer\Schema\SchemaCatalogRecordMapper(
+			$this->schema,
+			$resolution
+		);
+		$service =
+			\MapSVG\DataLayer\Query\SimpleQueryServiceFactory::forSchema(
+				$this->schemaDataLayer,
+				$this->schema,
+				new \MapSVG\DataLayer\Query\QueryLimits(),
+				null,
+				$mapper
+			);
+		return $service->findLegacy(
+			$query,
+			static function (array $data): Schema {
+				return new Schema($data);
+			}
+		);
 	}
 
 	/**
@@ -38,20 +138,48 @@ class SchemaRepository extends Repository
 	 */
 	function create($schema)
 	{
+		return $this->createSchema($schema);
+	}
+
+	/** Track the inserted ID even if registry refresh fails after the catalog insert. */
+	public function createPrivateMapSchema(Schema $schema, ?int &$createdId): Schema
+	{
+		return $this->createSchema($schema, $createdId, true);
+	}
+
+	private function createSchema($schema, ?int &$createdId = null, bool $requireNewTable = false): Schema
+	{
 		if (!is_object($schema)) {
-			$schema    = $this->newObject($schema);
+			$schema = $this->newObject(SchemaSqlDefinition::input($schema));
 		}
 
+		$schema = clone $schema;
+		self::assertCollectionName($schema);
 
 		if (isset($schema->id)) {
 			unset($schema->id);
+		}
+
+		if ($schema->type === 'post' && !empty($schema->postType)) {
+			$existingPostSchema = $this->schemaCatalog()->findOne([
+				'type' => 'post',
+				'postType' => $schema->postType,
+			]);
+			if ($existingPostSchema !== null) {
+				throw new \Exception(
+					"A schema for post type '{$schema->postType}' already exists."
+				);
+			}
+		}
+
+		if ($this->findByName((string) $schema->getName()) !== null) {
+			throw new \DomainException('Collection name already exists.');
 		}
 
 		// Get default fields for schema
 		if ($schema->type === "object" || $schema->type === "region" || $schema->type === "post" || $schema->type === "api") {
 			if (empty($schema->fields)) {
 				$defSchema = RepositoryFactory::getDefaultSchema($schema->name, $schema->type);
-				$schema->fields = $defSchema->fields;
 				if ($schema->type === "post") {
 					foreach ($defSchema->fields as $field) {
 						if (isset($field->type) && $field->type === 'post') {
@@ -59,254 +187,241 @@ class SchemaRepository extends Repository
 						}
 					}
 				}
+				$schema->fields = $defSchema->fields;
 			}
+
+			if ($schema->type === "region") {
+				$schema->ensureInternalFields();
+				$schema->ensureSvgBinding();
+			}
+
 		}
 
-		$dataForDB = $this->encodeParams($schema->getData());
+		SchemaSqlDefinition::validate($schema);
 
-		$data = $this->source->create($dataForDB);
-		$schema->setId($data["id"]);
+		$this->validateRecordForWrite($schema, 'create');
 
-		// Don't create new table for "api"
-		if ($schema->type === "object" || $schema->type === "post" || $schema->type === "region") {
-			$this->tableSet($schema);
-		}
-
-		return $schema;
+		return $this->schemaMutations()->create(
+			$schema,
+			function (Schema $schema) use (&$createdId) {
+				$created = $this->schemaCatalog()->create($schema);
+				$createdId = (int) $created->id;
+				return $created;
+			},
+			$requireNewTable
+		);
 	}
 
 	/**
-	 * @param $schema array options
-	 * @param $skip_db_update bool If true, table will not be altered (only the schema is saved)
+	 * Updates a schema and optionally alters its database table.
+	 *
+	 * @param array|Schema $data Schema instance or array of schema options.
+	 * @param bool         $skip_db_update If true, table will not be altered (only the schema is saved).
 	 * @return Schema
 	 */
 	public function update($data, $skip_db_update = false)
 	{
-
 		if (!($data instanceof Schema)) {
 			/** @var Schema $schema */
-			$schema = $this->findById($data['id']);
+			$data = SchemaSqlDefinition::input($data);
+			$schema = $this->findById($data['id'] ?? null);
+			if (!$schema) {
+				throw new \InvalidArgumentException('Schema not found.', 404);
+			}
+			$previous = new Schema($schema->getData());
+			$schema = clone $schema;
 			$schema->update($data);
 		} else {
-			$schema = $data;
+			$schema = clone $data;
+			// An already-mutated Schema object does not retain its original name.
+			$stored = $this->findById($schema->id);
+			if (!$stored) throw new \InvalidArgumentException('Schema not found.', 404);
+			$previous = new Schema($stored->getData());
 		}
 
-		$params = $this->encodeParams($schema->getData());
-		parent::update($schema, array('id' => $params['id']));
+		self::assertCollectionName($schema);
+		$schema->ensureInternalFields();
+		SchemaSqlDefinition::validate($schema);
+		$this->validateRecordForWrite($schema, 'update');
 
-		if (!$skip_db_update) {
-			if ($schema->type === "region" || $schema->type === "object" || $schema->type === "post") {
-				$this->tableSet($schema);
+		return $this->schemaMutations()->update(
+			$previous,
+			$schema,
+			function (Schema $schema) {
+				$result = $this->schemaCatalog()->update($schema);
+				$schema->clearPrevFields();
+				return $result;
+			},
+			(bool) $skip_db_update
+		);
+	}
+
+	/**
+	 * Deletes a schema row and drops its physical data table (if any).
+	 *
+	 * @param int $id Schema id.
+	 * @return mixed
+	 */
+	public function delete($id)
+	{
+		$schema = $this->findById($id);
+		if (!$schema) {
+			return false;
+		}
+		if ($schema->hasSvgBinding()) {
+			throw new \Exception('Region data sources cannot be deleted.');
+		}
+
+		return $this->deleteSchema($schema);
+	}
+
+	/** Compensate a successful private Collection insert during failed map creation. */
+	public function rollbackPrivateMapSchema(int $id, int $mapId): void
+	{
+		$schema = $this->findById($id);
+		if ($schema && ($schema->name === 'regions_' . $mapId || $schema->name === 'objects_' . $mapId)) {
+			$this->deleteSchema($schema);
+		}
+	}
+
+	private static function assertCollectionName(Schema $schema): void
+	{
+		if (RepositoryFactory::isInternalSchemaName((string) $schema->getName())) {
+			throw new \InvalidArgumentException('This Collection name is reserved by MapSVG.', 400);
+		}
+	}
+
+	private function deleteSchema(Schema $schema)
+	{
+		self::assertCollectionName($schema);
+		$id = (int) $schema->id;
+		(new \MapSVG\DataLayer\Collection\CollectionReferenceGuard(Database::get()))
+			->assertUnreferenced($id);
+
+		return $this->schemaMutations()->delete(
+			$schema,
+			function () use ($id) {
+				return $this->schemaCatalog()->delete($id);
+			},
+			function (Schema $schema) {
+				if (!empty($schema->name)
+					&& in_array($schema->type, ['object', 'post'], true)) {
+					$this->relationStore()->deleteForObjectsTable(
+						(string) $schema->name
+					);
+				}
 			}
+		);
+	}
+
+	/**
+	 * Ensure post schema has a `regions` field and matching DB column when regionSupport is on.
+	 *
+	 * @param Schema $schema
+	 * @return Schema
+	 */
+	public function ensureRegionsField(Schema $schema): Schema
+	{
+		if (($schema->type ?? '') !== 'post' || empty($schema->regionSupport)) {
+			return $schema;
+		}
+
+		$hasRegions = false;
+		$fields = $schema->getFields() ?: [];
+		foreach ($fields as $field) {
+			$field = (array) $field;
+			if (($field['name'] ?? '') === 'regions' || \MapSVG\Schema::isRelationFieldType($field['type'] ?? null)) {
+				$hasRegions = true;
+				break;
+			}
+		}
+
+		if (!$hasRegions) {
+			$fields[] = (object) [
+				'name' => 'regions',
+				'label' => 'Regions',
+				'type' => 'relation',
+				'db_type' => 'text',
+				'visible' => true,
+				'multiselect' => true,
+			];
+			$schema->setFields($fields);
+			$this->update($schema, false);
+		} else {
+			$this->schemaMutations()->repair($schema);
 		}
 
 		return $schema;
 	}
 
 	/**
-	 * Create or alter custom table structure
+	 * Replace the physical schema subsystem in tests or integrations.
 	 */
-	private function tableSet($schema)
+	public function setSchemaMutationService(
+		\MapSVG\DataLayer\Schema\SchemaMutationService $service
+	): void {
+		$this->schemaMutations = $service;
+	}
+
+	public function setSchemaCatalogRepository(
+		\MapSVG\DataLayer\Repository\CrudRepository $repository
+	): void {
+		$this->schemaCatalog = $repository;
+	}
+
+	private function schemaMutations()
 	{
+		$this->initializeSchemaSubsystem();
+		return $this->schemaMutations;
+	}
 
-		$fields                 = array();
+	private function schemaCatalog()
+	{
+		$this->initializeSchemaSubsystem();
+		return $this->schemaCatalog;
+	}
 
-		if (!$this->db) {
-			$this->db = Database::get();
+	private function relationStore()
+	{
+		$this->initializeSchemaSubsystem();
+		return new \MapSVG\DataLayer\Relation\WpdbRegionRelationStore(
+			$this->schemaDataLayer->client()->getAdapter()
+		);
+	}
+
+	private function initializeSchemaSubsystem(): void
+	{
+		if ($this->schemaMutations !== null
+			&& $this->schemaCatalog !== null
+			&& $this->schemaDataLayer !== null) {
+			return;
 		}
 
-		$tableNameSanitized = $this->db->mapsvg_prefix . preg_replace('/[^a-zA-Z0-9_]/', '', $schema->name);
-
-		$old_searchable_fields  = $schema->getSearchableFields($schema->getPrevFields(), ['onlyNames' => true, 'onlyFulltext' => true]);
-		$searchable_fields      = $schema->getSearchableFields(null, ['onlyNames' => true, 'onlyFulltext' => true]);
-		$new_field_names        = array('id');
-		$primary_key            = '';
-		$update_options         = array();
-		$new_options            = array();
-		$prev_options           = array();
-		$clear_fields           = array();
-
-		foreach ($schema->getFields() as $field) {
-
-			$field = (array)$field;
-
-			if ($field['type'] == 'id' && $field['db_type'] == 'varchar(255)') {
-				$primary_key = 'PRIMARY KEY  (id(40))';
-			} else {
-				$primary_key = 'PRIMARY KEY  (id)';
-			}
-
-			if ($field['type'] == 'select') {
-				if (!isset($field['multiselect'])) {
-					$field['multiselect'] = false;
-				}
-			}
-
-			if ($field['type'] == 'select' && $field['multiselect'] === true) {
-				$field['type'] = 'text';
-			}
-
-			$field_create_db_string = '`' . $field['name'] . '` ' . $field['db_type'] . (isset($field['db_default']) ? ' DEFAULT ' . $field['db_default'] : '');
-			if (isset($field['not_null']) && $field['not_null']) {
-				$field_create_db_string .= ' NOT NULL';
-			}
-			if (isset($field['auto_increment']) && $field['auto_increment']) {
-				$field_create_db_string .= ' AUTO_INCREMENT';
-			}
-			$fields[]          = $field_create_db_string;
-			$new_field_names[] = $field['name'];
-
-			if (($field['type'] == 'select' && $field['multiselect'] !== true) || $field['type'] == 'radio' || $field['type'] == 'status') {
-				$db_string = $field['name'] . '_text' . ' varchar(255)';
-				if (isset($field['db_default'])) {
-					foreach ($field['options'] as $opt) {
-						$opt = (array)$opt;
-						if ((string)$opt['value'] === (string)$field['db_default']) {
-							$db_string .= " DEFAULT '" . $opt['label'] . "'";
-							break;
-						}
-					}
-				}
-				$fields[] = $db_string;
-				$new_field_names[] = $field['name'] . '_text';
-			}
-
-			if (isset($field['type']) && $field['type'] == 'location') {
-				$fields[] = 'location_lat FLOAT(10,7)';
-				$fields[] = 'location_lng FLOAT(10,7)';
-				$fields[] = 'location_x FLOAT';
-				$fields[] = 'location_y FLOAT';
-				$fields[] = 'location_address TEXT';
-				$fields[] = 'location_img varchar(255)';
-				$new_field_names[] = 'location_lat';
-				$new_field_names[] = 'location_lng';
-				$new_field_names[] = 'location_x';
-				$new_field_names[] = 'location_y';
-				$new_field_names[] = 'location_address';
-				$new_field_names[] = 'location_img';
-			}
-
-			if (isset($field['options']) && $field['type'] != 'region') {
-				$new_options[$field['name']] = array();
-				foreach ($field['options'] as $o) {
-					$o = (array)$o;
-					$new_options[$field['name']][(string)$o['value']] = $o['label'];
-				}
-			}
+		if ($this->schemaDataLayer === null) {
+			$this->schemaDataLayer =
+				\MapSVG\DataLayer\DataLayerFactory::createV2(
+					null,
+					['force' => true, 'observe' => false]
+				);
 		}
 
-		if (!empty($schema->getPrevFields())) foreach ($schema->getPrevFields() as $_field) {
-			$_field = json_decode(wp_json_encode($_field, JSON_UNESCAPED_UNICODE), true);
-
-			if (isset($_field['options']) && $_field['type'] != 'marker' && $_field['type'] != 'region') {
-				$prev_options[$_field['name']] = array();
-				foreach ($_field['options'] as $_o) {
-					$prev_options[$_field['name']][(string)$_o['value']] = $_o['label'];
-				}
-				if (!isset($prev_options[$_field['name']]) || !is_array($prev_options[$_field['name']]))
-					$prev_options[$_field['name']] = array();
-				if (!isset($new_options[$_field['name']]) || !is_array($new_options[$_field['name']]))
-					$new_options[$_field['name']] = array();
-
-				$diff = array_diff_assoc($new_options[$_field['name']], $prev_options[$_field['name']]);
-				if (!isset($_field['multiselect'])) {
-					$_field['multiselect'] = false;
-				}
-
-				if ($diff) {
-					$update_options[] = array(
-						'name'             => $_field['name'],
-						'type'             => $_field['type'],
-						'next_multiselect' => (bool)$_field['multiselect'],
-						'prev_multiselect' => (bool)$_field['multiselect'],
-						'options'          => $diff
-					);
-				}
-
-				if ($_field['type'] == 'select' && ((bool)$_field['multiselect'] != (bool)$_field['multiselect'])) {
-					$clear_fields[] = $_field['name'];
-				}
-			}
+		$registry = $this->schemaDataLayer->registry();
+		if ($this->schemaCatalog === null) {
+			$this->schemaCatalog =
+				new \MapSVG\DataLayer\Repository\SchemaCatalogV2Repository(
+					$this->schema,
+					$registry
+				);
 		}
-
-
-		$table_exists = $this->db->get_var('SHOW TABLES LIKE \'' . $tableNameSanitized . '\'');
-
-		if ($table_exists && ($searchable_fields != $old_searchable_fields)) {
-			$index = $this->db->get_row("SHOW INDEX FROM `{$tableNameSanitized}` WHERE Key_name = '_keywords'", OBJECT);
-			if ($index) {
-				$this->db->query("DROP INDEX `_keywords` ON {$tableNameSanitized}");
-			}
+		if ($this->schemaMutations === null) {
+			$this->schemaMutations =
+				\MapSVG\DataLayer\Schema\SchemaMutationServiceFactory::create(
+					$this->schemaDataLayer->provider()->wpdb(),
+					new \MapSVG\DataLayer\Schema\StorageModelRegistrySynchronizer(
+						$registry
+					)
+				);
 		}
-
-		$searchable_fields_sanitized = '';
-		if (!empty($searchable_fields)) {
-			$searchable_fields = array_map(function ($field) {
-				return '`' . $field . '`';
-			}, $searchable_fields);
-			$searchable_fields_sanitized = ",\nFULLTEXT KEY _keywords (" . implode(',', $searchable_fields) . ')';
-		} else {
-			$searchable_fields_sanitized = '';
-		}
-
-		if (version_compare($this->db->db_version(), '5.6.0', '<')) {
-			$engine = " ENGINE=MyISAM ";
-		} else {
-			$engine = " ENGINE=InnoDB ";
-		}
-
-		$charset_collate   = "default character set utf8\ncollate utf8_unicode_ci";
-
-		$sql = "CREATE TABLE $tableNameSanitized (
-		" . implode(",\n", $fields) . ",
-		" . $primary_key . $searchable_fields_sanitized . "
-		) " . $engine . $charset_collate;
-
-		require_once(ABSPATH . 'wp-admin/includes/upgrade.php');
-		dbDelta($sql);
-
-		// DROP removed columns
-		$columns = $this->db->get_col("DESC {$tableNameSanitized}", 0);
-		foreach ($columns as $column_name) {
-			if (!in_array($column_name, $new_field_names)) {
-				$this->db->query("ALTER TABLE {$tableNameSanitized} DROP COLUMN {$column_name}");
-			}
-		}
-
-		if ($update_options) {
-			$field = '';
-			foreach ($update_options as $field) {
-				foreach ($field['options'] as $id => $label) {
-					$data = array();
-					if ($field['type'] == 'select' && ($field['prev_multiselect'] === true || $field['next_multiselect'] === true)) {
-						if ($field['prev_multiselect'] === true && $field['next_multiselect'] === true) {
-							$prev = esc_sql($prev_options[$field['name']][$id]);
-							$label = esc_sql($label);
-							$query = "UPDATE {$tableNameSanitized} SET `{$field['name']}` = REPLACE(`{$field['name']}`, '\"label\":\"{$prev}\"', '\"label\":\"{$label}\"')";
-							$this->db->query($query);
-						} else {
-							$this->db->query("UPDATE {$tableNameSanitized} SET `{$field['name']}`=''");
-						}
-					} else {
-						$f = $field['name'] . '_text';
-						$data[$f] = esc_sql($label);
-						$where = array();
-						$where[$field['name']] = esc_sql($id);
-						$this->db->update($tableNameSanitized, $data, $where);
-					}
-				}
-			}
-		}
-
-		if ($clear_fields) {
-			$field = '';
-			foreach ($clear_fields as $field) {
-				$this->db->query("UPDATE {$tableNameSanitized} SET `{$field}`='' ");
-			}
-		}
-
-		// Clear previous fields list
-		$schema->clearPrevFields();
 	}
 
 	public function decodeParams($data)
@@ -314,6 +429,15 @@ class SchemaRepository extends Repository
 		$data['fields'] = json_decode($data['fields']);
 		if (isset($data["apiEndpoints"]) && is_string($data["apiEndpoints"])) {
 			$data['apiEndpoints'] = json_decode($data['apiEndpoints'], true);
+		}
+		if (isset($data["bindings"]) && is_string($data["bindings"])) {
+			$decoded = json_decode($data["bindings"], true);
+			$data['bindings'] = is_array($decoded) ? $decoded : null;
+		}
+		if (array_key_exists("zodSettings", $data)) {
+			$data['zodSettings'] = Schema::normalizeZodSettings(
+				$data["zodSettings"]
+			);
 		}
 
 		return $this->newObject($data);
@@ -342,14 +466,44 @@ class SchemaRepository extends Repository
 			$data["apiEndpoints"] = wp_json_encode($data["apiEndpoints"], JSON_UNESCAPED_UNICODE);
 		}
 
+		if (isset($data["bindings"]) && !is_string($data["bindings"])) {
+			$data["bindings"] = wp_json_encode($data["bindings"], JSON_UNESCAPED_UNICODE);
+		}
+		if (array_key_exists("zodSettings", $data)) {
+			$settings = Schema::normalizeZodSettings($data["zodSettings"]);
+			if ($settings !== null) {
+				$data["zodSettings"] = wp_json_encode(
+					$settings,
+					JSON_UNESCAPED_UNICODE
+				);
+			}
+		}
+
 		return $data;
 	}
 
 	public static function tableExists($name)
 	{
-		$db = Database::get();
-		$tableNameSanitized = $db->mapsvg_prefix . preg_replace('/[^a-zA-Z0-9_]/', '', $name);
-		$table_exists = $db->get_var($db->prepare("SHOW TABLES LIKE %s", $tableNameSanitized));
-		return (bool)$table_exists;
+		// Preserve the legacy public helper's sanitizing behavior while routing
+		// the physical lookup through the validated v2 adapter.
+		$logicalTable = preg_replace(
+			'/[^a-zA-Z0-9_]/',
+			'',
+			(string) $name
+		);
+		if ($logicalTable === '') {
+			return false;
+		}
+
+		$dataLayer = \MapSVG\DataLayer\DataLayerFactory::createV2(
+			null,
+			['force' => true, 'observe' => false]
+		);
+		$service = new \MapSVG\DataLayer\Schema\SchemaTableExistenceService(
+			$dataLayer->client()->getAdapter(),
+			$dataLayer->provider()->physicalPrefix()
+		);
+
+		return $service->exists($logicalTable);
 	}
 }

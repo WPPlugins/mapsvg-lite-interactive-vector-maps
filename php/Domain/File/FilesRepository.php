@@ -55,7 +55,7 @@ class FilesRepository
 
 			sort($files);
 		} catch (\InvalidArgumentException $e) {
-			Logger::error($e);
+			Logger::error("[SERVER-016] " . $e->getMessage() . " — Read more: https://mapsvg.com/docs/errors#SERVER-016");
 		}
 
 		return $files;
@@ -96,49 +96,22 @@ class FilesRepository
 	 */
 	public function copy($file)
 	{
-
-		$actual_name = pathinfo($file->name, PATHINFO_FILENAME);
-		$original_name = $actual_name;
-		$extension = pathinfo($file->name, PATHINFO_EXTENSION);
-
-		$i = 1;
-		$last_exising_number = 1;
-
-		while (file_exists($this->writeToFolder . DIRECTORY_SEPARATOR . $actual_name . "." . $extension)) {
-			if (strpos($actual_name, '_') !== false) {
-				$parts = explode('_', $actual_name);
-				$number = array_pop($parts);
-				if (is_numeric($number)) {
-					$number = (int)$number;
-					$last_exising_number = $number + 1;
+		$path = realpath((string) $file->serverPath);
+		if ($path !== false && $this->hasAllowedExtension($path) && is_file($path)) {
+			foreach ($this->readFolders as $folder) {
+				$root = $folder ? realpath($folder) : false;
+				if ($root !== false && File::isInside($path, $root)) {
+					$body = file_get_contents($path);
+					if ($body === false) break;
+					$copy = $this->newFile(array('name' => $file->name));
+					$copy->setBody($body);
+					$this->createUnique($copy);
+					$copy->setBody(null);
+					return $copy;
 				}
-				$parts[] = $last_exising_number;
-				$actual_name = implode('_', $parts);
-				$i++;
-			} else {
-				$actual_name = (string)$original_name . '_' . $i;
-				$i++;
 			}
 		}
-
-		$newfile =  $this->writeToFolder . DIRECTORY_SEPARATOR . $actual_name . "." . $extension;
-
-		list($junk, $important_stuff) = explode(basename(WP_CONTENT_DIR), $file->relativeUrl);
-		$fileNameFrom = WP_CONTENT_DIR . $important_stuff;
-
-		$error = $this->checkUploadDir();
-
-		if (!$error) {
-			if (!copy($fileNameFrom, $newfile)) {
-				$error = "Failed to copy the file";
-			}
-		}
-
-		if (!$error) {
-			return $this->newFile(array('serverPath' => $newfile));
-		} else {
-			throw new \Exception(wp_kses($error, array()), 400);
-		}
+		throw new \InvalidArgumentException('Choose an existing file from the MapSVG catalog to copy.', 400);
 	}
 
 	/**
@@ -153,18 +126,107 @@ class FilesRepository
 	}
 
 	/**
+	 * Create an independent upload without replacing another map's SVG.
+	 * Reserve the chosen filename exclusively before the Filesystem API writes it,
+	 * so concurrent create-new requests cannot choose the same destination.
+	 */
+	public function createUnique($file)
+	{
+		$error = $this->checkUploadDir();
+		if ($error) {
+			throw new \Exception($error, 400);
+		}
+		$originalName = $file->name;
+		$reservation = false;
+		$path = '';
+		for ($attempt = 0; $attempt < 100; $attempt++) {
+			$name = $this->uniqueUploadName($originalName);
+			$path = $this->writablePath($this->uploadPath($name));
+			$reservation = @fopen($path, 'x');
+			if ($reservation !== false) {
+				break;
+			}
+			clearstatcache(true, $path);
+			if (!file_exists($path)) {
+				throw new \Exception('Cannot reserve a filename for the SVG upload.', 400);
+			}
+		}
+		if ($reservation === false) {
+			throw new \Exception('Cannot reserve a unique SVG filename. Please retry.', 400);
+		}
+		fclose($reservation);
+		try {
+			$file->setName($name);
+			$file->setServerPath($path);
+			$file->updateRelativeUrl();
+			$this->save($file);
+		} catch (\Throwable $error) {
+			// Only this request's exclusive reservation belongs to this failed upload.
+			@unlink($path);
+			throw $error;
+		}
+		return $file;
+	}
+
+	protected function uniqueUploadName($name)
+	{
+		return wp_unique_filename($this->writeToFolder, $name);
+	}
+
+	private function uploadPath(string $name): string
+	{
+		if (basename($name) !== $name || strpos($name, '\\') !== false || strpos($name, "\0") !== false) {
+			throw new \InvalidArgumentException('Invalid upload filename.', 400);
+		}
+		return $this->writeToFolder . DIRECTORY_SEPARATOR . $name;
+	}
+
+	private function hasAllowedExtension(string $path): bool
+	{
+		return in_array(strtolower(pathinfo($path, PATHINFO_EXTENSION)), $this->fileTypes, true);
+	}
+
+	protected function writablePath(string $path, bool $mustExist = false): string
+	{
+		$error = 'Choose a writable file in the MapSVG uploads directory.';
+		if (!$this->hasAllowedExtension($path) || strpos($path, "\0") !== false) {
+			throw new \InvalidArgumentException($error, 400);
+		}
+		clearstatcache(true);
+		$root = realpath($this->writeToFolder);
+		$parent = realpath(dirname($path));
+		$plugin = defined('MAPSVG_PLUGIN_DIR') ? realpath(MAPSVG_PLUGIN_DIR) : false;
+		if ($root === false || $parent === false || ($parent !== $root && !File::isInside($parent, $root))
+			|| ($plugin !== false && ($parent === $plugin || File::isInside($parent, $plugin)))) {
+			throw new \InvalidArgumentException($error, 400);
+		}
+		$destination = $parent . DIRECTORY_SEPARATOR . basename($path);
+		$existing = realpath($destination);
+		if (is_link($destination) || ($existing !== false && (!is_file($existing) || !$this->hasAllowedExtension($existing)))
+			|| ($mustExist && $existing === false)) {
+			throw new \InvalidArgumentException($error, 400);
+		}
+		return $destination;
+	}
+
+	/**
 	 * @param File  $file
 	 * @returns FileInterface
 	 * @throws \Exception
 	 */
 	public function save($file)
 	{
+		$existing = !empty($file->serverPath);
+		if (!$existing && !empty($file->relativeUrl)) {
+			throw new \InvalidArgumentException('Choose an existing file in the MapSVG uploads directory.', 400);
+		}
 
 		$mapsvg_error = $this->checkUploadDir();
 
 		if (! $mapsvg_error) {
-			if (!$file->serverPath) {
-				$file->setServerPath($this->writeToFolder . DIRECTORY_SEPARATOR . $file->name);
+			$path = $this->writablePath($existing ? $file->serverPath : $this->uploadPath($file->name), $existing);
+			$file->setServerPath($path);
+			if (!$existing) {
 				$file->updateRelativeUrl();
 			}
 
@@ -222,8 +284,11 @@ class FilesRepository
 			if ($copied) {
 				return $file;
 			} else {
-				throw new \Exception(esc_html__('Can\'t upload the file', 'mapsvg-lite'), 400);
-				
+				// START common
+				throw new \Exception(esc_html__('Can\'t upload the file', 'mapsvg'), 400);
+				// REPLACE
+				// throw new \Exception(esc_html__('Can\'t upload the file', 'mapsvg-lite'), 400);
+				// END
 			}
 		} else {
 			throw new \Exception(esc_html($mapsvg_error), 400);

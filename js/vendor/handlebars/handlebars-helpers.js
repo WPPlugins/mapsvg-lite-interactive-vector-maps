@@ -154,9 +154,9 @@ Handlebars.registerHelper("getMarkerImage", function (v1, v2, options) {
   }
   return new Handlebars.SafeString(
     '<img src="' +
-      location.markerImagePath +
+      Handlebars.escapeExpression(location.markerImagePath) +
       '" class="mapsvg-marker-image"/> ' +
-      (location.address && location.address.formatted ? location.address.formatted : ""),
+      Handlebars.escapeExpression(location.address && location.address.formatted ? location.address.formatted : ""),
   )
 })
 Handlebars.registerHelper("not", function (v1, v2, options) {
@@ -280,21 +280,17 @@ Handlebars.registerHelper("default", function (options) {
 
 Handlebars.registerHelper("numberFormat", function (value, options) {
   // Helper parameters
-  const dl = options.hash["decimalLength"] || 2
-  const ts = options.hash["thousandsSep"] || " "
-  const ds = options.hash["decimalSep"] || "."
+  const dl = options.hash["decimalLength"] ?? 2
+  const ts = options.hash["thousandsSep"] ?? " "
+  const ds = options.hash["decimalSep"] ?? "."
 
   // Parse to float
   const valueFormatted = parseFloat(value)
 
-  // The regex
-  const re = "\\d(?=(\\d{3})+" + (dl > 0 ? "\\D" : "$") + ")"
-
-  // Formats the number with the decimals
-  const num = valueFormatted.toFixed(Math.max(0, ~~dl))
-
-  // Returns the formatted number
-  return (ds ? num.replace(".", ds) : num).replace(new RegExp(re, "g"), "$&" + ts)
+  // Group only the integer part, even when the decimal separator is empty.
+  const [integer, fraction] = valueFormatted.toFixed(Math.max(0, ~~dl)).split(".")
+  const grouped = integer.replace(/\B(?=(\d{3})+(?!\d))/g, () => ts)
+  return fraction === undefined ? grouped : grouped + ds + fraction
 })
 
 Handlebars.registerHelper("shortcode", function (...args) {
@@ -330,7 +326,7 @@ Handlebars.registerHelper("shortcode", function (...args) {
     })
   }
 
-  const url = mapsvg.routes.home + "/mapsvg_sc/?mapsvg_shortcode=" + encodeURI(shortcode)
+  const url = mapsvg.routes.home + "/_mapsvg/shortcode/" + encodeURI(shortcode)
 
   return new Handlebars.SafeString(
     '<iframe width="100%" class="mapsvg-iframe-shortcode" src="' + url + '"></iframe>',
@@ -392,10 +388,10 @@ Handlebars.registerHelper("shortcode_inline", function (...args) {
 
 Handlebars.registerHelper("post", function (value) {
   if (this.post) {
+    var home = (typeof mapsvg !== "undefined" && mapsvg.routes && mapsvg.routes.home) ? mapsvg.routes.home : ""
+    var src = home + "/_mapsvg/post/" + encodeURI(this.post.id)
     return new Handlebars.SafeString(
-      '<iframe width="100%" class="mapsvg-iframe-post"  src="/mapsvg_sc?mapsvg_embed_post=' +
-        encodeURI(this.post.id) +
-        '"></iframe>',
+      '<iframe width="100%" class="mapsvg-iframe-post" src="' + src + '"></iframe>',
     )
   } else {
     return ""
@@ -419,7 +415,7 @@ Handlebars.registerHelper("premiumFeatureAlert", function (text, object) {
   return new Handlebars.SafeString(
     `<div class="alert alert-info mapsvg-premium-feature">
       <i class="bi bi-star-fill"></i> Premium feature${additionalTextDom} 
-      <a class="btn btn-xs mx-1 btn-outline-primary" target="_blank" href="https://mapsvg.com/pricing">Upgrade</a>
+      <a class="btn btn-xs mx-1 btn-outline-primary" target="_blank" href="https://mapsvg.com/pricing??utm_source=mapsvg-lite&utm_medium=lite-upgrade&utm_content=mapsvg&utm_campaign=mapsvg-lite">Upgrade</a>
     </div>`,
   )
 })

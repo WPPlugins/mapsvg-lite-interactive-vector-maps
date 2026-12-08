@@ -1,3 +1,9 @@
+import { parseBoolean } from "./parseBoolean"
+import { deepMerge } from "./deepMerge"
+
+export { deepMerge, mergeMapOptions } from "./deepMerge"
+export { parseBoolean } from "./parseBoolean"
+
 /**
  * Checks if the current device supports touch events.
  * @returns {boolean} True if touch device, false otherwise.
@@ -98,30 +104,6 @@ export const getMouseCoords = (
  */
 export const ucfirst = (string) => {
   return string.charAt(0).toUpperCase() + string.slice(1)
-}
-
-/**
- * Parses a string to boolean.
- * @param {string} string
- * @returns {boolean|undefined}
- */
-export const parseBoolean = (string) => {
-  switch (String(string).toLowerCase()) {
-    case "on":
-    case "true":
-    case "1":
-    case "yes":
-    case "y":
-      return true
-    case "off":
-    case "false":
-    case "0":
-    case "no":
-    case "n":
-      return false
-    default:
-      return undefined
-  }
 }
 
 /**
@@ -271,7 +253,9 @@ export const debounce = (func: (...args: any[]) => void, wait: number) => {
 let geocoder: google.maps.Geocoder
 export const geocode = (query, callback) => {
   if (!window.google) {
-    console.error("MapSVG: Google Maps API is not loaded.")
+    console.error(
+      "[CLIENT-020] MapSVG: Google Maps API is not loaded. Read more: https://mapsvg.com/docs/errors#CLIENT-020",
+    )
     jQuery.growl.error({
       title: "Error",
       message: "Google Maps API is not loaded",
@@ -313,8 +297,15 @@ export function functionFromString(string: string): SyntaxError | TypeError {
   if (fn.indexOf("{") == -1 || fn.indexOf("function") !== 0 || fn.indexOf("(") == -1) {
     return new SyntaxError("MapSVG user function error: no function body.")
   }
-  const fnBody = fn.substring(fn.indexOf("{") + 1, fn.lastIndexOf("}"))
-  const params = fn.substring(fn.indexOf("(") + 1, fn.indexOf(")"))
+  const paramsEnd = fn.indexOf(")")
+  // Template callbacks use a destructured context argument. Its opening brace
+  // belongs to the parameter list; the body starts after the closing parenthesis.
+  const bodyStart = fn.indexOf("{", paramsEnd + 1)
+  if (paramsEnd === -1 || bodyStart === -1) {
+    return new SyntaxError("MapSVG user function error: no function body.")
+  }
+  const fnBody = fn.substring(bodyStart + 1, fn.lastIndexOf("}"))
+  const params = fn.substring(fn.indexOf("(") + 1, paramsEnd)
   try {
     func = new Function(params, fnBody)
   } catch (err) {
@@ -342,7 +333,10 @@ export const handleFailedRequest = (response) => {
   let message = ""
 
   if (response.status === 403) {
-    if (response.responseText.indexOf("Wordfence") !== -1) {
+    const data = JSON.parse(response.responseText)
+    if (data && data.error) {
+      message = data.error
+    } else if (response.responseText.indexOf("Wordfence") !== -1) {
       message +=
         "The request has been blocked by Wordfence. " +
         'Switch Wordfence to "Learning mode", and save the map settings again. ' +
@@ -566,58 +560,6 @@ export function cleanObject(obj: any): any {
     }
   }
   return obj
-}
-
-/**
- * Deep merges two or three objects.
- * @param target
- * @param middle
- * @param source
- * @returns {object}
- */
-export function deepMerge<T, U>(target: T, source: U): T & U
-export function deepMerge<T, U, V>(target: T, middle: U, source: V): T & U & V
-export function deepMerge(target: any, middle: any, source?: any): any {
-  // If source is undefined, it means we're using the two-argument version
-  if (source === undefined) {
-    return deepMergeTwo(target, middle)
-  }
-
-  // For three arguments, merge middle into target, then merge source
-  deepMergeTwo(target, middle)
-  return deepMergeTwo(target, source)
-}
-
-function deepMergeTwo(target: any, source: any): any {
-  if (source === undefined) {
-    return target
-  }
-
-  if (typeof source !== "object" || source === null) {
-    return source
-  }
-
-  if (Array.isArray(source)) {
-    return source.map((item) => deepMergeTwo({}, item))
-  }
-
-  for (const key in source) {
-    if (Object.prototype.hasOwnProperty.call(source, key)) {
-      if (source[key] === undefined) {
-        continue // Skip undefined values
-      }
-      if (typeof source[key] === "object" && source[key] !== null) {
-        if (typeof target[key] !== "object" || target[key] === null) {
-          target[key] = {}
-        }
-        target[key] = deepMergeTwo(target[key], source[key])
-      } else {
-        target[key] = source[key]
-      }
-    }
-  }
-
-  return target
 }
 
 /**
